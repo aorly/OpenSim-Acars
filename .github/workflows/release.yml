@@ -34,7 +34,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: "JGO ACARS ${{ github.ref_name }}"
-          releaseBody: "Automated Windows installer build for JGO ACARS."
+          releaseName: "OpenSim ACARS ${{ github.ref_name }}"
+          releaseBody: "Automated Windows installer build for OpenSim ACARS."
           releaseDraft: true
           prerelease: false

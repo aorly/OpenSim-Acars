@@ -157,13 +157,13 @@ pub fn run() {
 
     tauri::Builder::default()
         .setup(|app| {
-            let show = MenuItem::with_id(app, "show", "Show JGO ACARS", true, None::<&str>)?;
+            let show = MenuItem::with_id(app, "show", "Show OpenSim ACARS", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
 
             let mut tray = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("JGO ACARS")
+                .tooltip("OpenSim ACARS")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "show" => {
                         if let Some(win) = app.get_webview_window("main") {

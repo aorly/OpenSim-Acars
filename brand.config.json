@@ -1,5 +1,5 @@
 {
-  "brandName": "JGO ACARS",
+  "brandName": "OpenSim ACARS",
   "airlineName": "JetsGo Portugal",
   "airlineIcao": "JGO",
   "defaultApiBaseUrl": "https://www.jetsgoportugal.pt/api/v1/acars",
@@ -7,7 +7,7 @@
   "discordAppId": "1261300609970077716",
   "githubRepo": "",
   "appVersion": "0.2.0",
-  "deepLinkScheme": "jgo-acars",
+  "deepLinkScheme": "opensim-acars",
   "palette": {
     "darkUltramarine": "#230c93",
     "sunflowerGold": "#ffbf46",

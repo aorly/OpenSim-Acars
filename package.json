@@ -1,6 +1,6 @@
 {
-  "name": "jgo-acars",
-  "version": "0.1.0",
+  "name": "opensim-acars",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
