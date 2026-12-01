@@ -1,0 +1,320 @@
+export type FlightPhase =
+  | "boarding"
+  | "pushback"
+  | "taxi_out"
+  | "takeoff"
+  | "climb"
+  | "cruise"
+  | "descent"
+  | "approach"
+  | "go_around"
+  | "landing"
+  | "taxi_in"
+  | "shutdown";
+
+export interface OooiTimes {
+  out_utc: string | null;
+  off_utc: string | null;
+  on_utc: string | null;
+  in_utc: string | null;
+}
+
+export interface PilotProfile {
+  id: number;
+  pilot_id: string;
+  name: string;
+  rank: string | null;
+  avatar_url: string | null;
+}
+
+export interface BootstrapResponse {
+  pilot: PilotProfile;
+  rules: {
+    version: string;
+    hash: string;
+  };
+  airac: {
+    cycle: string;
+    pack_url: string | null;
+    pack_sha256: string | null;
+    pack_size_bytes: number;
+  };
+  basemap: {
+    version: string;
+    pmtiles_url: string | null;
+    pmtiles_sha256: string | null;
+    carto_key?: string | null;
+  };
+  features: {
+    discord_rpc_enabled: boolean;
+    scenery_scanner_enabled: boolean;
+    position_interval_sec: number;
+  };
+  navigraph?: {
+    enabled: boolean;
+    linked: boolean;
+    connect_url: string;
+  };
+}
+
+export interface RuleClause {
+  metric: string;
+  op: "lt" | "lte" | "gt" | "gte" | "eq" | "neq";
+  value: number | boolean | string;
+}
+
+export interface RuleDefinition {
+  id: string;
+  name: string;
+  enabled: boolean;
+  phases: string[];
+  condition: {
+    all?: RuleClause[];
+    any?: RuleClause[];
+  };
+  min_duration_sec?: number;
+  cooldown_sec?: number;
+  severity: "info" | "warning" | "penalty" | "reject";
+  points: number;
+}
+
+export interface RuleManifest {
+  version: string;
+  hash?: string;
+  base_score: number;
+  rules: RuleDefinition[];
+}
+
+export interface RuleEvent {
+  rule_id: string;
+  rule_name: string;
+  phase: FlightPhase;
+  triggered_at: string;
+  severity: RuleDefinition["severity"];
+  points: number;
+  context: Record<string, number | string | boolean>;
+}
+
+export interface RunwayEnd {
+  ident: string;
+  lat: number;
+  lon: number;
+  end_lat: number;
+  end_lon: number;
+}
+
+export interface StandInfo {
+  icao: string;
+  name: string;
+  distance_m: number;
+  lat: number;
+  lon: number;
+  source: string;
+}
+
+export interface RouteWaypoint {
+  ident: string;
+  lat: number;
+  lon: number;
+  via?: string | null;
+  is_sid_star?: boolean;
+}
+
+export interface ActiveDispatch {
+  bid_id: number;
+  flight_id: string;
+  source: string;
+  flight_number: string;
+  callsign: string;
+  aircraft: {
+    id: number;
+    icao: string;
+    registration: string;
+    name: string;
+  } | null;
+  departure: {
+    icao: string;
+    name: string;
+    lat: number | null;
+    lon: number | null;
+    elevation_ft: number;
+    runways?: RunwayEnd[];
+  };
+  arrival: {
+    icao: string;
+    name: string;
+    lat: number | null;
+    lon: number | null;
+    elevation_ft: number;
+    runways?: RunwayEnd[];
+  };
+  alternate_icao: string | null;
+  simbrief: {
+    ofp_id: string | null;
+    route: string | null;
+    cruise_fl: number | null;
+    planned_flight_time_min: number | null;
+    departure_rwy?: string | null;
+    arrival_rwy?: string | null;
+    sid?: string | null;
+    star?: string | null;
+    waypoints?: RouteWaypoint[];
+  };
+  site_dispatch_url: string;
+}
+
+export interface SimSnapshot {
+  connected: boolean;
+  simulator: string;
+  aircraft_title?: string;
+  lat: number;
+  lon: number;
+  altitude_msl_ft: number;
+  altitude_agl_ft: number;
+  gs_kt: number;
+  ias_kt: number;
+  vs_fpm: number;
+  heading_true: number;
+  pitch_deg: number;
+  bank_deg: number;
+  g_force: number;
+  peak_g_force?: number;
+  fuel_kg: number;
+  on_ground: boolean;
+  parking_brake: boolean;
+  engines_running: boolean;
+  pushback_active?: boolean;
+  velocity_body_z?: number;
+  touchdown_vs_fpm?: number | null;
+  landing_lights_on: boolean;
+  seatbelts_on?: boolean;
+  apu_on?: boolean;
+  autopilot_on?: boolean;
+  battery_on?: boolean;
+  external_power_on?: boolean;
+  beacon_lights_on?: boolean;
+  nav_lights_on?: boolean;
+  strobe_lights_on?: boolean;
+  taxi_lights_on?: boolean;
+  flaps_index?: number;
+  gear_down?: boolean;
+  sim_rate: number;
+  is_paused: boolean;
+  is_slew?: boolean;
+  lvars?: Record<string, number>;
+}
+
+export interface AircraftActionEvent {
+  feature: string;
+  label: string;
+  value: string;
+  timestamp_utc: string;
+}
+
+export interface PositionPayload {
+  timestamp: string;
+  phase: FlightPhase;
+  lat: number;
+  lon: number;
+  altitude_msl_ft: number;
+  altitude_agl_ft: number;
+  gs_kt: number;
+  ias_kt: number;
+  vs_fpm: number;
+  heading_true: number;
+  fuel_kg: number;
+  distance_flown_nm: number;
+  distance_remaining_nm: number | null;
+  sim_rate: number;
+  is_paused: boolean;
+}
+
+export interface DepartureMetrics {
+  runway?: string | null;
+  stand?: string | null;
+  block_off_fuel_kg?: number | null;
+  liftoff_ias_kt: number | null;
+  liftoff_pitch_deg: number | null;
+}
+
+export interface RunwayTouchEvent {
+  landing_number: number;
+  touch_number: number;
+  timestamp_utc: string;
+  vs_fpm: number;
+  g_force: number;
+  ias_kt: number;
+  runway?: string | null;
+}
+
+export interface LandingMetrics {
+  runway?: string | null;
+  stand?: string | null;
+  distance_from_threshold_m?: number | null;
+  centerline_offset_m?: number | null;
+  arrival_distance_nm?: number | null;
+  landed_at_destination?: boolean | null;
+  touchdown_fuel_kg?: number | null;
+  block_on_fuel_kg?: number | null;
+  touchdown_vs_fpm: number | null;
+  touchdown_g_force: number | null;
+  touchdown_ias_kt: number | null;
+  touchdown_pitch_deg: number | null;
+  touchdown_bank_deg: number | null;
+  bounce_count: number;
+  touch_count: number;
+  landing_count: number;
+  go_around_count: number;
+  touches?: RunwayTouchEvent[];
+  stabilized_1000ft: boolean | null;
+  stabilized_500ft: boolean | null;
+}
+
+export type TraceSample = [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+export interface PhaseTraceSegment {
+  sample_hz: number;
+  started_at: string | null;
+  samples: TraceSample[];
+}
+
+export interface SceneryScanResult {
+  simulator: string;
+  scan_hash: string;
+  scanned_at: string;
+  airports: Array<{ icao: string; tier: "addon" | "official" }>;
+}
+
+export interface FlightFinishResponse {
+  pirep_id: string;
+  state: number;
+  score: number;
+  trace_stored: boolean;
+  debrief_url: string;
+}
+
+export interface PersistedFlightSession {
+  pirep_id: string;
+  dispatch: ActiveDispatch;
+  phase: FlightPhase;
+  oooi: OooiTimes;
+  started_at: string;
+  initial_fuel_kg: number;
+  distance_flown_nm: number;
+  rule_events: RuleEvent[];
+  departure_metrics: DepartureMetrics;
+  landing_metrics: LandingMetrics;
+}

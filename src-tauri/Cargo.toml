@@ -1,0 +1,26 @@
+[package]
+name = "jgo-acars"
+version = "0.2.0"
+description = "JGO ACARS — Minimalistic, site-first flight tracking client for JetsGo Portugal"
+authors = ["JetsGo Portugal"]
+edition = "2021"
+
+[lib]
+name = "jgo_acars_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+hex = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
+discord-rich-presence = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json"] }
+
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8"

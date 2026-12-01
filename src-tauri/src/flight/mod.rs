@@ -1,0 +1,236 @@
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+
+use crate::sim::SimSnapshot;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlightPhase {
+    Boarding,
+    Pushback,
+    TaxiOut,
+    Takeoff,
+    Climb,
+    Cruise,
+    Descent,
+    Approach,
+    Landing,
+    TaxiIn,
+    Shutdown,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct OooiTimes {
+    pub out_utc: Option<String>,
+    pub off_utc: Option<String>,
+    pub on_utc: Option<String>,
+    pub in_utc: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PhaseTransition {
+    pub from: FlightPhase,
+    pub to: FlightPhase,
+    pub timestamp_utc: String,
+}
+
+/// Deterministic OOOI flight phase state machine.
+pub struct FlightStateMachine {
+    pub phase: FlightPhase,
+    pub oooi: OooiTimes,
+    pub max_altitude_msl_ft: f64,
+    pub has_been_airborne: bool,
+}
+
+impl Default for FlightStateMachine {
+    fn default() -> Self {
+        Self {
+            phase: FlightPhase::Boarding,
+            oooi: OooiTimes::default(),
+            max_altitude_msl_ft: 0.0,
+            has_been_airborne: false,
+        }
+    }
+}
+
+impl FlightStateMachine {
+    pub fn update(&mut self, snap: &SimSnapshot, planned_cruise_fl: Option<u32>) -> Option<PhaseTransition> {
+        if snap.altitude_msl_ft > self.max_altitude_msl_ft {
+            self.max_altitude_msl_ft = snap.altitude_msl_ft;
+        }
+        if !snap.on_ground && snap.altitude_agl_ft > 50.0 {
+            self.has_been_airborne = true;
+        }
+
+        let cruise_alt_ft = planned_cruise_fl.map(|fl| (fl as f64) * 100.0).unwrap_or(18000.0);
+        let next = self.compute_next_phase(snap, cruise_alt_ft);
+
+        if next != self.phase {
+            let now = Utc::now().to_rfc3339();
+            let prev = self.phase;
+            self.phase = next;
+
+            match next {
+                FlightPhase::Pushback | FlightPhase::TaxiOut if self.oooi.out_utc.is_none() => {
+                    self.oooi.out_utc = Some(now.clone());
+                }
+                FlightPhase::Takeoff | FlightPhase::Climb if self.oooi.off_utc.is_none() && !snap.on_ground => {
+                    self.oooi.off_utc = Some(now.clone());
+                }
+                FlightPhase::Landing | FlightPhase::TaxiIn if self.oooi.on_utc.is_none() && self.has_been_airborne && snap.on_ground => {
+                    self.oooi.on_utc = Some(now.clone());
+                }
+                FlightPhase::Shutdown if self.oooi.in_utc.is_none() => {
+                    self.oooi.in_utc = Some(now.clone());
+                }
+                _ => {}
+            }
+
+            return Some(PhaseTransition {
+                from: prev,
+                to: next,
+                timestamp_utc: now,
+            });
+        }
+
+        None
+    }
+
+    fn compute_next_phase(&self, snap: &SimSnapshot, cruise_alt_ft: f64) -> FlightPhase {
+        match self.phase {
+            FlightPhase::Boarding => {
+                if !snap.parking_brake && snap.gs_kt > 1.5 {
+                    if snap.engines_running {
+                        FlightPhase::TaxiOut
+                    } else {
+                        FlightPhase::Pushback
+                    }
+                } else {
+                    FlightPhase::Boarding
+                }
+            }
+            FlightPhase::Pushback => {
+                if snap.engines_running && snap.gs_kt > 4.0 {
+                    FlightPhase::TaxiOut
+                } else {
+                    FlightPhase::Pushback
+                }
+            }
+            FlightPhase::TaxiOut => {
+                if !snap.on_ground || snap.gs_kt > 45.0 {
+                    FlightPhase::Takeoff
+                } else {
+                    FlightPhase::TaxiOut
+                }
+            }
+            FlightPhase::Takeoff => {
+                if !snap.on_ground && snap.altitude_agl_ft > 400.0 {
+                    FlightPhase::Climb
+                } else {
+                    FlightPhase::Takeoff
+                }
+            }
+            FlightPhase::Climb => {
+                if snap.altitude_msl_ft >= (cruise_alt_ft - 1000.0) && snap.vs_fpm.abs() < 300.0 {
+                    FlightPhase::Cruise
+                } else if snap.vs_fpm < -500.0 && self.max_altitude_msl_ft > 3000.0 {
+                    FlightPhase::Descent
+                } else {
+                    FlightPhase::Climb
+                }
+            }
+            FlightPhase::Cruise => {
+                if snap.vs_fpm < -400.0 && snap.altitude_msl_ft < (self.max_altitude_msl_ft - 500.0) {
+                    FlightPhase::Descent
+                } else {
+                    FlightPhase::Cruise
+                }
+            }
+            FlightPhase::Descent => {
+                if snap.altitude_agl_ft <= 2500.0 {
+                    FlightPhase::Approach
+                } else {
+                    FlightPhase::Descent
+                }
+            }
+            FlightPhase::Approach => {
+                if snap.on_ground {
+                    FlightPhase::Landing
+                } else {
+                    FlightPhase::Approach
+                }
+            }
+            FlightPhase::Landing => {
+                if snap.on_ground && snap.gs_kt < 30.0 {
+                    FlightPhase::TaxiIn
+                } else {
+                    FlightPhase::Landing
+                }
+            }
+            FlightPhase::TaxiIn => {
+                if snap.on_ground && snap.gs_kt < 1.0 && snap.parking_brake && !snap.engines_running {
+                    FlightPhase::Shutdown
+                } else {
+                    FlightPhase::TaxiIn
+                }
+            }
+            FlightPhase::Shutdown => FlightPhase::Shutdown,
+        }
+    }
+}
+
+/// Append-only local JSONL journal for crash & disconnect recovery.
+pub struct FlightJournal {
+    path: PathBuf,
+}
+
+impl FlightJournal {
+    pub fn default_path() -> PathBuf {
+        let base = std::env::var("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| std::env::temp_dir());
+        base.join("JGO-ACARS").join("active_flight.jsonl")
+    }
+
+    pub fn new(path: PathBuf) -> Self {
+        Self { path }
+    }
+
+    pub fn append(&self, entry: &serde_json::Value) -> Result<(), String> {
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path)
+            .map_err(|e| e.to_string())?;
+        let line = serde_json::to_string(entry).map_err(|e| e.to_string())?;
+        writeln!(file, "{}", line).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn read_all(&self) -> Result<Vec<serde_json::Value>, String> {
+        if !self.path.exists() {
+            return Ok(Vec::new());
+        }
+        let content = fs::read_to_string(&self.path).map_err(|e| e.to_string())?;
+        let mut entries = Vec::new();
+        for line in content.lines() {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(line) {
+                entries.push(val);
+            }
+        }
+        Ok(entries)
+    }
+
+    pub fn clear(&self) -> Result<(), String> {
+        if self.path.exists() {
+            fs::remove_file(&self.path).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+}

@@ -1,0 +1,100 @@
+pub mod simconnect;
+pub mod xplane;
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SimSnapshot {
+    pub connected: bool,
+    pub simulator: String,
+    pub aircraft_title: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub altitude_msl_ft: f64,
+    pub altitude_agl_ft: f64,
+    pub gs_kt: f64,
+    pub ias_kt: f64,
+    pub vs_fpm: f64,
+    pub heading_true: f64,
+    pub pitch_deg: f64,
+    pub bank_deg: f64,
+    pub g_force: f64,
+    pub peak_g_force: f64,
+    pub fuel_kg: f64,
+    pub on_ground: bool,
+    pub parking_brake: bool,
+    pub engines_running: bool,
+    pub pushback_active: bool,
+    pub velocity_body_z: f64,
+    pub touchdown_vs_fpm: Option<f64>,
+    pub landing_lights_on: bool,
+    pub seatbelts_on: bool,
+    pub apu_on: bool,
+    pub autopilot_on: bool,
+    pub battery_on: bool,
+    pub external_power_on: bool,
+    pub beacon_lights_on: bool,
+    pub nav_lights_on: bool,
+    pub strobe_lights_on: bool,
+    pub taxi_lights_on: bool,
+    pub flaps_index: i32,
+    pub gear_down: bool,
+    pub sim_rate: f64,
+    pub is_paused: bool,
+    pub is_slew: bool,
+    pub lvars: HashMap<String, f64>,
+}
+
+impl Default for SimSnapshot {
+    fn default() -> Self {
+        Self {
+            connected: false,
+            simulator: "msfs2024 (standby)".to_string(),
+            aircraft_title: String::new(),
+            lat: 38.7813,
+            lon: -9.1359,
+            altitude_msl_ft: 374.0,
+            altitude_agl_ft: 0.0,
+            gs_kt: 0.0,
+            ias_kt: 0.0,
+            vs_fpm: 0.0,
+            heading_true: 21.0,
+            pitch_deg: 0.0,
+            bank_deg: 0.0,
+            g_force: 1.0,
+            peak_g_force: 1.0,
+            fuel_kg: 4200.0,
+            on_ground: true,
+            parking_brake: true,
+            engines_running: false,
+            pushback_active: false,
+            velocity_body_z: 0.0,
+            touchdown_vs_fpm: None,
+            landing_lights_on: false,
+            seatbelts_on: false,
+            apu_on: false,
+            autopilot_on: false,
+            battery_on: false,
+            external_power_on: false,
+            beacon_lights_on: false,
+            nav_lights_on: false,
+            strobe_lights_on: false,
+            taxi_lights_on: false,
+            flaps_index: 0,
+            gear_down: true,
+            sim_rate: 1.0,
+            is_paused: false,
+            is_slew: false,
+            lvars: HashMap::new(),
+        }
+    }
+}
+
+pub trait SimProvider: Send + Sync {
+    fn name(&self) -> &'static str;
+    fn read_snapshot(&mut self) -> SimSnapshot;
+}
+
+pub use simconnect::SimConnectProvider;
+pub use xplane::XPlaneUdpProvider;

@@ -1,0 +1,1600 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  CheckCircle2,
+  ExternalLink,
+  FolderSearch,
+  LogOut,
+  Map as MapIcon,
+  Maximize2,
+  Minimize2,
+  Moon,
+  Pin,
+  PinOff,
+  Plane,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Settings,
+  Sun,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import brand from "../brand.config.json";
+import { FlightMap } from "./components/FlightMap";
+import { loadCachedAiracPack, syncAiracPackIfNeeded, type AiracAirport } from "./engine/airacCache";
+import { AircraftActionMonitor } from "./engine/aircraftProfiles";
+import { CabinAudioEngine } from "./engine/cabinAudio";
+import { FlightEngine, haversineNm } from "./engine/flightEngine";
+import { clearFlightJournal, loadInterruptedFlight, saveFlightSnapshot } from "./engine/journal";
+import { evaluatePreflightChecks } from "./engine/preflightChecks";
+import { DemoApiAdapter, JgoApiAdapter, type BackendAdapter } from "./services/acarsApi";
+import { pollHoppieInbox, sendHoppieMessage, type HoppieMessage } from "./services/hoppieService";
+import { fetchMetars, type MetarEntry } from "./services/metarService";
+import { detectOnlineNetwork, type OnlineNetwork } from "./services/networkService";
+import { checkForAppUpdate, type UpdateInfo } from "./services/updater";
+import type {
+  ActiveDispatch,
+  AircraftActionEvent,
+  BootstrapResponse,
+  FlightFinishResponse,
+  FlightPhase,
+  OooiTimes,
+  PersistedFlightSession,
+  RuleEvent,
+  RuleManifest,
+  SceneryScanResult,
+  SimSnapshot,
+} from "./types/acars";
+
+type ViewState = "idle" | "active" | "finished";
+type DeckTab = "flight" | "metar" | "log" | "hoppie";
+
+const DEFAULT_SNAPSHOT: SimSnapshot = {
+  connected: false,
+  simulator: "msfs2024 (standby)",
+  lat: 38.7813,
+  lon: -9.1359,
+  altitude_msl_ft: 374,
+  altitude_agl_ft: 0,
+  gs_kt: 0,
+  ias_kt: 0,
+  vs_fpm: 0,
+  heading_true: 21,
+  pitch_deg: 0,
+  bank_deg: 0,
+  g_force: 1.0,
+  fuel_kg: 4200,
+  on_ground: true,
+  parking_brake: true,
+  engines_running: false,
+  landing_lights_on: false,
+  sim_rate: 1.0,
+  is_paused: false,
+};
+
+const DEMO_STEPS: SimSnapshot[] = [
+  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, gs_kt: 12, fuel_kg: 4160 },
+  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 145, ias_kt: 148, pitch_deg: 11.2, altitude_msl_ft: 450, altitude_agl_ft: 80, vs_fpm: 1800, on_ground: false, lat: 38.82, lon: -9.12, fuel_kg: 4080 },
+  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 265, ias_kt: 245, pitch_deg: 7.4, altitude_msl_ft: 6500, altitude_agl_ft: 6100, vs_fpm: 2200, on_ground: false, lat: 39.25, lon: -9.02, fuel_kg: 3820 },
+  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: false, gs_kt: 438, ias_kt: 284, pitch_deg: 2.1, altitude_msl_ft: 28000, altitude_agl_ft: 27400, vs_fpm: 0, on_ground: false, lat: 39.95, lon: -8.88, fuel_kg: 3250 },
+  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: false, gs_kt: 320, ias_kt: 250, pitch_deg: -2.0, altitude_msl_ft: 11000, altitude_agl_ft: 10500, vs_fpm: -1800, on_ground: false, lat: 40.75, lon: -8.76, fuel_kg: 2680 },
+  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 150, ias_kt: 142, pitch_deg: 1.5, altitude_msl_ft: 1100, altitude_agl_ft: 880, vs_fpm: -720, on_ground: false, lat: 41.18, lon: -8.69, fuel_kg: 2410 },
+  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 132, ias_kt: 130, pitch_deg: 4.1, altitude_msl_ft: 228, altitude_agl_ft: 0, vs_fpm: -145, g_force: 1.16, on_ground: true, lat: 41.248, lon: -8.681, fuel_kg: 2350 },
+  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: false, gs_kt: 14, ias_kt: 12, altitude_msl_ft: 228, altitude_agl_ft: 0, vs_fpm: 0, on_ground: true, lat: 41.249, lon: -8.681, fuel_kg: 2310 },
+  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: true, engines_running: false, landing_lights_on: false, gs_kt: 0, ias_kt: 0, altitude_msl_ft: 228, altitude_agl_ft: 0, vs_fpm: 0, on_ground: true, lat: 41.249, lon: -8.681, fuel_kg: 2290 },
+];
+
+function fmtUtc(iso: string | null): string {
+  if (!iso) return "--:--";
+  const d = new Date(iso);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+async function openExternalUrl(url: string) {
+  if ("__TAURI_INTERNALS__" in window) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("open_external_url", { url });
+  } else {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+export function App() {
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [apiBaseUrl, setApiBaseUrl] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("jgo_acars_creds_v1") || "null");
+      return saved?.apiBaseUrl || brand.defaultApiBaseUrl;
+    } catch {
+      return brand.defaultApiBaseUrl;
+    }
+  });
+  const [apiKey, setApiKey] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("jgo_acars_creds_v1") || "null");
+      return saved?.apiKey || "";
+    } catch {
+      return "";
+    }
+  });
+  const [rememberKey, setRememberKey] = useState(true);
+  const [adapter, setAdapter] = useState<BackendAdapter | null>(null);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+
+  const [bootstrap, setBootstrap] = useState<BootstrapResponse | null>(null);
+  const [rules, setRules] = useState<RuleManifest | null>(null);
+  const [dispatch, setDispatch] = useState<ActiveDispatch | null>(null);
+  const [siteDispatchUrl, setSiteDispatchUrl] = useState(brand.defaultSiteUrl);
+  const [interrupted, setInterrupted] = useState<PersistedFlightSession | null>(null);
+
+  const [sim, setSim] = useState<SimSnapshot>(DEFAULT_SNAPSHOT);
+  const [view, setView] = useState<ViewState>("idle");
+  const [deckTab, setDeckTab] = useState<DeckTab>("flight");
+  const [phase, setPhase] = useState<FlightPhase>("boarding");
+  const [oooi, setOooi] = useState<OooiTimes>({ out_utc: null, off_utc: null, on_utc: null, in_utc: null });
+  const [liveScore, setLiveScore] = useState(100);
+  const [ruleEvents, setRuleEvents] = useState<RuleEvent[]>([]);
+  const [actionEvents, setActionEvents] = useState<AircraftActionEvent[]>([]);
+  const [activeProfileName, setActiveProfileName] = useState("msfs default");
+  const [depSamples, setDepSamples] = useState(0);
+  const [appSamples, setAppSamples] = useState(0);
+
+  const [activePirepId, setActivePirepId] = useState<string | null>(null);
+  const [finishResult, setFinishResult] = useState<FlightFinishResponse | null>(null);
+  const [finishCountdown, setFinishCountdown] = useState<number | null>(null);
+  const [lastLandingSummary, setLastLandingSummary] = useState<string | null>(null);
+  const [onlineNetwork, setOnlineNetwork] = useState<OnlineNetwork>(null);
+  const [detectedStand, setDetectedStand] = useState<string | null>(null);
+
+  const [pilotComment, setPilotComment] = useState("");
+  const [autoStart, setAutoStart] = useState(false);
+  const [autoFile, setAutoFile] = useState(false);
+  const [diagCopied, setDiagCopied] = useState(false);
+  const [showPreflight, setShowPreflight] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showMap, setShowMap] = useState(true);
+  const [miniMode, setMiniMode] = useState(false);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
+  const [audioEnabled, setAudioEnabled] = useState(true);
+  const [simProvider, setSimProvider] = useState<"msfs" | "xplane">("msfs");
+  const [discordRpcEnabled, setDiscordRpcEnabled] = useState(true);
+
+  const [metars, setMetars] = useState<MetarEntry[]>([]);
+  const [hoppieLogon, setHoppieLogon] = useState(() => {
+    try {
+      return localStorage.getItem("jgo_acars_hoppie_logon") || "";
+    } catch {
+      return "";
+    }
+  });
+  const [hoppieTo, setHoppieTo] = useState("SERVER");
+  const [hoppieText, setHoppieText] = useState("");
+  const [hoppieMessages, setHoppieMessages] = useState<HoppieMessage[]>([]);
+  const [hoppieStatus, setHoppieStatus] = useState<string | null>(null);
+
+  const [airacAirports, setAiracAirports] = useState<AiracAirport[]>(
+    () => loadCachedAiracPack()?.airports ?? [],
+  );
+  const [trackCoords, setTrackCoords] = useState<Array<[number, number]>>([]);
+  const [sceneryFolder, setSceneryFolder] = useState("");
+  const [sceneryStatus, setSceneryStatus] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+
+  const engineRef = useRef<FlightEngine | null>(null);
+  const actionMonitorRef = useRef<AircraftActionMonitor | null>(null);
+  const audioRef = useRef<CabinAudioEngine>(new CabinAudioEngine());
+  const demoStepRef = useRef(0);
+  const lastPingMsRef = useRef(0);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    void checkForAppUpdate(brand.githubRepo || "", brand.appVersion || "0.2.0").then(setUpdateInfo);
+    try {
+      const saved = JSON.parse(localStorage.getItem("jgo_acars_creds_v1") || "null");
+      if (saved?.apiKey && saved?.apiBaseUrl) {
+        void connect(new JgoApiAdapter(saved.apiBaseUrl, saved.apiKey), false);
+      }
+    } catch {
+      // ignore invalid saved credentials
+    }
+  }, []);
+
+  async function connect(nextAdapter: BackendAdapter, demo = false) {
+    setBusy(true);
+    setError(null);
+    try {
+      const boot = await nextAdapter.bootstrap();
+      if (!demo && rememberKey && apiKey.trim()) {
+        try {
+          localStorage.setItem(
+            "jgo_acars_creds_v1",
+            JSON.stringify({ apiBaseUrl: apiBaseUrl.trim(), apiKey: apiKey.trim() }),
+          );
+        } catch {
+          // ignore
+        }
+      }
+      const [ruleManifest, disp, saved] = await Promise.all([
+        nextAdapter.getRules(),
+        nextAdapter.getActiveDispatch(),
+        loadInterruptedFlight(),
+      ]);
+      setAdapter(nextAdapter);
+      setIsDemoMode(demo);
+      setBootstrap(boot);
+      setRules(ruleManifest);
+      setDispatch(disp.dispatch);
+      setInterrupted(saved);
+      if (disp.site_dispatch_url) {
+        setSiteDispatchUrl(disp.site_dispatch_url);
+      }
+      if (!demo && boot.airac.pack_url) {
+        void syncAiracPackIfNeeded(boot.airac.cycle, boot.airac.pack_url, apiKey.trim()).then((pack) => {
+          if (pack) setAiracAirports(pack.airports);
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to connect to JGO API.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function applySnapshot(nextSnap: SimSnapshot) {
+    const engine = engineRef.current;
+    if (!engine || !adapter || !activePirepId || !dispatch) return;
+
+    const nowMs = Date.now();
+    const { phaseChanged } = engine.tick(nextSnap, nowMs);
+    if (actionMonitorRef.current) {
+      const newActs = actionMonitorRef.current.update(nextSnap, new Date(nowMs).toISOString());
+      if (newActs.length > 0) {
+        setActionEvents([...actionMonitorRef.current.events]);
+      }
+    }
+    if (phaseChanged) {
+      audioRef.current.enabled = audioEnabled;
+      audioRef.current.onPhaseChange(engine.phase);
+
+      if (engine.phase === "shutdown" && !engine.landingMetrics.stand) {
+        void adapter.getNearestStand(dispatch.arrival.icao, nextSnap.lat, nextSnap.lon).then((st) => {
+          if (st) {
+            setDetectedStand(`${st.icao} · ${st.name}`);
+            engine.landingMetrics.stand = st.name;
+          }
+        });
+      }
+      if (engine.phase === "shutdown" && autoFile) {
+        void handleFinishFlight();
+      }
+    }
+
+    setSim(nextSnap);
+    setTrackCoords((prev) => [...prev.slice(-240), [nextSnap.lon, nextSnap.lat]]);
+    setPhase(engine.phase);
+    setOooi({ ...engine.oooi });
+    setLiveScore(engine.getLiveScore());
+    setRuleEvents([...engine.ruleEvents]);
+    setDepSamples(engine.departureTrace.samples.length);
+    setAppSamples(engine.approachTrace.samples.length);
+
+    const intervalMs = (bootstrap?.features.position_interval_sec ?? 15) * 1000;
+    if (phaseChanged || nowMs - lastPingMsRef.current >= intervalMs) {
+      lastPingMsRef.current = nowMs;
+      const distRem =
+        dispatch.arrival.lat !== null && dispatch.arrival.lon !== null
+          ? Math.round(haversineNm(nextSnap.lat, nextSnap.lon, dispatch.arrival.lat, dispatch.arrival.lon) * 10) / 10
+          : null;
+
+      void adapter.sendPosition(activePirepId, {
+        timestamp: new Date(nowMs).toISOString(),
+        phase: engine.phase,
+        lat: nextSnap.lat,
+        lon: nextSnap.lon,
+        altitude_msl_ft: nextSnap.altitude_msl_ft,
+        altitude_agl_ft: nextSnap.altitude_agl_ft,
+        gs_kt: nextSnap.gs_kt,
+        ias_kt: nextSnap.ias_kt,
+        vs_fpm: nextSnap.vs_fpm,
+        heading_true: nextSnap.heading_true,
+        fuel_kg: nextSnap.fuel_kg,
+        distance_flown_nm: Math.round(engine.distanceFlownNm * 10) / 10,
+        distance_remaining_nm: distRem,
+        sim_rate: nextSnap.sim_rate,
+        is_paused: nextSnap.is_paused,
+      });
+
+      void saveFlightSnapshot({
+        pirep_id: activePirepId,
+        dispatch,
+        phase: engine.phase,
+        oooi: engine.oooi,
+        started_at: engine.oooi.out_utc ?? new Date(nowMs).toISOString(),
+        initial_fuel_kg: engine.initialFuelKg ?? nextSnap.fuel_kg,
+        distance_flown_nm: engine.distanceFlownNm,
+        rule_events: engine.ruleEvents,
+        departure_metrics: engine.departureMetrics,
+        landing_metrics: engine.landingMetrics,
+      });
+
+      if (discordRpcEnabled && "__TAURI_INTERNALS__" in window) {
+        void import("@tauri-apps/api/core").then(({ invoke }) =>
+          invoke("discord_update_presence", {
+            callsign: dispatch.callsign,
+            departure: dispatch.departure.icao,
+            arrival: dispatch.arrival.icao,
+            aircraft: dispatch.aircraft?.icao ?? "ACFT",
+            phase: engine.phase.replace("_", " "),
+            altitudeFt: Math.round(nextSnap.altitude_msl_ft),
+          }),
+        );
+      }
+    }
+  }
+
+  // Live Tauri simulator polling loop
+  useEffect(() => {
+    if (!bootstrap || isDemoMode) return;
+    const isTauri = "__TAURI_INTERNALS__" in window;
+    if (!isTauri) return;
+
+    const poll = async () => {
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        const snap = await invoke<SimSnapshot>("get_sim_snapshot", { provider: simProvider });
+        if (view === "active") {
+          applySnapshot(snap);
+        } else {
+          setSim(snap);
+          if (
+            autoStart &&
+            view === "idle" &&
+            dispatch &&
+            snap.connected &&
+            (snap.pushback_active || snap.engines_running)
+          ) {
+            void handleStartFlight();
+          }
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    };
+
+    void poll();
+    const id = window.setInterval(poll, view === "active" ? 250 : 1000);
+    return () => window.clearInterval(id);
+  }, [bootstrap, view, isDemoMode, activePirepId, simProvider, autoStart]);
+
+  // Auto-check JGO every 10s when idle with no booked flight
+  useEffect(() => {
+    if (!bootstrap || !adapter || isDemoMode || view !== "idle" || dispatch) return;
+    const id = window.setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const res = await adapter.getActiveDispatch();
+        if (res.dispatch) setDispatch(res.dispatch);
+      } catch {
+        // silent
+      }
+    }, 10000);
+    return () => window.clearInterval(id);
+  }, [bootstrap, adapter, isDemoMode, view, dispatch]);
+
+  // Auto-detect departure stand when connected on ground
+  useEffect(() => {
+    if (!adapter || !dispatch || view !== "idle" || !sim.connected || !sim.on_ground || detectedStand) {
+      return;
+    }
+    void adapter.getNearestStand(dispatch.departure.icao, sim.lat, sim.lon).then((st) => {
+      if (st) setDetectedStand(`${st.icao} · ${st.name}`);
+    });
+  }, [adapter, dispatch, view, sim.connected, sim.on_ground, sim.lat, sim.lon, detectedStand]);
+
+  // VATSIM online check during active flight
+  useEffect(() => {
+    if (view !== "active" || !dispatch || isDemoMode) {
+      setOnlineNetwork(null);
+      return;
+    }
+    const check = () => void detectOnlineNetwork(dispatch.callsign).then(setOnlineNetwork);
+    check();
+    const id = window.setInterval(check, 120000);
+    return () => window.clearInterval(id);
+  }, [view, dispatch, isDemoMode]);
+
+  function resetToDispatch() {
+    engineRef.current = null;
+    setView("idle");
+    setDeckTab("flight");
+    setActivePirepId(null);
+    setFinishResult(null);
+    setFinishCountdown(null);
+    setDetectedStand(null);
+    setTrackCoords([]);
+    void refreshDispatch();
+  }
+
+  useEffect(() => {
+    if (view !== "finished" || !finishResult) return;
+    setFinishCountdown(6);
+    const id = window.setInterval(() => {
+      setFinishCountdown((prev) => {
+        if (prev === null || prev <= 1) {
+          window.clearInterval(id);
+          resetToDispatch();
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [view, finishResult]);
+
+  async function refreshDispatch() {
+    if (!adapter) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const disp = await adapter.getActiveDispatch();
+      setDispatch(disp.dispatch);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not refresh dispatch.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleStartFlight() {
+    if (!adapter || !dispatch || !bootstrap || !rules) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const started = await adapter.startFlight(dispatch, bootstrap.rules.version);
+      const arrivalCoords =
+        dispatch.arrival.lat !== null && dispatch.arrival.lon !== null
+          ? { lat: dispatch.arrival.lat, lon: dispatch.arrival.lon }
+          : null;
+      const engine = new FlightEngine(
+        dispatch.simbrief.cruise_fl,
+        rules,
+        dispatch.arrival.runways ?? [],
+        arrivalCoords,
+      );
+      if (sim.on_ground) {
+        void adapter.getNearestStand(dispatch.departure.icao, sim.lat, sim.lon).then((st) => {
+          if (st) {
+            setDetectedStand(`${st.icao} · ${st.name}`);
+            engine.departureMetrics.stand = st.name;
+          }
+        });
+      }
+      const monitor = new AircraftActionMonitor(
+        sim.aircraft_title || dispatch.aircraft?.name || dispatch.aircraft?.icao || "",
+      );
+      engineRef.current = engine;
+      actionMonitorRef.current = monitor;
+      setActiveProfileName(monitor.profile.meta.name);
+      setActionEvents([]);
+      demoStepRef.current = 0;
+      lastPingMsRef.current = 0;
+
+      setActivePirepId(started.pirep_id);
+      setPhase("boarding");
+      setOooi({ out_utc: null, off_utc: null, on_utc: null, in_utc: null });
+      setLiveScore(rules.base_score ?? 100);
+      setRuleEvents([]);
+      setDepSamples(0);
+      setAppSamples(0);
+      setFinishResult(null);
+      setInterrupted(null);
+      setDeckTab("flight");
+      setView("active");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start flight.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleResumeInterrupted() {
+    if (!interrupted || !rules) return;
+    const engine = new FlightEngine(interrupted.dispatch.simbrief.cruise_fl, rules);
+    engine.restore({
+      phase: interrupted.phase,
+      oooi: interrupted.oooi,
+      initialFuelKg: interrupted.initial_fuel_kg,
+      distanceFlownNm: interrupted.distance_flown_nm,
+      ruleEvents: interrupted.rule_events,
+      departureMetrics: interrupted.departure_metrics,
+      landingMetrics: interrupted.landing_metrics,
+    });
+    engineRef.current = engine;
+    setDispatch(interrupted.dispatch);
+    setActivePirepId(interrupted.pirep_id);
+    setPhase(engine.phase);
+    setOooi({ ...engine.oooi });
+    setLiveScore(engine.getLiveScore());
+    setRuleEvents([...engine.ruleEvents]);
+    setInterrupted(null);
+    setView("active");
+  }
+
+  function handleStepDemoFlight() {
+    const idx = demoStepRef.current;
+    if (idx >= DEMO_STEPS.length) return;
+    demoStepRef.current = idx + 1;
+    applySnapshot(DEMO_STEPS[idx]);
+  }
+
+  async function handleFinishFlight() {
+    if (!adapter || !activePirepId || !engineRef.current) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const lm = engineRef.current.landingMetrics;
+      const parts: string[] = [];
+      if (lm.runway) parts.push(`RWY ${lm.runway}`);
+      if (lm.touchdown_vs_fpm !== null) parts.push(`${Math.round(lm.touchdown_vs_fpm)} fpm`);
+      if (lm.touchdown_g_force !== null) parts.push(`${lm.touchdown_g_force.toFixed(2)} G`);
+      if (typeof lm.distance_from_threshold_m === "number") {
+        parts.push(`${lm.distance_from_threshold_m} m from threshold`);
+      }
+      setLastLandingSummary(parts.length > 0 ? parts.join(" · ") : null);
+
+      const payload = {
+        ...engineRef.current.buildFinishPayload(pilotComment.trim()),
+        network: onlineNetwork,
+      };
+      const result = await adapter.finishFlight(activePirepId, payload);
+      await clearFlightJournal();
+      setPilotComment("");
+      setFinishResult(result);
+      setView("finished");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not file PIREP.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCancelFlight() {
+    if (!adapter || !activePirepId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await adapter.cancelFlight(activePirepId);
+      await clearFlightJournal();
+      engineRef.current = null;
+      setActivePirepId(null);
+      setView("idle");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not cancel flight.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleScanScenery() {
+    if (!adapter || !sceneryFolder.trim()) return;
+    setBusy(true);
+    setSceneryStatus(null);
+    setError(null);
+    try {
+      let scan: SceneryScanResult;
+      if ("__TAURI_INTERNALS__" in window) {
+        const { invoke } = await import("@tauri-apps/api/core");
+        scan = await invoke<SceneryScanResult>("scan_installed_airports", {
+          simulator: "msfs2024",
+          folders: [sceneryFolder.trim()],
+        });
+      } else {
+        scan = {
+          simulator: "msfs2024",
+          scan_hash: "sha256:browser-preview",
+          scanned_at: new Date().toISOString(),
+          airports: [
+            { icao: "LPPT", tier: "addon" },
+            { icao: "LPPR", tier: "addon" },
+          ],
+        };
+      }
+      const res = await adapter.syncScenery(scan);
+      setSceneryStatus(`Synced ${res.airport_count} installed airports to JGO.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Scenery scan failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadMetarsForDispatch() {
+    if (!dispatch) return;
+    const icaos = [
+      dispatch.departure.icao,
+      dispatch.arrival.icao,
+      ...(dispatch.alternate_icao ? [dispatch.alternate_icao] : []),
+    ];
+    setMetars(await fetchMetars(icaos));
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand-mark">
+          <span
+            className={`sim-dot ${sim.connected ? "connected" : ""}`}
+            title={sim.connected ? `Connected · ${sim.simulator}` : `Standby · ${sim.simulator}`}
+          />
+          <div style={{ minWidth: 0 }}>
+            <div className="brand-title">
+              <span>{brand.brandName}</span>
+              {onlineNetwork === "vatsim" && (
+                <span className="badge ok" style={{ fontSize: 10, padding: "1px 6px" }}>
+                  VATSIM
+                </span>
+              )}
+            </div>
+            <div className="brand-sub">
+              {bootstrap
+                ? `${bootstrap.pilot.pilot_id} · ${bootstrap.pilot.name}`
+                : brand.airlineName}
+            </div>
+          </div>
+        </div>
+
+        <div className="icon-row">
+          <button
+            type="button"
+            className={`icon-btn ${alwaysOnTop ? "active" : ""}`}
+            aria-label="Fix window to top"
+            title={alwaysOnTop ? "Unpin from top" : "Fix to top"}
+            onClick={async () => {
+              const next = !alwaysOnTop;
+              setAlwaysOnTop(next);
+              if ("__TAURI_INTERNALS__" in window) {
+                const { invoke } = await import("@tauri-apps/api/core");
+                await invoke("set_always_on_top", { enabled: next });
+              }
+            }}
+          >
+            {alwaysOnTop ? <PinOff size={15} /> : <Pin size={15} />}
+          </button>
+
+          {bootstrap && (
+            <>
+              <button
+                type="button"
+                className={`icon-btn ${showMap ? "active" : ""}`}
+                aria-label="Toggle map"
+                title={showMap ? "Hide map" : "Show map"}
+                onClick={() => setShowMap((m) => !m)}
+              >
+                <MapIcon size={15} />
+              </button>
+              <button
+                type="button"
+                className={`icon-btn ${miniMode ? "active" : ""}`}
+                aria-label="Toggle compact mini bar"
+                title={miniMode ? "Expand window" : "Compact Mini Bar"}
+                onClick={async () => {
+                  const next = !miniMode;
+                  setMiniMode(next);
+                  if ("__TAURI_INTERNALS__" in window) {
+                    const { invoke } = await import("@tauri-apps/api/core");
+                    await invoke("set_window_compact", { compact: next });
+                  }
+                }}
+              >
+                {miniMode ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
+              </button>
+              <button
+                type="button"
+                className={`icon-btn ${showSettings ? "active" : ""}`}
+                aria-label="Settings"
+                title="Settings"
+                onClick={() => setShowSettings((s) => !s)}
+              >
+                <Settings size={15} />
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {error && <div className="error-banner">{error}</div>}
+      {updateInfo && (
+        <div className="card" style={{ padding: "11px 14px" }}>
+          <div className="status-row">
+            <span>
+              Update available: <strong>{updateInfo.latestVersion}</strong>
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ height: 30, padding: "0 12px", fontSize: 12 }}
+              onClick={() => void openExternalUrl(updateInfo.downloadUrl)}
+            >
+              Download
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!bootstrap ? (
+        <section className="card">
+          <div>
+            <strong>Connect to {brand.airlineName}</strong>
+            <p className="muted" style={{ margin: "4px 0 0" }}>
+              Use your pilot API key from your JGO profile. Flights and charters are booked on the site.
+            </p>
+          </div>
+          <div className="field">
+            <label htmlFor="api-base">API Endpoint</label>
+            <input id="api-base" value={apiBaseUrl} onChange={(e) => setApiBaseUrl(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="api-key">Pilot API Key</label>
+            <input
+              id="api-key"
+              type="password"
+              placeholder="Paste your X-API-Key"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+            />
+          </div>
+          <label className="status-row" style={{ cursor: "pointer" }}>
+            <span className="muted">Remember API key on this PC</span>
+            <input
+              type="checkbox"
+              checked={rememberKey}
+              onChange={(e) => setRememberKey(e.target.checked)}
+            />
+          </label>
+          <div className="stack">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || !apiKey.trim()}
+              onClick={() => connect(new JgoApiAdapter(apiBaseUrl, apiKey.trim()), false)}
+            >
+              Connect with API Key
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={busy}
+              onClick={() => connect(new DemoApiAdapter(), true)}
+            >
+              Preview Demo Flight
+            </button>
+          </div>
+        </section>
+      ) : miniMode && dispatch ? (
+        <section className="mini-bar tabular">
+          <div>
+            <strong>{dispatch.callsign}</strong> · {dispatch.departure.icao} → {dispatch.arrival.icao}
+            <div style={{ fontSize: 12, opacity: 0.85, textTransform: "capitalize" }}>
+              {view === "active" ? phase.replace("_", " ") : "Ready"} · {Math.round(sim.altitude_msl_ft)} ft ·{" "}
+              {Math.round(sim.gs_kt)} kt · {liveScore}/100
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ height: 32, padding: "0 12px" }}
+            onClick={async () => {
+              setMiniMode(false);
+              if ("__TAURI_INTERNALS__" in window) {
+                const { invoke } = await import("@tauri-apps/api/core");
+                await invoke("set_window_compact", { compact: false });
+              }
+            }}
+          >
+            Expand
+          </button>
+        </section>
+      ) : (
+        <>
+          {view === "active" && !sim.connected && !isDemoMode && (
+            <div className="card" style={{ padding: "10px 14px" }}>
+              <div className="status-row">
+                <span className="badge warn">Sim Disconnected</span>
+                <span className="muted">Flight safely journaled — relaunch MSFS to resume.</span>
+              </div>
+            </div>
+          )}
+
+          {showSettings && (
+            <section className="card">
+              <div className="status-row">
+                <strong>Preferences &amp; Simulator</strong>
+                <span className="muted tabular">AIRAC {bootstrap.airac.cycle}</span>
+              </div>
+              <div className="row">
+                <button
+                  type="button"
+                  className={`btn ${simProvider === "msfs" ? "btn-primary" : "btn-secondary"}`}
+                  style={{ height: 36 }}
+                  onClick={() => setSimProvider("msfs")}
+                >
+                  MSFS (SimConnect)
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${simProvider === "xplane" ? "btn-primary" : "btn-secondary"}`}
+                  style={{ height: 36 }}
+                  onClick={() => setSimProvider("xplane")}
+                >
+                  X-Plane (UDP)
+                </button>
+              </div>
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ height: 36 }}
+                  onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                >
+                  {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+                  {theme === "dark" ? "Light Theme" : "Dark Theme"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ height: 36 }}
+                  onClick={() => {
+                    const next = !audioEnabled;
+                    setAudioEnabled(next);
+                    audioRef.current.enabled = next;
+                  }}
+                >
+                  {audioEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                  {audioEnabled ? "PA Audio ON" : "PA Audio Muted"}
+                </button>
+              </div>
+              <label className="status-row" style={{ cursor: "pointer" }}>
+                <span>Discord Rich Presence</span>
+                <input
+                  type="checkbox"
+                  checked={discordRpcEnabled}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setDiscordRpcEnabled(next);
+                    if (!next && "__TAURI_INTERNALS__" in window) {
+                      void import("@tauri-apps/api/core").then(({ invoke }) =>
+                        invoke("discord_clear_presence"),
+                      );
+                    }
+                  }}
+                />
+              </label>
+              <label className="status-row" style={{ cursor: "pointer" }}>
+                <span>Auto-start on pushback / engine start</span>
+                <input
+                  type="checkbox"
+                  checked={autoStart}
+                  onChange={(e) => setAutoStart(e.target.checked)}
+                />
+              </label>
+              <label className="status-row" style={{ cursor: "pointer" }}>
+                <span>Auto-file PIREP on shutdown</span>
+                <input
+                  type="checkbox"
+                  checked={autoFile}
+                  onChange={(e) => setAutoFile(e.target.checked)}
+                />
+              </label>
+
+              <div className="field">
+                <label htmlFor="hoppie-logon">Hoppie ACARS Logon Code</label>
+                <input
+                  id="hoppie-logon"
+                  type="password"
+                  placeholder="Optional — enables CPDLC / Telex / D-ATIS"
+                  value={hoppieLogon}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setHoppieLogon(val);
+                    try {
+                      localStorage.setItem("jgo_acars_hoppie_logon", val);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="scenery-folder">Installed Airport Scanner (MSFS Community)</label>
+                <input
+                  id="scenery-folder"
+                  placeholder="C:\Users\...\Packages\Community"
+                  value={sceneryFolder}
+                  onChange={(e) => setSceneryFolder(e.target.value)}
+                />
+              </div>
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ height: 36 }}
+                  disabled={busy}
+                  onClick={async () => {
+                    if ("__TAURI_INTERNALS__" in window) {
+                      const { invoke } = await import("@tauri-apps/api/core");
+                      const detected = await invoke<string[]>("detect_scenery_folders");
+                      if (detected.length > 0) {
+                        setSceneryFolder(detected[0]);
+                        setSceneryStatus(`Auto-detected ${detected.length} MSFS folder(s).`);
+                      } else {
+                        setSceneryStatus("No MSFS UserCfg.opt found — paste folder manually.");
+                      }
+                    } else {
+                      setSceneryStatus("Auto-detect runs inside the Windows desktop app.");
+                    }
+                  }}
+                >
+                  Auto-Detect
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ height: 36 }}
+                  disabled={busy || !sceneryFolder.trim()}
+                  onClick={handleScanScenery}
+                >
+                  <FolderSearch size={14} /> Scan &amp; Sync
+                </button>
+              </div>
+              {sceneryStatus && <div className="muted">{sceneryStatus}</div>}
+
+              {bootstrap.navigraph?.enabled && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ height: 36 }}
+                  onClick={() => void openExternalUrl(bootstrap.navigraph!.connect_url)}
+                >
+                  {bootstrap.navigraph.linked ? "Navigraph Linked · Manage" : "Link Navigraph on JGO"}{" "}
+                  <ExternalLink size={13} />
+                </button>
+              )}
+
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ height: 36 }}
+                  onClick={async () => {
+                    const report = JSON.stringify(
+                      {
+                        app_version: brand.appVersion,
+                        platform: "__TAURI_INTERNALS__" in window ? "tauri-windows" : "browser",
+                        sim_provider: simProvider,
+                        sim_connected: sim.connected,
+                        sim_status: sim.simulator,
+                        airac_cycle: bootstrap.airac.cycle,
+                        aircraft_profile: activeProfileName,
+                        phase,
+                        detected_stand: detectedStand,
+                        last_error: error,
+                      },
+                      null,
+                      2,
+                    );
+                    try {
+                      await navigator.clipboard.writeText(report);
+                      setDiagCopied(true);
+                      window.setTimeout(() => setDiagCopied(false), 2500);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                >
+                  {diagCopied ? "Copied!" : "Copy Diagnostics"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  style={{ height: 36 }}
+                  onClick={() => {
+                    try {
+                      localStorage.removeItem("jgo_acars_creds_v1");
+                    } catch {
+                      // ignore
+                    }
+                    setAdapter(null);
+                    setBootstrap(null);
+                    setDispatch(null);
+                    setView("idle");
+                    setShowSettings(false);
+                  }}
+                >
+                  <LogOut size={14} /> Sign Out
+                </button>
+              </div>
+            </section>
+          )}
+
+          {interrupted && view === "idle" && (
+            <section className="card">
+              <div className="status-row">
+                <span className="badge warn">
+                  <RotateCcw size={13} /> Interrupted Flight
+                </span>
+                <span className="muted">{interrupted.dispatch.callsign}</span>
+              </div>
+              <p className="muted" style={{ margin: 0 }}>
+                {interrupted.dispatch.departure.icao} → {interrupted.dispatch.arrival.icao} (last phase:{" "}
+                <strong>{interrupted.phase}</strong>).
+              </p>
+              <div className="row">
+                <button type="button" className="btn btn-primary" onClick={handleResumeInterrupted}>
+                  Resume Flight
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={async () => {
+                    await clearFlightJournal();
+                    setInterrupted(null);
+                  }}
+                >
+                  Discard
+                </button>
+              </div>
+            </section>
+          )}
+
+          {view === "finished" && finishResult ? (
+            <section className="card">
+              <div className="status-row">
+                <span className="badge ok">
+                  <CheckCircle2 size={14} /> PIREP Filed
+                </span>
+                <span className="tabular" style={{ fontWeight: 700 }}>
+                  Score {finishResult.score}/100
+                </span>
+              </div>
+              {lastLandingSummary && (
+                <div className="metar-line tabular" style={{ fontWeight: 600 }}>
+                  {lastLandingSummary}
+                </div>
+              )}
+              <div className="stack">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    void openExternalUrl(finishResult.debrief_url);
+                    resetToDispatch();
+                  }}
+                >
+                  View Full Debrief on JGO <ExternalLink size={15} />
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={resetToDispatch}>
+                  Back to Dispatch{finishCountdown !== null ? ` (${finishCountdown}s)` : ""}
+                </button>
+              </div>
+            </section>
+          ) : !dispatch ? (
+            <section className="card">
+              <strong>No active flight booked</strong>
+              <p className="muted" style={{ margin: 0 }}>
+                Book any route, tour leg, or charter on JGO — ACARS checks automatically every 10s.
+              </p>
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void openExternalUrl(siteDispatchUrl)}
+                >
+                  Open JGO Dispatch <ExternalLink size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy}
+                  onClick={refreshDispatch}
+                >
+                  <RefreshCw size={14} /> Refresh
+                </button>
+              </div>
+            </section>
+          ) : (
+            <main className="flight-surface">
+              {/* Hero Header */}
+              <div className="hero-header">
+                <div className="status-row">
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>{dispatch.callsign}</span>
+                  <span className="muted">
+                    {detectedStand ? `${detectedStand} · ` : ""}
+                    {dispatch.aircraft
+                      ? `${dispatch.aircraft.icao} · ${dispatch.aircraft.registration}`
+                      : "Aircraft TBD"}
+                  </span>
+                </div>
+                <div className="route-row">
+                  <div>
+                    <div className="icao">{dispatch.departure.icao}</div>
+                    <div className="muted">{dispatch.departure.name}</div>
+                    {(dispatch.simbrief.departure_rwy || dispatch.simbrief.sid) && (
+                      <div className="route-proc">
+                        {dispatch.simbrief.departure_rwy ? `RWY ${dispatch.simbrief.departure_rwy}` : ""}
+                        {dispatch.simbrief.departure_rwy && dispatch.simbrief.sid ? " · " : ""}
+                        {dispatch.simbrief.sid ? `SID ${dispatch.simbrief.sid}` : ""}
+                      </div>
+                    )}
+                  </div>
+                  <div className="route-arrow" />
+                  <div style={{ textAlign: "right" }}>
+                    <div className="icao">{dispatch.arrival.icao}</div>
+                    <div className="muted">{dispatch.arrival.name}</div>
+                    {(dispatch.simbrief.star || dispatch.simbrief.arrival_rwy) && (
+                      <div className="route-proc">
+                        {dispatch.simbrief.star ? `STAR ${dispatch.simbrief.star}` : ""}
+                        {dispatch.simbrief.star && dispatch.simbrief.arrival_rwy ? " · " : ""}
+                        {dispatch.simbrief.arrival_rwy ? `RWY ${dispatch.simbrief.arrival_rwy}` : ""}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {view === "active" &&
+                  dispatch.departure.lat !== null &&
+                  dispatch.departure.lon !== null &&
+                  dispatch.arrival.lat !== null &&
+                  dispatch.arrival.lon !== null && (() => {
+                    const totalNm = Math.max(
+                      1,
+                      haversineNm(
+                        dispatch.departure.lat!,
+                        dispatch.departure.lon!,
+                        dispatch.arrival.lat!,
+                        dispatch.arrival.lon!,
+                      ),
+                    );
+                    const remNm = haversineNm(
+                      sim.lat,
+                      sim.lon,
+                      dispatch.arrival.lat!,
+                      dispatch.arrival.lon!,
+                    );
+                    const pct = Math.max(0, Math.min(100, Math.round(((totalNm - remNm) / totalNm) * 100)));
+                    const gs = sim.gs_kt > 40 ? sim.gs_kt : 0;
+                    const remMin = gs > 0 ? Math.round((remNm / gs) * 60) : null;
+                    const etaUtc =
+                      remMin !== null ? fmtUtc(new Date(Date.now() + remMin * 60000).toISOString()) : "--:--";
+                    const todDistNm = Math.max(
+                      0,
+                      ((sim.altitude_msl_ft - (dispatch.arrival.elevation_ft ?? 0)) / 1000) * 3,
+                    );
+                    const toTodNm = Math.round(remNm - todDistNm);
+
+                    return (
+                      <div className="stack" style={{ gap: 5 }}>
+                        <div className="progress-track">
+                          <div className="progress-fill" style={{ width: `${pct}%` }} />
+                        </div>
+                        <div className="status-row tabular" style={{ fontSize: 11, opacity: 0.88 }}>
+                          <span>
+                            {pct}% · {Math.round(remNm)} NM rem
+                          </span>
+                          <span>
+                            {phase === "cruise" && toTodNm > 0 && toTodNm < 120
+                              ? `TOD ${toTodNm} NM · `
+                              : ""}
+                            ETA {etaUtc}Z
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+              </div>
+
+              {/* Integrated Map */}
+              {showMap && (
+                <FlightMap
+                  theme={theme}
+                  dispatch={dispatch}
+                  sim={sim}
+                  trackCoords={trackCoords}
+                  airacCycle={bootstrap.airac.cycle}
+                  airacAirports={airacAirports}
+                  pmtilesUrl={bootstrap.basemap.pmtiles_url}
+                  cartoKey={bootstrap.basemap.carto_key ?? null}
+                />
+              )}
+
+              {/* Flat Operational Telemetry Grid */}
+              <div className="telemetry-strip tabular">
+                <div className="telemetry-cell">
+                  <div className="metric-label">Phase</div>
+                  <div className="metric-value" style={{ textTransform: "capitalize" }}>
+                    {view === "active" ? phase.replace("_", " ") : "Ready"}
+                  </div>
+                </div>
+                <div className="telemetry-cell">
+                  <div className="metric-label">Altitude</div>
+                  <div className="metric-value">{Math.round(sim.altitude_msl_ft)} ft</div>
+                </div>
+                <div className="telemetry-cell">
+                  <div className="metric-label">Ground Speed</div>
+                  <div className="metric-value">{Math.round(sim.gs_kt)} kt</div>
+                </div>
+                <div className="telemetry-cell">
+                  <div className="metric-label">Score</div>
+                  <div className="metric-value">{liveScore}/100</div>
+                </div>
+                <div className="telemetry-cell">
+                  <div className="metric-label">Fuel</div>
+                  <div className="metric-value">{Math.round(sim.fuel_kg)} kg</div>
+                </div>
+                <div className="telemetry-cell">
+                  <div className="metric-label">HD Traces</div>
+                  <div className="metric-value">
+                    {depSamples}/{appSamples}
+                  </div>
+                </div>
+              </div>
+
+              {/* Segmented Workspace Body */}
+              <div className="flight-body">
+                <div className="segmented" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={deckTab === "flight"}
+                    className={`seg-btn ${deckTab === "flight" ? "active" : ""}`}
+                    onClick={() => setDeckTab("flight")}
+                  >
+                    Flight
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={deckTab === "metar"}
+                    className={`seg-btn ${deckTab === "metar" ? "active" : ""}`}
+                    onClick={() => {
+                      setDeckTab("metar");
+                      if (metars.length === 0) void loadMetarsForDispatch();
+                    }}
+                  >
+                    METAR
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={deckTab === "log"}
+                    className={`seg-btn ${deckTab === "log" ? "active" : ""}`}
+                    onClick={() => setDeckTab("log")}
+                  >
+                    Log ({ruleEvents.length + actionEvents.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={deckTab === "hoppie"}
+                    className={`seg-btn ${deckTab === "hoppie" ? "active" : ""}`}
+                    onClick={() => setDeckTab("hoppie")}
+                  >
+                    Hoppie
+                  </button>
+                </div>
+
+                {deckTab === "flight" && view === "idle" && (() => {
+                  const preflight = evaluatePreflightChecks(dispatch, sim, detectedStand, isDemoMode);
+                  const visibleItems = showPreflight
+                    ? preflight.items
+                    : preflight.items.filter((i) => i.severity !== "pass");
+
+                  return (
+                    <div className="stack">
+                      <div
+                        className="status-row"
+                        style={{ cursor: "pointer" }}
+                        onClick={() => setShowPreflight((v) => !v)}
+                      >
+                        <span
+                          className={`badge ${
+                            preflight.blockerCount > 0
+                              ? "danger"
+                              : preflight.warningCount > 0
+                                ? "warn"
+                                : "ok"
+                          }`}
+                        >
+                          {preflight.blockerCount > 0
+                            ? `${preflight.blockerCount} Blocker(s)`
+                            : preflight.warningCount > 0
+                              ? `Ready · ${preflight.warningCount} warning${preflight.warningCount > 1 ? "s" : ""}`
+                              : "All Pre-Flight Checks Passed"}
+                        </span>
+                        <span className="muted">{showPreflight ? "Hide" : "Details"}</span>
+                      </div>
+
+                      {visibleItems.length > 0 && (
+                        <div>
+                          {visibleItems.map((item) => (
+                            <div key={item.id} className="list-row">
+                              <span>
+                                <strong>{item.label}:</strong> {item.detail}
+                              </span>
+                              <span
+                                className={`badge ${
+                                  item.severity === "block"
+                                    ? "danger"
+                                    : item.severity === "warn"
+                                      ? "warn"
+                                      : "ok"
+                                }`}
+                              >
+                                {item.severity.toUpperCase()}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy || !preflight.canStart}
+                        onClick={handleStartFlight}
+                      >
+                        <Plane size={15} /> Start Flight Tracking
+                      </button>
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ height: 36 }}
+                          disabled={busy}
+                          onClick={refreshDispatch}
+                        >
+                          <RefreshCw size={14} /> Refresh
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ height: 36 }}
+                          onClick={() => void openExternalUrl(dispatch.site_dispatch_url)}
+                        >
+                          Site Dispatch <ExternalLink size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {deckTab === "flight" && view === "active" && (
+                  <div className="stack">
+                    <div className="oooi-strip tabular muted">
+                      <div>
+                        OUT<strong>{fmtUtc(oooi.out_utc)}</strong>
+                      </div>
+                      <div>
+                        OFF<strong>{fmtUtc(oooi.off_utc)}</strong>
+                      </div>
+                      <div>
+                        ON<strong>{fmtUtc(oooi.on_utc)}</strong>
+                      </div>
+                      <div>
+                        IN<strong>{fmtUtc(oooi.in_utc)}</strong>
+                      </div>
+                    </div>
+
+                    {isDemoMode && demoStepRef.current < DEMO_STEPS.length && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ height: 36 }}
+                        onClick={handleStepDemoFlight}
+                      >
+                        <Play size={14} /> Advance Demo Phase ({demoStepRef.current + 1}/
+                        {DEMO_STEPS.length})
+                      </button>
+                    )}
+
+                    <div className="field">
+                      <input
+                        id="pilot-comment"
+                        placeholder="Optional PIREP note (ATC, weather, diversion)…"
+                        value={pilotComment}
+                        onChange={(e) => setPilotComment(e.target.value)}
+                      />
+                    </div>
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy}
+                        onClick={handleFinishFlight}
+                      >
+                        Finish &amp; File PIREP
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        style={{ flex: "0 0 auto", padding: "0 14px" }}
+                        disabled={busy}
+                        onClick={handleCancelFlight}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {deckTab === "metar" && (
+                  <div className="stack">
+                    <div className="status-row">
+                      <span className="muted">Live Weather (VATSIM METAR)</span>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ height: 28, padding: "0 10px", fontSize: 11 }}
+                        onClick={() => void loadMetarsForDispatch()}
+                      >
+                        Refresh
+                      </button>
+                    </div>
+                    {metars.length === 0 ? (
+                      <div className="muted">Loading METARs…</div>
+                    ) : (
+                      metars.map((m) => (
+                        <div key={m.icao} className="metar-line">
+                          <strong>{m.icao}:</strong> {m.raw}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
+                {deckTab === "log" && (
+                  <div className="stack" style={{ gap: 6 }}>
+                    <div className="muted">Aircraft Profile: {activeProfileName}</div>
+                    {ruleEvents.length === 0 && actionEvents.length === 0 ? (
+                      <div className="muted">No rule flags or switch actions logged yet.</div>
+                    ) : (
+                      <>
+                        {ruleEvents.map((ev, idx) => (
+                          <div key={`r-${idx}`} className="list-row">
+                            <span>{ev.rule_name}</span>
+                            <span className="badge danger tabular">{ev.points}</span>
+                          </div>
+                        ))}
+                        {actionEvents
+                          .slice(-10)
+                          .reverse()
+                          .map((ev, idx) => (
+                            <div key={`a-${idx}`} className="list-row">
+                              <span>
+                                {ev.label} <strong>{ev.value}</strong>
+                              </span>
+                              <span className="muted tabular">{fmtUtc(ev.timestamp_utc)}Z</span>
+                            </div>
+                          ))}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {deckTab === "hoppie" && (
+                  <div className="stack">
+                    {!hoppieLogon.trim() ? (
+                      <div className="muted">
+                        Add your Hoppie logon code in Settings (gear icon) to enable CPDLC / Telex / D-ATIS.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="row">
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ height: 34 }}
+                            onClick={async () => {
+                              const msgs = await pollHoppieInbox(hoppieLogon, dispatch.callsign);
+                              if (msgs.length > 0) {
+                                setHoppieMessages((prev) => [...msgs, ...prev]);
+                                setHoppieStatus(`Received ${msgs.length} message(s).`);
+                              } else {
+                                setHoppieStatus("No new Hoppie messages.");
+                              }
+                            }}
+                          >
+                            Poll Inbox
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            style={{ height: 34 }}
+                            onClick={async () => {
+                              const resp = await sendHoppieMessage(
+                                hoppieLogon,
+                                dispatch.callsign,
+                                "SERVER",
+                                "inforeq",
+                                `vatatis ${dispatch.arrival.icao}`,
+                              );
+                              setHoppieStatus(`D-ATIS ${dispatch.arrival.icao}: ${resp}`);
+                            }}
+                          >
+                            D-ATIS {dispatch.arrival.icao}
+                          </button>
+                        </div>
+                        <div className="row">
+                          <input
+                            style={{
+                              height: 36,
+                              padding: "0 10px",
+                              borderRadius: 9,
+                              border: "1px solid var(--pilot-border)",
+                              background: "var(--pilot-surface-subtle)",
+                              color: "var(--pilot-ink)",
+                              maxWidth: 100,
+                            }}
+                            placeholder="TO"
+                            value={hoppieTo}
+                            onChange={(e) => setHoppieTo(e.target.value)}
+                          />
+                          <input
+                            style={{
+                              height: 36,
+                              padding: "0 10px",
+                              borderRadius: 9,
+                              border: "1px solid var(--pilot-border)",
+                              background: "var(--pilot-surface-subtle)",
+                              color: "var(--pilot-ink)",
+                            }}
+                            placeholder="Telex message…"
+                            value={hoppieText}
+                            onChange={(e) => setHoppieText(e.target.value)}
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ height: 36 }}
+                          disabled={!hoppieText.trim()}
+                          onClick={async () => {
+                            const resp = await sendHoppieMessage(
+                              hoppieLogon,
+                              dispatch.callsign,
+                              hoppieTo || "SERVER",
+                              "telex",
+                              hoppieText,
+                            );
+                            setHoppieStatus(`Sent to ${hoppieTo}: ${resp}`);
+                            setHoppieText("");
+                          }}
+                        >
+                          Send Telex
+                        </button>
+                        {hoppieStatus && <div className="metar-line">{hoppieStatus}</div>}
+                        {hoppieMessages.slice(0, 5).map((m, idx) => (
+                          <div key={idx} className="metar-line">
+                            <strong>
+                              {m.from} ({m.type}):
+                            </strong>{" "}
+                            {m.packet}
+                          </div>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            </main>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,17 @@
+{
+  "brandName": "JGO ACARS",
+  "airlineName": "JetsGo Portugal",
+  "airlineIcao": "JGO",
+  "defaultApiBaseUrl": "https://www.jetsgoportugal.pt/api/v1/acars",
+  "defaultSiteUrl": "https://www.jetsgoportugal.pt",
+  "discordAppId": "1261300609970077716",
+  "githubRepo": "",
+  "appVersion": "0.2.0",
+  "deepLinkScheme": "jgo-acars",
+  "palette": {
+    "darkUltramarine": "#230c93",
+    "sunflowerGold": "#ffbf46",
+    "watermelon": "#e83151",
+    "mossGreen": "#84c959"
+  }
+}
