@@ -5,7 +5,7 @@
   "defaultApiBaseUrl": "https://www.jetsgoportugal.pt/api/v1/acars",
   "defaultSiteUrl": "https://www.jetsgoportugal.pt",
   "discordAppId": "1261300609970077716",
-  "githubRepo": "",
+  "githubRepo": "aorly/OpenSim-Acars",
   "appVersion": "0.2.0",
   "deepLinkScheme": "opensim-acars",
   "palette": {
