@@ -153,6 +153,12 @@ export interface RouteWaypoint {
   lon: number;
   via?: string | null;
   is_sid_star?: boolean;
+  altitude_ft?: number | null;
+  mora_ft?: number | null;
+  dist_nm?: number | null;
+  wind_dir?: number | null;
+  wind_spd?: number | null;
+  oat_c?: number | null;
 }
 
 export interface ActiveDispatch {

@@ -121,9 +121,12 @@ export function FlightMap({
   efbMode = false,
 }: FlightMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const svgOverlayRef = useRef<SVGSVGElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const acMarkerRef = useRef<maplibregl.Marker | null>(null);
   const trafficMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const routeCoordsRef = useRef<Array<[number, number]>>([]);
+  const trackCoordsRef = useRef<Array<[number, number]>>([]);
 
   const [followPlane, setFollowPlane] = useState(!efbMode);
   const [mapDark, setMapDark] = useState(theme === "dark");
@@ -205,20 +208,60 @@ export function FlightMap({
 
     const wptMarkers: maplibregl.Marker[] = [];
 
+    const waypoints = dispatch.simbrief.waypoints ?? [];
+    const routeCoords: Array<[number, number]> =
+      waypoints.length >= 2
+        ? [
+            [dptLon, dptLat],
+            ...waypoints
+              .filter((w) => Number.isFinite(w.lon) && Number.isFinite(w.lat) && (w.lon !== 0 || w.lat !== 0))
+              .map((w): [number, number] => [Number(w.lon), Number(w.lat)]),
+            [arrLon, arrLat],
+          ]
+        : greatCircleArc(dptLon, dptLat, arrLon, arrLat);
+    routeCoordsRef.current = routeCoords;
+
+    const drawSvgOverlay = () => {
+      const svg = svgOverlayRef.current;
+      if (!svg) return;
+      const colors = aviationColors(mapDark);
+      const projectPts = (coords: Array<[number, number]>) =>
+        coords
+          .map(([lon, lat]) => {
+            const p = map.project([lon, lat]);
+            return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+          })
+          .join(" ");
+
+      const plannedStr = routeCoordsRef.current.length >= 2 ? projectPts(routeCoordsRef.current) : "";
+      const flownStr = trackCoordsRef.current.length >= 2 ? projectPts(trackCoordsRef.current) : "";
+      const wptDots = waypoints
+        .filter((w) => Number.isFinite(w.lon) && Number.isFinite(w.lat) && (w.lon !== 0 || w.lat !== 0))
+        .map((w) => {
+          const p = map.project([w.lon, w.lat]);
+          return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${w.is_sid_star ? 3.5 : 2.8}" fill="${w.is_sid_star ? colors.waypoint : colors.route}" stroke="${colors.land}" stroke-width="1.2" />`;
+        })
+        .join("");
+
+      svg.innerHTML =
+        (plannedStr
+          ? `<polyline points="${plannedStr}" fill="none" stroke="${colors.land}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.85" />` +
+            `<polyline points="${plannedStr}" fill="none" stroke="${colors.route}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.95" />`
+          : "") +
+        (flownStr
+          ? `<polyline points="${flownStr}" fill="none" stroke="${colors.track}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />`
+          : "") +
+        wptDots;
+    };
+
+    map.on("render", drawSvgOverlay);
+    map.on("move", drawSvgOverlay);
+    map.on("resize", drawSvgOverlay);
+
     map.on("load", () => {
       const colors = aviationColors(mapDark);
       const routeColor = colors.route;
-      const waypoints = dispatch.simbrief.waypoints ?? [];
-
-      // Use real AIRAC / SimBrief waypoints when available, else smooth great-circle arc
-      const routeCoords: Array<[number, number]> =
-        waypoints.length >= 2
-          ? [
-              [dptLon, dptLat],
-              ...waypoints.map((w): [number, number] => [w.lon, w.lat]),
-              [arrLon, arrLat],
-            ]
-          : greatCircleArc(dptLon, dptLat, arrLon, arrLat);
+      drawSvgOverlay();
 
       map.addSource("planned-route", {
         type: "geojson",
@@ -422,6 +465,7 @@ export function FlightMap({
 
   // Live aircraft update + altitude-based auto-follow & auto-zoom
   useEffect(() => {
+    trackCoordsRef.current = trackCoords;
     if (acMarkerRef.current) {
       acMarkerRef.current.setLngLat([sim.lon, sim.lat]);
       acMarkerRef.current.setRotation(sim.heading_true);
@@ -544,6 +588,7 @@ export function FlightMap({
   return (
     <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
+      <svg ref={svgOverlayRef} className="map-route-svg" aria-hidden="true" />
       <div className="map-controls-left">
         <button
           type="button"

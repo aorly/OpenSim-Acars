@@ -19,6 +19,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { FlightMap } from "./FlightMap";
+import { VerticalProfile } from "./VerticalProfile";
 import { haversineNm } from "../engine/flightEngine";
 import type { AiracAirport } from "../engine/airacCache";
 import type { HoppieMessage } from "../services/hoppieService";
@@ -871,88 +872,95 @@ export function TabletEfbView({
             </aside>
 
             <div className="efb-map-canvas">
-              {dispatch ? (
-                <FlightMap
-                  theme={theme}
-                  dispatch={dispatch}
-                  sim={sim}
-                  trackCoords={trackCoords}
-                  airacAirports={airacAirports}
-                  pmtilesUrl={pmtilesUrl}
-                  cartoKey={cartoKey}
-                  apiBaseUrl={apiBaseUrl}
-                  apiKey={apiKey}
-                  efbMode
-                />
-              ) : (
-                <div className="muted" style={{ padding: 24 }}>No active dispatch loaded for map.</div>
-              )}
+              <div style={{ position: "relative", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+                {dispatch ? (
+                  <FlightMap
+                    theme={theme}
+                    dispatch={dispatch}
+                    sim={sim}
+                    trackCoords={trackCoords}
+                    airacAirports={airacAirports}
+                    pmtilesUrl={pmtilesUrl}
+                    cartoKey={cartoKey}
+                    apiBaseUrl={apiBaseUrl}
+                    apiKey={apiKey}
+                    efbMode
+                  />
+                ) : (
+                  <div className="muted" style={{ padding: 24 }}>No active dispatch loaded for map.</div>
+                )}
 
-              {mapPanel && (
-                <div className="efb-map-drawer">
-                  <div className="status-row" style={{ marginBottom: 8 }}>
-                    <strong style={{ fontSize: 12, textTransform: "uppercase" }}>{mapPanel}</strong>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      style={{ height: 24, minHeight: 24, padding: "0 8px", fontSize: 11 }}
-                      onClick={() => setMapPanel(null)}
-                    >
-                      Close
-                    </button>
+                {mapPanel && (
+                  <div className="efb-map-drawer">
+                    <div className="status-row" style={{ marginBottom: 8 }}>
+                      <strong style={{ fontSize: 12, textTransform: "uppercase" }}>{mapPanel}</strong>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ height: 24, minHeight: 24, padding: "0 8px", fontSize: 11 }}
+                        onClick={() => setMapPanel(null)}
+                      >
+                        Close
+                      </button>
+                    </div>
+                    {mapPanel === "ofp" && (
+                      <div className="metar-line" style={{ fontFamily: "ui-monospace, Consolas, monospace" }}>
+                        {dispatch?.simbrief.route || "No route string."}
+                      </div>
+                    )}
+                    {mapPanel === "waypoints" && (
+                      <div className="stack" style={{ gap: 0 }}>
+                        {(dispatch?.simbrief.waypoints ?? []).slice(0, 40).map((w, i) => (
+                          <div key={`${w.ident}-${i}`} className="list-row tabular">
+                            <strong>{w.ident}</strong>
+                            <span className="muted">
+                              {w.altitude_ft ? `FL${Math.round(w.altitude_ft / 100)} · ` : ""}
+                              {w.lat.toFixed(2)}, {w.lon.toFixed(2)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {mapPanel === "airfields" && (
+                      <div className="stack" style={{ gap: 6 }}>
+                        {briefAirports.map((a) => (
+                          <div key={a.icao} className="list-row">
+                            <strong>{a.icao}</strong>
+                            <span className="muted">{a.role}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {mapPanel === "radios" && (
+                      <div className="stack tabular" style={{ gap: 6 }}>
+                        <div className="list-row"><span>COM1</span><strong>{sim.com1_mhz?.toFixed(3) ?? "---"}</strong></div>
+                        <div className="list-row"><span>COM2</span><strong>{sim.com2_mhz?.toFixed(3) ?? "---"}</strong></div>
+                        <div className="list-row"><span>NAV1</span><strong>{sim.nav1_mhz?.toFixed(2) ?? "---"}</strong></div>
+                        <div className="list-row"><span>NAV2</span><strong>{sim.nav2_mhz?.toFixed(2) ?? "---"}</strong></div>
+                        <div className="list-row"><span>XPDR</span><strong>{sim.squawk ?? "----"} · {xpdrLabel}</strong></div>
+                      </div>
+                    )}
                   </div>
-                  {mapPanel === "ofp" && (
-                    <div className="metar-line" style={{ fontFamily: "ui-monospace, Consolas, monospace" }}>
-                      {dispatch?.simbrief.route || "No route string."}
-                    </div>
-                  )}
-                  {mapPanel === "waypoints" && (
-                    <div className="stack" style={{ gap: 0 }}>
-                      {(dispatch?.simbrief.waypoints ?? []).slice(0, 40).map((w, i) => (
-                        <div key={`${w.ident}-${i}`} className="list-row tabular">
-                          <strong>{w.ident}</strong>
-                          <span className="muted">{w.lat.toFixed(2)}, {w.lon.toFixed(2)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {mapPanel === "airfields" && (
-                    <div className="stack" style={{ gap: 6 }}>
-                      {briefAirports.map((a) => (
-                        <div key={a.icao} className="list-row">
-                          <strong>{a.icao}</strong>
-                          <span className="muted">{a.role}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {mapPanel === "radios" && (
-                    <div className="stack tabular" style={{ gap: 6 }}>
-                      <div className="list-row"><span>COM1</span><strong>{sim.com1_mhz?.toFixed(3) ?? "---"}</strong></div>
-                      <div className="list-row"><span>COM2</span><strong>{sim.com2_mhz?.toFixed(3) ?? "---"}</strong></div>
-                      <div className="list-row"><span>NAV1</span><strong>{sim.nav1_mhz?.toFixed(2) ?? "---"}</strong></div>
-                      <div className="list-row"><span>NAV2</span><strong>{sim.nav2_mhz?.toFixed(2) ?? "---"}</strong></div>
-                      <div className="list-row"><span>XPDR</span><strong>{sim.squawk ?? "----"} · {xpdrLabel}</strong></div>
-                    </div>
+                )}
+
+                <div className="efb-map-hud tabular">
+                  <span>ALT {Math.round(sim.altitude_msl_ft)} ft</span>
+                  <span>·</span>
+                  <span>GS {Math.round(sim.gs_kt)} kt</span>
+                  <span>·</span>
+                  <span>HDG {String(Math.round(sim.heading_true)).padStart(3, "0")}°</span>
+                  {sim.wind_speed_kt != null && (
+                    <>
+                      <span>·</span>
+                      <span>
+                        W {String(Math.round(((sim.wind_dir_deg ?? 0) % 360 + 360) % 360)).padStart(3, "0")}°/{Math.round(sim.wind_speed_kt)}
+                      </span>
+                    </>
                   )}
                 </div>
-              )}
-
-              <div className="efb-map-hud tabular">
-                <span>ALT {Math.round(sim.altitude_msl_ft)} ft</span>
-                <span>·</span>
-                <span>GS {Math.round(sim.gs_kt)} kt</span>
-                <span>·</span>
-                <span>HDG {String(Math.round(sim.heading_true)).padStart(3, "0")}°</span>
-                {sim.wind_speed_kt != null && (
-                  <>
-                    <span>·</span>
-                    <span>
-                      W {String(Math.round(((sim.wind_dir_deg ?? 0) % 360 + 360) % 360)).padStart(3, "0")}°/{Math.round(sim.wind_speed_kt)}
-                    </span>
-                  </>
-                )}
               </div>
+
+              {dispatch && <VerticalProfile dispatch={dispatch} sim={sim} />}
             </div>
           </div>
         )}
