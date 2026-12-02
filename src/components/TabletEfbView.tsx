@@ -6,6 +6,7 @@ import {
   CloudSun,
   Compass,
   Copy,
+  ExternalLink,
   FileText,
   Fuel,
   LayoutGrid,
@@ -22,6 +23,7 @@ import { FlightMap } from "./FlightMap";
 import { VerticalProfile } from "./VerticalProfile";
 import { haversineNm } from "../engine/flightEngine";
 import type { AiracAirport } from "../engine/airacCache";
+import type { PreflightReport } from "../engine/preflightChecks";
 import type { HoppieMessage } from "../services/hoppieService";
 import { decodeMetar, type MetarEntry } from "../services/metarService";
 import type {
@@ -31,6 +33,7 @@ import type {
   FlightPhase,
   LandingMetrics,
   OooiTimes,
+  PersistedFlightSession,
   RuleEvent,
   SimSnapshot,
 } from "../types/acars";
@@ -171,6 +174,9 @@ interface TabletEfbViewProps {
   phaseLabel: string;
   sim: SimSnapshot;
   dispatch: ActiveDispatch | null;
+  siteDispatchUrl: string;
+  preflight: PreflightReport | null;
+  interrupted: PersistedFlightSession | null;
   oooi: OooiTimes;
   liveScore: number;
   detectedStand: string | null;
@@ -189,6 +195,10 @@ interface TabletEfbViewProps {
   apiBaseUrl: string;
   apiKey: string;
   busy: boolean;
+  onRefreshDispatch: () => void;
+  onOpenSiteDispatch: () => void;
+  onResumeInterrupted: () => void;
+  onDiscardInterrupted: () => void;
   onStartFlight: () => void;
   onFinishFlight: () => void;
   onCancelFlight: () => void;
@@ -214,6 +224,9 @@ export function TabletEfbView({
   phaseLabel,
   sim,
   dispatch,
+  siteDispatchUrl: _siteDispatchUrl,
+  preflight,
+  interrupted,
   oooi,
   liveScore,
   detectedStand,
@@ -232,6 +245,10 @@ export function TabletEfbView({
   apiBaseUrl,
   apiKey,
   busy,
+  onRefreshDispatch,
+  onOpenSiteDispatch,
+  onResumeInterrupted,
+  onDiscardInterrupted,
   onStartFlight,
   onFinishFlight,
   onCancelFlight,
@@ -252,12 +269,12 @@ export function TabletEfbView({
   const [mapPanel, setMapPanel] = useState<MapPanel>(null);
   const [selectedChecklist, setSelectedChecklist] = useState<string | null>(null);
   const [manual, setManual] = useState<Record<string, boolean>>({});
-  const [routeCopied, setRouteCopied] = useState(false);
   const [telexTo, setTelexTo] = useState("JGOOPS");
   const [telexBody, setTelexBody] = useState("");
   const [hoppieNotice, setHoppieNotice] = useState<string | null>(null);
   const [ofpSearch, setOfpSearch] = useState("");
   const [ofpCopied, setOfpCopied] = useState(false);
+  const [showPreflightDetails, setShowPreflightDetails] = useState(false);
 
   const activeChecklist = useMemo(() => {
     if (selectedChecklist) {
@@ -314,7 +331,7 @@ export function TabletEfbView({
     <div className="efb-root">
       {/* Skybook-inspired EFB Bar with centered Callsign Pill */}
       <div className="efb-bar tabular">
-        <div className="row" style={{ flex: "0 0 auto", alignItems: "center", gap: 8 }}>
+        <div className="efb-bar-left">
           <span className={`badge ${view === "active" ? "ok" : ""}`}>
             {view === "active" ? phaseLabel : "Ready"}
           </span>
@@ -327,20 +344,20 @@ export function TabletEfbView({
             : "NO ACTIVE FLIGHT"}
         </div>
 
-        <div className="row" style={{ flex: "0 0 auto", alignItems: "center", gap: 6 }}>
+        <div className="efb-bar-right">
           <span className="badge">Score {liveScore} pts</span>
           <button
             type="button"
             className="btn btn-secondary"
-            style={{ height: 30, minHeight: 30, padding: "0 10px", fontSize: 11 }}
+            style={{ height: 30, minHeight: 30, padding: "0 10px", fontSize: 11, whiteSpace: "nowrap" }}
             onClick={onSwitchToMini}
           >
-            <Minimize2 size={13} /> Mini App
+            <Minimize2 size={13} /> Mini
           </button>
           <button
             type="button"
             className="btn btn-secondary"
-            style={{ height: 30, minHeight: 30, padding: "0 10px", fontSize: 11 }}
+            style={{ height: 30, minHeight: 30, padding: "0 10px", fontSize: 11, whiteSpace: "nowrap" }}
             onClick={onExitToCompact}
           >
             Compact
@@ -353,6 +370,45 @@ export function TabletEfbView({
         {/* 1. SUMMARY STAGE (Skybook Bento Dashboard) */}
         {stage === "summary" && (
           <div className="efb-summary">
+            {interrupted && view === "idle" && (
+              <div className="efb-card" style={{ borderColor: "var(--sunflower-gold)" }}>
+                <div className="status-row">
+                  <span className="badge warn">
+                    <RotateCcw size={13} /> Interrupted Flight · {interrupted.dispatch.callsign}
+                  </span>
+                  <span className="muted">
+                    {interrupted.dispatch.departure.icao} → {interrupted.dispatch.arrival.icao} (last phase: {interrupted.phase})
+                  </span>
+                  <div className="row" style={{ flex: "0 0 auto" }}>
+                    <button type="button" className="btn btn-primary" style={{ height: 32, minHeight: 32 }} onClick={onResumeInterrupted}>
+                      Resume Flight
+                    </button>
+                    <button type="button" className="btn btn-secondary" style={{ height: 32, minHeight: 32 }} onClick={onDiscardInterrupted}>
+                      Discard
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {!dispatch ? (
+              <div className="efb-card" style={{ margin: "auto", maxWidth: 460, width: "100%", textAlign: "center", padding: 28 }}>
+                <Plane size={28} style={{ margin: "0 auto", color: "var(--pilot-primary)" }} />
+                <h2 style={{ margin: "4px 0" }}>No active flight booked</h2>
+                <p className="muted" style={{ margin: 0 }}>
+                  Book any route, tour leg, or charter on JGO Dispatch and generate your SimBrief OFP — OpenSim ACARS checks automatically every 30s.
+                </p>
+                <div className="row" style={{ marginTop: 8 }}>
+                  <button type="button" className="btn btn-primary" onClick={onOpenSiteDispatch}>
+                    Open JGO Dispatch <ExternalLink size={14} />
+                  </button>
+                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={onRefreshDispatch}>
+                    <RefreshCw size={14} /> Refresh
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
             <div className="status-row" style={{ flexWrap: "wrap" }}>
               <div className="efb-quick-pills">
                 <button
@@ -381,58 +437,85 @@ export function TabletEfbView({
                 <button type="button" className="efb-pill-btn" onClick={() => setStage("checklist")}>
                   <CheckSquare size={14} /> Auto Checklist
                 </button>
-                {dispatch?.simbrief.route && (
-                  <button
-                    type="button"
-                    className="efb-pill-btn"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(dispatch.simbrief.route ?? "");
-                      setRouteCopied(true);
-                      window.setTimeout(() => setRouteCopied(false), 1800);
-                    }}
-                  >
-                    <Copy size={14} /> {routeCopied ? "Route Copied" : "Copy OFP Route"}
+                {view === "idle" && (
+                  <button type="button" className="efb-pill-btn" disabled={busy} onClick={onRefreshDispatch}>
+                    <RefreshCw size={13} /> Refresh Dispatch
                   </button>
                 )}
               </div>
 
-              {dispatch && (
-                <div className="row" style={{ flex: "0 0 auto" }}>
-                  {view === "idle" ? (
+              <div className="row" style={{ flex: "0 0 auto" }}>
+                {view === "idle" ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ height: 36, minHeight: 36 }}
+                    disabled={busy || (preflight !== null && !preflight.canStart)}
+                    onClick={onStartFlight}
+                  >
+                    <Plane size={14} /> Start Flight Tracking
+                  </button>
+                ) : (
+                  <>
                     <button
                       type="button"
                       className="btn btn-primary"
                       style={{ height: 36, minHeight: 36 }}
                       disabled={busy}
-                      onClick={onStartFlight}
+                      onClick={onFinishFlight}
                     >
-                      <Plane size={14} /> Start Flight Tracking
+                      Finish &amp; File PIREP
                     </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ height: 36, minHeight: 36 }}
-                        disabled={busy}
-                        onClick={onFinishFlight}
-                      >
-                        Finish &amp; File PIREP
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        style={{ height: 36, minHeight: 36 }}
-                        disabled={busy}
-                        onClick={onCancelFlight}
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      style={{ height: 36, minHeight: 36 }}
+                      disabled={busy}
+                      onClick={onCancelFlight}
+                    >
+                      Cancel
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
+
+            {view === "idle" && preflight && (
+              <div className="efb-card" style={{ padding: "10px 16px" }}>
+                <div
+                  className="status-row"
+                  style={{ cursor: "pointer" }}
+                  onClick={() => setShowPreflightDetails((v) => !v)}
+                >
+                  <span
+                    className={`badge ${
+                      preflight.blockerCount > 0 ? "danger" : preflight.warningCount > 0 ? "warn" : "ok"
+                    }`}
+                  >
+                    {preflight.blockerCount > 0
+                      ? `${preflight.blockerCount} Pre-Flight Blocker(s)`
+                      : preflight.warningCount > 0
+                        ? `Ready · ${preflight.warningCount} warning${preflight.warningCount > 1 ? "s" : ""}`
+                        : "All Pre-Flight Checks Passed"}
+                  </span>
+                  <span className="muted">{showPreflightDetails ? "Hide details" : "Show pre-flight checks"}</span>
+                </div>
+                {showPreflightDetails && (
+                  <div style={{ marginTop: 4 }}>
+                    {preflight.items.map((item) => (
+                      <div key={item.id} className="list-row">
+                        <span>
+                          <strong>{item.label}:</strong> {item.detail}
+                        </span>
+                        <span className={`badge ${item.severity === "block" ? "danger" : item.severity === "warn" ? "warn" : "ok"}`}>
+                          {item.severity.toUpperCase()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="efb-bento-top tabular">
               <div className="efb-card">
@@ -603,6 +686,8 @@ export function TabletEfbView({
                 </div>
               </div>
             </div>
+              </>
+            )}
           </div>
         )}
 

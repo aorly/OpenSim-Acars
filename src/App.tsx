@@ -224,7 +224,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
-  const [tabletMode, setTabletMode] = useState(false);
+  const [tabletMode, setTabletMode] = useState(true);
   const [tabletInfo, setTabletInfo] = useState<{
     running: boolean;
     port: number;
@@ -1103,6 +1103,9 @@ export function App() {
           phaseLabel={formatPhaseLabel(phase)}
           sim={sim}
           dispatch={dispatch}
+          siteDispatchUrl={siteDispatchUrl}
+          preflight={preflight}
+          interrupted={interrupted}
           oooi={oooi}
           liveScore={liveScore}
           detectedStand={detectedStand}
@@ -1121,6 +1124,13 @@ export function App() {
           apiBaseUrl={apiBaseUrl}
           apiKey={apiKey}
           busy={busy}
+          onRefreshDispatch={() => void refreshDispatch()}
+          onOpenSiteDispatch={() => void openExternalUrl(siteDispatchUrl)}
+          onResumeInterrupted={handleResumeInterrupted}
+          onDiscardInterrupted={async () => {
+            await clearFlightJournal();
+            setInterrupted(null);
+          }}
           onStartFlight={() => void handleStartFlight()}
           onFinishFlight={() => void handleFinishFlight()}
           onCancelFlight={() => void handleCancelFlight()}
