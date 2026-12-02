@@ -188,7 +188,8 @@ export async function fetchRainViewerTileUrl(): Promise<string | null> {
     const past = json.radar?.past ?? [];
     const latestPath = past[past.length - 1]?.path;
     if (!latestPath) return null;
-    return `${host}${latestPath}/256/{z}/{x}/{y}/2/1_1.png`;
+    // Color scheme 6 = NEXRAD aviation green/yellow/red/magenta precipitation radar
+    return `${host}${latestPath}/256/{z}/{x}/{y}/6/1_1.png`;
   } catch {
     return null;
   }

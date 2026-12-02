@@ -513,39 +513,44 @@ export function FlightMap({
     };
   }, [showRadar]);
 
-  // Apply/remove RainViewer raster layer underneath route casing
+  // Apply/remove RainViewer raster layer above basemap
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     const syncRadar = () => {
-      if (map.getLayer("rainviewer-radar-layer")) map.removeLayer("rainviewer-radar-layer");
-      if (map.getSource("rainviewer-radar")) map.removeSource("rainviewer-radar");
-      if (!showRadar || !radarUrl) return;
-      map.addSource("rainviewer-radar", {
-        type: "raster",
-        tiles: [radarUrl],
-        tileSize: 256,
-        maxzoom: 7,
-      });
-      const beforeId = map.getLayer("planned-route-casing") ? "planned-route-casing" : undefined;
-      map.addLayer(
-        {
-          id: "rainviewer-radar-layer",
+      try {
+        if (map.getLayer("rainviewer-radar-layer")) map.removeLayer("rainviewer-radar-layer");
+        if (map.getSource("rainviewer-radar")) map.removeSource("rainviewer-radar");
+        if (!showRadar || !radarUrl) return;
+        map.addSource("rainviewer-radar", {
           type: "raster",
-          source: "rainviewer-radar",
-          paint: { "raster-opacity": 0.42 },
-        },
-        beforeId,
-      );
+          tiles: [radarUrl],
+          tileSize: 256,
+          maxzoom: 7,
+        });
+        const beforeId = map.getLayer("planned-route-casing") ? "planned-route-casing" : undefined;
+        map.addLayer(
+          {
+            id: "rainviewer-radar-layer",
+            type: "raster",
+            source: "rainviewer-radar",
+            paint: { "raster-opacity": 0.72, "raster-fade-duration": 150 },
+          },
+          beforeId,
+        );
+      } catch {
+        // Style still initializing; retry once idle
+        map.once("idle", syncRadar);
+      }
     };
 
-    if (map.isStyleLoaded()) {
+    if (map.loaded() || map.isStyleLoaded()) {
       syncRadar();
     } else {
       map.once("load", syncRadar);
     }
-  }, [showRadar, radarUrl, mapDark]);
+  }, [showRadar, radarUrl, mapDark, cartoKey, efbMode]);
 
   // Poll live company (VA) traffic every 30s when Company Traffic is enabled
   useEffect(() => {
@@ -607,7 +612,7 @@ export function FlightMap({
           className={`map-pill-btn ${showRadar ? "active" : ""}`}
           onClick={() => setShowRadar((r) => !r)}
         >
-          WX Radar
+          {showRadar ? (radarUrl ? "WX Radar" : "WX Radar…") : "WX Radar"}
         </button>
         <button
           type="button"
