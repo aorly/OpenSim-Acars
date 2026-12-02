@@ -2,12 +2,14 @@ pub mod discord;
 pub mod flight;
 pub mod scenery;
 pub mod sim;
+pub mod tablet;
 
 use discord::DiscordRpcManager;
 use flight::FlightJournal;
 use scenery::SceneryScanResult;
 use serde::{Deserialize, Serialize};
 use sim::{SimConnectProvider, SimProvider, SimSnapshot, XPlaneUdpProvider};
+use tablet::{TabletServerInfo, TabletServerManager};
 use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -60,7 +62,28 @@ struct AppState {
     simconnect: Mutex<SimConnectProvider>,
     xplane: Mutex<XPlaneUdpProvider>,
     discord: DiscordRpcManager,
+    tablet: TabletServerManager,
     flight_active: AtomicBool,
+}
+
+#[tauri::command]
+fn tablet_start_server(port: Option<u16>, state: State<AppState>) -> Result<TabletServerInfo, String> {
+    state.tablet.start(port)
+}
+
+#[tauri::command]
+fn tablet_stop_server(state: State<AppState>) -> TabletServerInfo {
+    state.tablet.stop()
+}
+
+#[tauri::command]
+fn tablet_server_info(state: State<AppState>) -> TabletServerInfo {
+    state.tablet.info()
+}
+
+#[tauri::command]
+fn tablet_push_state(state_json: String, state: State<AppState>) {
+    state.tablet.push_state(state_json);
 }
 
 #[tauri::command]
@@ -86,9 +109,19 @@ fn set_always_on_top(enabled: bool, window: tauri::WebviewWindow) -> Result<(), 
 #[tauri::command]
 fn set_window_compact(compact: bool, window: tauri::WebviewWindow) -> Result<(), String> {
     let size = if compact {
-        tauri::LogicalSize::new(460.0, 128.0)
+        tauri::LogicalSize::new(560.0, 128.0)
     } else {
-        tauri::LogicalSize::new(500.0, 840.0)
+        tauri::LogicalSize::new(560.0, 840.0)
+    };
+    window.set_size(size).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_window_mode(mode: String, window: tauri::WebviewWindow) -> Result<(), String> {
+    let size = match mode.as_str() {
+        "mini" => tauri::LogicalSize::new(560.0, 128.0),
+        "tablet" => tauri::LogicalSize::new(1180.0, 780.0),
+        _ => tauri::LogicalSize::new(560.0, 840.0),
     };
     window.set_size(size).map_err(|e| e.to_string())
 }
@@ -173,6 +206,7 @@ pub fn run() {
         simconnect: Mutex::new(SimConnectProvider::default()),
         xplane: Mutex::new(XPlaneUdpProvider::new("127.0.0.1:49003")),
         discord: DiscordRpcManager::new(&app_id),
+        tablet: TabletServerManager::default(),
         flight_active: AtomicBool::new(false),
     };
 
@@ -219,6 +253,7 @@ pub fn run() {
             force_close_app,
             set_always_on_top,
             set_window_compact,
+            set_window_mode,
             open_external_url,
             get_sim_snapshot,
             detect_scenery_folders,
@@ -227,7 +262,11 @@ pub fn run() {
             journal_load,
             journal_clear,
             discord_update_presence,
-            discord_clear_presence
+            discord_clear_presence,
+            tablet_start_server,
+            tablet_stop_server,
+            tablet_server_info,
+            tablet_push_state
         ])
         .run(tauri::generate_context!())
         .expect("error while running JGO ACARS");

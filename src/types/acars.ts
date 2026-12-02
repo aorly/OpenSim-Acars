@@ -112,6 +112,41 @@ export interface StandInfo {
   source: string;
 }
 
+export interface SimBriefLoadsheet {
+  units: "kg" | "lbs";
+  pax_count: number | null;
+  cargo: number | null;
+  payload: number | null;
+  est_zfw: number | null;
+  est_tow: number | null;
+  est_ldw: number | null;
+  fuel_block: number | null;
+  fuel_trip: number | null;
+  fuel_taxi: number | null;
+  fuel_reserve: number | null;
+  fuel_alternate: number | null;
+  fuel_extra: number | null;
+  fuel_takeoff: number | null;
+  fuel_landing: number | null;
+  cost_index: string | null;
+  air_distance_nm: number | null;
+  avg_wind_dir: number | null;
+  avg_wind_spd: number | null;
+  avg_temp_dev_c: number | null;
+  std_utc: string | null;
+  sta_utc: string | null;
+  ete_min: number | null;
+}
+
+export interface SimBriefWeather {
+  orig_metar: string | null;
+  orig_taf: string | null;
+  dest_metar: string | null;
+  dest_taf: string | null;
+  altn_metar: string | null;
+  altn_taf: string | null;
+}
+
 export interface RouteWaypoint {
   ident: string;
   lat: number;
@@ -162,6 +197,8 @@ export interface ActiveDispatch {
     vr_kt?: number | null;
     v2_kt?: number | null;
     waypoints?: RouteWaypoint[];
+    loadsheet?: SimBriefLoadsheet | null;
+    weather?: SimBriefWeather | null;
   };
   site_dispatch_url: string;
 }
@@ -200,7 +237,13 @@ export interface SimSnapshot {
   strobe_lights_on?: boolean;
   taxi_lights_on?: boolean;
   flaps_index?: number;
+  flaps_pct?: number;
   gear_down?: boolean;
+  spoilers_armed?: boolean;
+  spoilers_pct?: number;
+  autobrake_level?: number;
+  reversers_engaged?: boolean;
+  baro_std?: boolean;
   altimeter_qnh_hpa?: number;
   wind_dir_deg?: number;
   wind_speed_kt?: number;

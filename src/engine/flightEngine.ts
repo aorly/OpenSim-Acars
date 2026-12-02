@@ -113,11 +113,11 @@ export class FlightEngine {
   }
 
   public getLiveScore(): number {
-    let score = this.rulesManifest.base_score ?? 100;
+    let score = 0;
     for (const ev of this.ruleEvents) {
       score += ev.points;
     }
-    return Math.max(0, Math.min(100, score));
+    return score;
   }
 
   public tick(snap: SimSnapshot, nowMs = Date.now()): { phaseChanged: boolean; newEvents: RuleEvent[] } {
@@ -422,6 +422,9 @@ export class FlightEngine {
         if (isPushingBack) {
           return "pushback";
         }
+        if (snap.gs_kt > 3.0 && (snap.velocity_body_z ?? 0) > 1.0) {
+          return "taxi_out";
+        }
         if (!snap.parking_brake && snap.gs_kt > 1.5) {
           return snap.engines_running ? "taxi_out" : "pushback";
         }
@@ -429,6 +432,9 @@ export class FlightEngine {
       case "pushback":
         if (isPushingBack) {
           return "pushback";
+        }
+        if (snap.gs_kt > 3.5 && (snap.velocity_body_z ?? 0) > 1.0) {
+          return "taxi_out";
         }
         return snap.engines_running && snap.gs_kt > 4 && (snap.velocity_body_z ?? 0) >= 0
           ? "taxi_out"
@@ -466,7 +472,9 @@ export class FlightEngine {
         }
         return snap.on_ground && snap.gs_kt < 30 ? "taxi_in" : "landing";
       case "taxi_in":
-        return snap.on_ground && snap.gs_kt < 1 && snap.parking_brake && !snap.engines_running
+        // Do not require native BRAKE PARKING POSITION SimVar: custom airliners (Fenix, PMDG)
+        // and GSX chocks often leave the default SimVar false even when parked at the gate.
+        return snap.on_ground && snap.gs_kt < 1.0 && !snap.engines_running
           ? "shutdown"
           : "taxi_in";
       case "shutdown":
@@ -494,7 +502,13 @@ export class FlightEngine {
       apu_on: Boolean(snap.apu_on),
       autopilot_on: Boolean(snap.autopilot_on),
       flaps_index: snap.flaps_index ?? 0,
+      flaps_pct: snap.flaps_pct ?? 0,
       gear_down: Boolean(snap.gear_down),
+      spoilers_armed: Boolean(snap.spoilers_armed),
+      spoilers_pct: snap.spoilers_pct ?? 0,
+      autobrake_level: snap.autobrake_level ?? 0,
+      reversers_engaged: Boolean(snap.reversers_engaged),
+      baro_std: Boolean(snap.baro_std),
       landing_lights_on: snap.landing_lights_on,
       beacon_lights_on: Boolean(snap.beacon_lights_on),
       strobe_lights_on: Boolean(snap.strobe_lights_on),

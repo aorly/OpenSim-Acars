@@ -8,18 +8,18 @@ interface AcarsMatchClause {
 }
 
 interface AcarsFeatureCondition {
-  kind: "simvar" | "lvar" | "dataref" | string;
-  address: string;
+  kind?: "simvar" | "lvar" | "dataref" | "offset" | string;
+  address?: string;
   valueType?: string;
   operator?: string;
-  value?: number | boolean | string;
+  value?: number | boolean | string | Array<number | boolean | string>;
+  all?: AcarsFeatureCondition[];
+  any?: AcarsFeatureCondition[];
+  not?: AcarsFeatureCondition;
 }
 
 interface AcarsFeatureRule {
-  if?: {
-    all?: AcarsFeatureCondition[];
-    any?: AcarsFeatureCondition[];
-  };
+  if?: AcarsFeatureCondition;
   action: {
     value: boolean | number | string;
   };
@@ -66,6 +66,9 @@ const FEATURE_LABELS: Record<string, string> = {
   LogoLights: "Logo Lights",
   WingLights: "Wing Lights",
   WingAntiIce: "Wing Anti-Ice",
+  AntiIce: "Anti-Ice",
+  Packs: "Packs",
+  Doors: "Doors",
   EmergencyLights: "Emergency Lights",
 };
 
@@ -100,6 +103,8 @@ export function matchAircraftProfile(titleOrIcao: string, simHint = "msfs"): Aca
 }
 
 function readVar(cond: AcarsFeatureCondition, snap: SimSnapshot): number | boolean | undefined {
+  if (!cond.address) return undefined;
+
   if (cond.kind === "lvar") {
     return snap.lvars?.[cond.address];
   }
@@ -123,30 +128,81 @@ function readVar(cond: AcarsFeatureCondition, snap: SimSnapshot): number | boole
 }
 
 function evalCond(cond: AcarsFeatureCondition, snap: SimSnapshot): boolean {
+  if (!cond || typeof cond !== "object") return false;
+
+  // Support arbitrary nested boolean groups (e.g., Fenix Battery / Packs / AntiIce)
+  if (Array.isArray(cond.all) || Array.isArray(cond.any) || cond.not !== undefined) {
+    const allOk = !Array.isArray(cond.all) || cond.all.every((c) => evalCond(c, snap));
+    const anyOk = !Array.isArray(cond.any) || cond.any.some((c) => evalCond(c, snap));
+    const notOk = cond.not === undefined || !evalCond(cond.not, snap);
+    return allOk && anyOk && notOk;
+  }
+
   const actual = readVar(cond, snap);
   if (actual === undefined) return false;
   switch (cond.operator) {
     case "equal":
       return actual === cond.value || Number(actual) === Number(cond.value);
     case "notEqual":
-      return actual !== cond.value;
+      return actual !== cond.value && Number(actual) !== Number(cond.value);
+    case "noneEqual":
+      if (Array.isArray(cond.value)) {
+        return cond.value.every((v) => actual !== v && Number(actual) !== Number(v));
+      }
+      return actual !== cond.value && Number(actual) !== Number(cond.value);
     case "greaterThan":
       return Number(actual) > Number(cond.value);
+    case "greaterThanInclusive":
+      return Number(actual) >= Number(cond.value);
     case "lessThan":
       return Number(actual) < Number(cond.value);
+    case "lessThanInclusive":
+      return Number(actual) <= Number(cond.value);
+    case "bitsSet": {
+      const mask = Number(cond.value);
+      return Number.isFinite(mask) && (Math.trunc(Number(actual)) & Math.trunc(mask)) === Math.trunc(mask);
+    }
     default:
       return Boolean(actual);
   }
 }
 
+function collectLvars(cond: AcarsFeatureCondition | undefined, out: Set<string>): void {
+  if (!cond || typeof cond !== "object") return;
+  if (cond.kind === "lvar" && cond.address) {
+    out.add(cond.address);
+  }
+  if (Array.isArray(cond.all)) cond.all.forEach((c) => collectLvars(c, out));
+  if (Array.isArray(cond.any)) cond.any.forEach((c) => collectLvars(c, out));
+  if (cond.not) collectLvars(cond.not, out);
+}
+
 function evalFeature(rules: AcarsFeatureRule[], snap: SimSnapshot): boolean | number | string | null {
+  // If rules rely on L-Vars and none of those L-Vars are populated (e.g. MobiFlight WASM not installed),
+  // return null so we gracefully fall back to standard MSFS SimVars instead of always reporting OFF.
+  const referencedLvars = new Set<string>();
+  for (const rule of rules) {
+    collectLvars(rule.if, referencedLvars);
+  }
+  if (referencedLvars.size > 0) {
+    const lvars = snap.lvars ?? {};
+    let hasAny = false;
+    for (const name of referencedLvars) {
+      if (name in lvars) {
+        hasAny = true;
+        break;
+      }
+    }
+    if (!hasAny) {
+      return null;
+    }
+  }
+
   for (const rule of rules) {
     if (!rule.if) {
       return rule.action.value;
     }
-    const allOk = !rule.if.all || rule.if.all.every((c) => evalCond(c, snap));
-    const anyOk = !rule.if.any || rule.if.any.some((c) => evalCond(c, snap));
-    if (allOk && anyOk) {
+    if (evalCond(rule.if, snap)) {
       return rule.action.value;
     }
   }
@@ -184,6 +240,9 @@ export class AircraftActionMonitor {
       if (rules) {
         val = evalFeature(rules, snap);
       }
+      if (val === "ignore") {
+        continue;
+      }
       if (val === null) {
         val = fallbackBool(key, snap);
       }
@@ -199,6 +258,15 @@ export class AircraftActionMonitor {
 
     if (typeof snap.gear_down === "boolean") {
       nextState.set("Gear", snap.gear_down ? "DOWN" : "UP");
+    }
+    if (typeof snap.spoilers_armed === "boolean") {
+      nextState.set("Spoilers Armed", snap.spoilers_armed ? "ARMED" : "DISARMED");
+    }
+    if (typeof snap.reversers_engaged === "boolean") {
+      nextState.set("Reversers", snap.reversers_engaged ? "DEPLOYED" : "STOWED");
+    }
+    if (typeof snap.baro_std === "boolean") {
+      nextState.set("Baro Mode", snap.baro_std ? "STD" : "QNH");
     }
 
     nextState.set("Engines", snap.engines_running ? "ON" : "OFF");
@@ -221,6 +289,15 @@ export class AircraftActionMonitor {
             v === 4 ? "REQUESTED" : v === 5 ? "IN PROGRESS" : v === 6 ? "COMPLETED" : "IDLE";
           nextState.set(label, stateText);
         }
+      }
+      if (typeof snap.lvars["FSDT_GSX_JETWAY"] === "number") {
+        nextState.set("GSX Jetway", snap.lvars["FSDT_GSX_JETWAY"] >= 5 ? "CONNECTED" : "DISCONNECTED");
+      }
+      if (typeof snap.lvars["FSDT_GSX_CHOCKS"] === "number") {
+        nextState.set("GSX Chocks", snap.lvars["FSDT_GSX_CHOCKS"] >= 1 ? "SET" : "REMOVED");
+      }
+      if (typeof snap.lvars["FSDT_GSX_GPU_STATE"] === "number") {
+        nextState.set("GSX GPU", snap.lvars["FSDT_GSX_GPU_STATE"] >= 5 ? "CONNECTED" : "OFF");
       }
     }
 

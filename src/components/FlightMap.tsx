@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
+import { aviationColors, buildAviationStyle, quietBasemapStyle } from "./mapStyle";
+import {
+  fetchCompanyTraffic,
+  fetchRainViewerTileUrl,
+  type OnlineTrafficPilot,
+} from "../services/networkService";
 import type { ActiveDispatch, SimSnapshot } from "../types/acars";
 import type { AiracAirport } from "../engine/airacCache";
 
@@ -10,10 +16,11 @@ interface FlightMapProps {
   dispatch: ActiveDispatch;
   sim: SimSnapshot;
   trackCoords: Array<[number, number]>;
-  airacCycle: string;
   airacAirports: AiracAirport[];
   pmtilesUrl: string | null;
-  cartoKey?: string | null;
+  apiBaseUrl?: string;
+  apiKey?: string;
+  efbMode?: boolean;
 }
 
 let pmtilesProtocolRegistered = false;
@@ -75,75 +82,6 @@ function greatCircleArc(
   return pts;
 }
 
-function buildAviationStyle(
-  mapDark: boolean,
-  pmtilesUrl: string | null,
-  cartoKey: string | null,
-): maplibregl.StyleSpecification {
-  if (pmtilesUrl) {
-    return {
-      version: 8,
-      sources: {
-        basemap: { type: "vector", url: `pmtiles://${pmtilesUrl}` },
-      },
-      layers: [
-        {
-          id: "background",
-          type: "background",
-          paint: { "background-color": mapDark ? "#0d0a1a" : "#ece9f7" },
-        },
-        {
-          id: "land-fill",
-          type: "fill",
-          source: "basemap",
-          "source-layer": "earth",
-          paint: { "fill-color": mapDark ? "#1a1533" : "#e0dbf2" },
-        },
-      ],
-    };
-  }
-
-  const tileVariant = mapDark ? "dark_all" : "rastertiles/voyager";
-  const qs = cartoKey ? `?key=${encodeURIComponent(cartoKey)}` : "";
-  const tiles = cartoKey
-    ? [
-        `https://a.basemaps.cartocdn.com/${tileVariant}/{z}/{x}/{y}@2x.png${qs}`,
-        `https://b.basemaps.cartocdn.com/${tileVariant}/{z}/{x}/{y}@2x.png${qs}`,
-        `https://c.basemaps.cartocdn.com/${tileVariant}/{z}/{x}/{y}@2x.png${qs}`,
-      ]
-    : ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"];
-
-  return {
-    version: 8,
-    sources: {
-      basemap: {
-        type: "raster",
-        tiles,
-        tileSize: 256,
-        maxzoom: 18,
-      },
-    },
-    layers: [
-      {
-        id: "background",
-        type: "background",
-        paint: { "background-color": mapDark ? "#0d0a1a" : "#e8e6f2" },
-      },
-      {
-        id: "basemap-layer",
-        type: "raster",
-        source: "basemap",
-        paint: {
-          "raster-fade-duration": 80,
-          // When using OSM without a CARTO key in dark mode, dim & cool it slightly
-          "raster-brightness-max": !cartoKey && mapDark ? 0.55 : 1.0,
-          "raster-saturation": !cartoKey && mapDark ? -0.4 : 0.0,
-        },
-      },
-    ],
-  };
-}
-
 function createIcaoBadge(icao: string, role: "dep" | "arr"): HTMLDivElement {
   const el = document.createElement("div");
   el.className = `map-icao-pin map-icao-${role}`;
@@ -158,22 +96,60 @@ function createAircraftEl(): HTMLDivElement {
   return el;
 }
 
+function createTrafficEl(pilot: OnlineTrafficPilot): HTMLDivElement {
+  const el = document.createElement("div");
+  el.className = "map-traffic-marker";
+  const fl = pilot.altitudeFt >= 10000 ? `FL${Math.round(pilot.altitudeFt / 100)}` : `${pilot.altitudeFt} ft`;
+  const route = pilot.dep && pilot.arr ? ` · ${pilot.dep}→${pilot.arr}` : "";
+  const who = pilot.pilotName ? ` · ${pilot.pilotName}` : "";
+  el.title = `${pilot.callsign}${pilot.aircraft ? ` (${pilot.aircraft})` : ""}${who} · ${fl} · ${pilot.gsKt} kt${route}`;
+  el.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="transform:rotate(${pilot.heading}deg)"><path d="M12 2L14.5 9.5L21 12.5V14.5L14.5 13L14 18.5L17 20.5V22L12 20.5L7 22V20.5L10 18.5L9.5 13L3 14.5V12.5L9.5 9.5L12 2Z"/></svg><span>${pilot.callsign}</span>`;
+  return el;
+}
+
 export function FlightMap({
   theme,
   dispatch,
   sim,
   trackCoords,
-  airacCycle,
   airacAirports,
   pmtilesUrl,
-  cartoKey = null,
+  apiBaseUrl = "",
+  apiKey = "",
+  efbMode = false,
 }: FlightMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const acMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const trafficMarkersRef = useRef<maplibregl.Marker[]>([]);
 
-  const [followPlane, setFollowPlane] = useState(true);
+  const [followPlane, setFollowPlane] = useState(!efbMode);
   const [mapDark, setMapDark] = useState(theme === "dark");
+  const [showRadar, setShowRadar] = useState(false);
+  const [showTraffic, setShowTraffic] = useState(efbMode);
+  const [radarUrl, setRadarUrl] = useState<string | null>(null);
+  const [traffic, setTraffic] = useState<OnlineTrafficPilot[]>([]);
+
+  function fitWholeRoute() {
+    const map = mapRef.current;
+    if (!map) return;
+    const dptLon = dispatch.departure.lon ?? sim.lon;
+    const dptLat = dispatch.departure.lat ?? sim.lat;
+    const arrLon = dispatch.arrival.lon ?? sim.lon;
+    const arrLat = dispatch.arrival.lat ?? sim.lat;
+    const bounds = new maplibregl.LngLatBounds();
+    if (Number.isFinite(dptLon) && Number.isFinite(dptLat)) bounds.extend([dptLon, dptLat]);
+    if (Number.isFinite(arrLon) && Number.isFinite(arrLat)) bounds.extend([arrLon, arrLat]);
+    (dispatch.simbrief.waypoints ?? []).forEach((w) => {
+      if (Number.isFinite(w.lon) && Number.isFinite(w.lat) && (w.lon !== 0 || w.lat !== 0)) {
+        bounds.extend([w.lon, w.lat]);
+      }
+    });
+    if (bounds.isEmpty()) return;
+    setFollowPlane(false);
+    map.resize();
+    map.fitBounds(bounds, { padding: 48, maxZoom: 7, duration: 400 });
+  }
 
   useEffect(() => {
     setMapDark(theme === "dark");
@@ -190,10 +166,11 @@ export function FlightMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: buildAviationStyle(mapDark, pmtilesUrl, cartoKey),
-      center: sim.connected ? [sim.lon, sim.lat] : [(dptLon + arrLon) / 2, (dptLat + arrLat) / 2],
-      zoom: sim.connected ? zoomForAltitude(sim) : 5,
-      attributionControl: false,
+      style: buildAviationStyle(mapDark, pmtilesUrl),
+      center: !efbMode && sim.connected ? [sim.lon, sim.lat] : [(dptLon + arrLon) / 2, (dptLat + arrLat) / 2],
+      zoom: !efbMode && sim.connected ? zoomForAltitude(sim) : 6,
+      attributionControl: { compact: true },
+      transformStyle: (_previous, next) => pmtilesUrl ? next : quietBasemapStyle(next, mapDark),
     });
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
@@ -225,8 +202,11 @@ export function FlightMap({
 
     acMarkerRef.current = acMarker;
 
+    const wptMarkers: maplibregl.Marker[] = [];
+
     map.on("load", () => {
-      const routeColor = mapDark ? "#ffbf46" : "#230c93";
+      const colors = aviationColors(mapDark);
+      const routeColor = colors.route;
       const waypoints = dispatch.simbrief.waypoints ?? [];
 
       // Use real AIRAC / SimBrief waypoints when available, else smooth great-circle arc
@@ -249,13 +229,13 @@ export function FlightMap({
       });
 
       map.addLayer({
-        id: "planned-route-glow",
+        id: "planned-route-casing",
         type: "line",
         source: "planned-route",
         paint: {
-          "line-color": routeColor,
-          "line-width": 6,
-          "line-opacity": 0.2,
+          "line-color": colors.land,
+          "line-width": 5,
+          "line-opacity": 0.95,
         },
       });
 
@@ -265,8 +245,8 @@ export function FlightMap({
         source: "planned-route",
         paint: {
           "line-color": routeColor,
-          "line-width": 2.2,
-          "line-dasharray": [3, 2],
+          "line-width": 2.4,
+          "line-opacity": 0.92,
         },
       });
 
@@ -289,12 +269,27 @@ export function FlightMap({
           type: "circle",
           source: "route-waypoints",
           paint: {
-            "circle-radius": ["case", ["get", "isSidStar"], 3.5, 2.5],
-            "circle-color": ["case", ["get", "isSidStar"], "#e83151", routeColor],
-            "circle-stroke-width": 1,
-            "circle-stroke-color": "#0f0c1d",
+            "circle-radius": ["case", ["get", "isSidStar"], 3.5, 2.8],
+            "circle-color": ["case", ["get", "isSidStar"], colors.waypoint, routeColor],
+            "circle-stroke-width": 1.2,
+            "circle-stroke-color": colors.land,
           },
         });
+
+        if (efbMode) {
+          const step = Math.max(1, Math.ceil(waypoints.length / 10));
+          waypoints.forEach((w, idx) => {
+            if (idx % step !== 0 && idx !== waypoints.length - 1) return;
+            const pill = document.createElement("div");
+            pill.className = "map-wpt-pill";
+            pill.textContent = w.ident;
+            pill.title = `${w.ident}${w.via ? ` via ${w.via}` : ""}`;
+            const mk = new maplibregl.Marker({ element: pill, anchor: "bottom", offset: [0, -5] })
+              .setLngLat([w.lon, w.lat])
+              .addTo(map);
+            wptMarkers.push(mk);
+          });
+        }
       }
 
       // Plot AIRAC runways for departure & arrival (highlighting planned SimBrief RWYs)
@@ -335,7 +330,7 @@ export function FlightMap({
           type: "line",
           source: "airac-runways",
           paint: {
-            "line-color": ["case", ["get", "planned"], "#84c959", "#a9a2c9"],
+            "line-color": ["case", ["get", "planned"], colors.track, colors.runway],
             "line-width": ["case", ["get", "planned"], 4, 2.2],
           },
         });
@@ -355,7 +350,7 @@ export function FlightMap({
         type: "line",
         source: "flown-track",
         paint: {
-          "line-color": "#84c959",
+          "line-color": colors.track,
           "line-width": 3,
         },
       });
@@ -381,23 +376,40 @@ export function FlightMap({
           source: "airac-airports",
           paint: {
             "circle-radius": 2.2,
-            "circle-color": "#8a82b5",
+            "circle-color": colors.runway,
             "circle-opacity": 0.65,
           },
         });
       }
 
-      if (!sim.connected && (dptLon !== arrLon || dptLat !== arrLat)) {
-        const bounds = new maplibregl.LngLatBounds();
-        bounds.extend([dptLon, dptLat]);
-        bounds.extend([arrLon, arrLat]);
-        map.fitBounds(bounds, { padding: 44, maxZoom: 7, duration: 0 });
+      if ((efbMode || !sim.connected) && (dptLon !== arrLon || dptLat !== arrLat)) {
+        requestAnimationFrame(() => {
+          if (!containerRef.current || containerRef.current.clientHeight < 120) return;
+          map.resize();
+          const bounds = new maplibregl.LngLatBounds();
+          if (Number.isFinite(dptLon) && Number.isFinite(dptLat)) bounds.extend([dptLon, dptLat]);
+          if (Number.isFinite(arrLon) && Number.isFinite(arrLat)) bounds.extend([arrLon, arrLat]);
+          waypoints.forEach((w) => {
+            if (Number.isFinite(w.lon) && Number.isFinite(w.lat) && (w.lon !== 0 || w.lat !== 0)) {
+              bounds.extend([w.lon, w.lat]);
+            }
+          });
+          if (!bounds.isEmpty()) {
+            map.fitBounds(bounds, { padding: 48, maxZoom: 7, duration: 0 });
+          }
+        });
       }
     });
 
     mapRef.current = map;
+    const resizeObserver = new ResizeObserver(() => {
+      if (containerRef.current?.clientWidth && containerRef.current.clientHeight) map.resize();
+    });
+    resizeObserver.observe(containerRef.current);
 
     return () => {
+      resizeObserver.disconnect();
+      wptMarkers.forEach((m) => m.remove());
       depMarker.remove();
       arrMarker.remove();
       acMarker.remove();
@@ -405,7 +417,7 @@ export function FlightMap({
       map.remove();
       mapRef.current = null;
     };
-  }, [mapDark, dispatch.departure.icao, dispatch.arrival.icao, pmtilesUrl, cartoKey]);
+  }, [mapDark, dispatch.departure.icao, dispatch.arrival.icao, pmtilesUrl, efbMode]);
 
   // Live aircraft update + altitude-based auto-follow & auto-zoom
   useEffect(() => {
@@ -436,8 +448,100 @@ export function FlightMap({
     }
   }, [sim.lat, sim.lon, sim.heading_true, sim.altitude_msl_ft, sim.altitude_agl_ft, sim.on_ground, sim.connected, followPlane, trackCoords]);
 
+  // Poll free RainViewer global precipitation radar tiles when WX Radar is enabled
+  useEffect(() => {
+    if (!showRadar) {
+      setRadarUrl(null);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      void fetchRainViewerTileUrl().then((url) => {
+        if (!cancelled) setRadarUrl(url);
+      });
+    };
+    load();
+    const id = window.setInterval(load, 300000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [showRadar]);
+
+  // Apply/remove RainViewer raster layer underneath route casing
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const syncRadar = () => {
+      if (map.getLayer("rainviewer-radar-layer")) map.removeLayer("rainviewer-radar-layer");
+      if (map.getSource("rainviewer-radar")) map.removeSource("rainviewer-radar");
+      if (!showRadar || !radarUrl) return;
+      map.addSource("rainviewer-radar", {
+        type: "raster",
+        tiles: [radarUrl],
+        tileSize: 256,
+        maxzoom: 7,
+      });
+      const beforeId = map.getLayer("planned-route-casing") ? "planned-route-casing" : undefined;
+      map.addLayer(
+        {
+          id: "rainviewer-radar-layer",
+          type: "raster",
+          source: "rainviewer-radar",
+          paint: { "raster-opacity": 0.42 },
+        },
+        beforeId,
+      );
+    };
+
+    if (map.isStyleLoaded()) {
+      syncRadar();
+    } else {
+      map.once("load", syncRadar);
+    }
+  }, [showRadar, radarUrl, mapDark]);
+
+  // Poll live company (VA) traffic every 30s when Company Traffic is enabled
+  useEffect(() => {
+    if (!showTraffic || !apiBaseUrl) {
+      setTraffic([]);
+      return;
+    }
+    let cancelled = false;
+    const load = () => {
+      void fetchCompanyTraffic(apiBaseUrl, apiKey, dispatch.callsign).then((list) => {
+        if (!cancelled) setTraffic(list);
+      });
+    };
+    load();
+    const id = window.setInterval(load, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [showTraffic, apiBaseUrl, apiKey, dispatch.callsign]);
+
+  // Render online traffic markers on map
+  useEffect(() => {
+    trafficMarkersRef.current.forEach((m) => m.remove());
+    trafficMarkersRef.current = [];
+    const map = mapRef.current;
+    if (!map || !showTraffic || traffic.length === 0) return;
+
+    trafficMarkersRef.current = traffic.map((p) =>
+      new maplibregl.Marker({ element: createTrafficEl(p), anchor: "center" })
+        .setLngLat([p.lon, p.lat])
+        .addTo(map),
+    );
+    return () => {
+      trafficMarkersRef.current.forEach((m) => m.remove());
+      trafficMarkersRef.current = [];
+    };
+  }, [traffic, showTraffic, mapDark]);
+
   return (
-    <div className="map-card">
+    <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
       <div className="map-controls-left">
         <button
@@ -445,24 +549,35 @@ export function FlightMap({
           className={`map-pill-btn ${followPlane ? "active" : ""}`}
           onClick={() => setFollowPlane((f) => !f)}
         >
-          {followPlane ? "Auto-Follow: ON" : "Auto-Follow: OFF"}
+          {followPlane ? "Follow: ON" : "Follow: OFF"}
+        </button>
+        {efbMode && (
+          <button type="button" className="map-pill-btn" onClick={fitWholeRoute}>
+            Fit Route
+          </button>
+        )}
+        <button
+          type="button"
+          className={`map-pill-btn ${showRadar ? "active" : ""}`}
+          onClick={() => setShowRadar((r) => !r)}
+        >
+          WX Radar
+        </button>
+        <button
+          type="button"
+          className={`map-pill-btn ${showTraffic ? "active" : ""}`}
+          onClick={() => setShowTraffic((t) => !t)}
+        >
+          Company{showTraffic && traffic.length > 0 ? ` (${traffic.length})` : ""}
         </button>
         <button
           type="button"
           className="map-pill-btn"
+          aria-label={mapDark ? "Switch to light basemap" : "Switch to dark basemap"}
           onClick={() => setMapDark((d) => !d)}
         >
-          {mapDark ? "Dark Map" : "Light Map"}
+          {mapDark ? "Dark" : "Light"}
         </button>
-      </div>
-      <div className="map-legend tabular">
-        <span>
-          {dispatch.departure.icao} → {dispatch.arrival.icao}
-          {(dispatch.simbrief.waypoints?.length ?? 0) > 0
-            ? ` · ${dispatch.simbrief.waypoints!.length} wpts`
-            : ""}
-        </span>
-        <span>AIRAC {airacCycle}</span>
       </div>
     </div>
   );

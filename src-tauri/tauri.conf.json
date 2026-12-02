@@ -13,11 +13,15 @@
     "windows": [
       {
         "title": "OpenSim ACARS",
-        "width": 500,
+        "width": 560,
         "height": 840,
-        "minWidth": 420,
-        "minHeight": 110,
-        "resizable": true
+        "minWidth": 560,
+        "minHeight": 128,
+        "resizable": false,
+        "maxWidth": 560,
+        "maxHeight": 840,
+        "maximizable": false,
+        "center": true
       }
     ],
     "security": {

@@ -43,13 +43,19 @@ pub const REQUIRED_SIMVARS: &[(&str, &str)] = &[
     ("SIM DISABLED", "bool"),
     ("STALL WARNING", "bool"),
     ("OVERSPEED WARNING", "bool"),
-    ("CRASH FLAG", "number"),
+    ("CRASH SEQUENCE", "enum"),
     ("COM ACTIVE FREQUENCY:1", "MHz"),
     ("COM ACTIVE FREQUENCY:2", "MHz"),
     ("NAV ACTIVE FREQUENCY:1", "MHz"),
     ("NAV ACTIVE FREQUENCY:2", "MHz"),
     ("TRANSPONDER CODE:1", "BCO16"),
     ("TRANSPONDER STATE:1", "enum"),
+    ("SPOILERS ARMED", "bool"),
+    ("SPOILERS HANDLE POSITION", "percent"),
+    ("AUTO BRAKE SWITCH CB", "enum"),
+    ("GENERAL ENG REVERSE THRUST ENGAGED:1", "bool"),
+    ("GENERAL ENG REVERSE THRUST ENGAGED:2", "bool"),
+    ("TRAILING EDGE FLAPS LEFT PERCENT", "percent"),
 ];
 
 #[repr(C, packed)]
@@ -103,6 +109,12 @@ struct AcarsSimData {
     nav2_mhz: f64,
     squawk_bco16: f64,
     transponder_state: f64,
+    spoilers_armed: f64,
+    spoilers_pct: f64,
+    autobrake_level: f64,
+    rev1_engaged: f64,
+    rev2_engaged: f64,
+    flaps_pct: f64,
 }
 
 #[cfg(target_os = "windows")]
@@ -140,6 +152,11 @@ mod win_ffi {
         "FSDT_GSX_REFUELING_STATE",
         "FSDT_GSX_CATERING_STATE",
         "FSDT_GSX_DEPARTURE_STATE",
+        "FSDT_GSX_NUMPASSENGERS_BOARDING_TOTAL",
+        "FSDT_GSX_NUMPASSENGERS_DEBOARDING_TOTAL",
+        "FSDT_GSX_JETWAY",
+        "FSDT_GSX_GPU_STATE",
+        "FSDT_GSX_CHOCKS",
         // FlyByWire A32NX
         "A32NX_OVHD_APU_MASTER_SW_PB_IS_ON",
         "A32NX_AIRLINER_VR_SPEED",
@@ -148,6 +165,13 @@ mod win_ffi {
         "S_OH_ELEC_APU_MASTER",
         "I_OH_ELEC_APU_START_U",
         "I_OH_ELEC_EXT_PWR_L",
+        "S_OH_ELEC_BAT1",
+        "S_OH_ELEC_BAT2",
+        "S_OH_PNEUMATIC_PACK_1",
+        "S_OH_PNEUMATIC_PACK_2",
+        "S_FC_CAPT_EFIS_BARO_STD",
+        "S_PED_SPOILER_ARM",
+        "S_OH_EXT_LT_RWY_TURNOFF",
         "S_OH_EXT_LT_BEACON",
         "S_OH_EXT_LT_LANDING_L",
         "S_OH_EXT_LT_LANDING_R",
@@ -528,6 +552,18 @@ impl SimProvider for SimConnectProvider {
                         .get("S_MIP_PARKING_BRAKE")
                         .or_else(|| self.last.lvars.get("A22X Parking Brake"))
                         .map(|v| *v >= 1.0);
+                    let lvar_spoilers_arm = self
+                        .last
+                        .lvars
+                        .get("S_PED_SPOILER_ARM")
+                        .map(|v| *v >= 1.0)
+                        .unwrap_or(false);
+                    let lvar_baro_std = self
+                        .last
+                        .lvars
+                        .get("S_FC_CAPT_EFIS_BARO_STD")
+                        .map(|v| *v >= 1.0)
+                        .unwrap_or(false);
                     self.last = SimSnapshot {
                         connected: true,
                         simulator: "msfs2024 (simconnect)".to_string(),
@@ -551,8 +587,12 @@ impl SimProvider for SimConnectProvider {
                             || d.eng2_combustion > 0.5
                             || d.eng1_n1 > 15.0
                             || d.eng2_n1 > 15.0,
-                        pushback_active: (d.pushback_state >= 0.0 && d.pushback_state < 2.5)
-                            || (d.on_ground > 0.5 && d.velocity_body_z < -0.5),
+                        pushback_active: d.on_ground > 0.5
+                            && (d.velocity_body_z < -0.4
+                                || (d.pushback_state >= 0.0
+                                    && d.pushback_state < 2.5
+                                    && (d.velocity_body_z < -0.1 || d.gs_kt > 0.5)
+                                    && d.velocity_body_z <= 0.5)),
                         velocity_body_z: d.velocity_body_z,
                         touchdown_vs_fpm: if d.touchdown_normal_vel.abs() > 1.0 {
                             Some(-d.touchdown_normal_vel.abs())
@@ -570,7 +610,13 @@ impl SimProvider for SimConnectProvider {
                         strobe_lights_on: d.strobe_lights_on > 0.5,
                         taxi_lights_on: d.taxi_lights_on > 0.5,
                         flaps_index: d.flaps_index.round() as i32,
+                        flaps_pct: (d.flaps_pct * 10.0).round() / 10.0,
                         gear_down: d.gear_down > 0.5,
+                        spoilers_armed: d.spoilers_armed > 0.5 || lvar_spoilers_arm,
+                        spoilers_pct: (d.spoilers_pct * 10.0).round() / 10.0,
+                        autobrake_level: d.autobrake_level.round() as i32,
+                        reversers_engaged: d.rev1_engaged > 0.5 || d.rev2_engaged > 0.5,
+                        baro_std: lvar_baro_std,
                         altimeter_qnh_hpa: d.altimeter_qnh_hpa,
                         wind_dir_deg: d.wind_dir_deg,
                         wind_speed_kt: d.wind_speed_kt,
