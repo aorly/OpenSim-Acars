@@ -216,6 +216,7 @@ export class AircraftActionMonitor {
   public profile: AcarsAircraftProfile;
   public events: AircraftActionEvent[] = [];
   private prevState = new Map<string, string>();
+  private pendingChange = new Map<string, { val: string; sinceMs: number }>();
   private initialized = false;
 
   constructor(titleOrIcao = "", simHint = "msfs") {
@@ -273,6 +274,16 @@ export class AircraftActionMonitor {
     if (typeof snap.pushback_active === "boolean") {
       nextState.set("Pushback", snap.pushback_active ? "ACTIVE" : "OFF");
     }
+    if (typeof snap.com1_mhz === "number" && snap.com1_mhz > 100) {
+      nextState.set("COM1", `${snap.com1_mhz.toFixed(3)} MHz`);
+    }
+    if (snap.squawk && /^\d{4}$/.test(snap.squawk)) {
+      nextState.set("Squawk", snap.squawk);
+    }
+    if (typeof snap.transponder_mode === "number") {
+      const xpdrName = ["OFF", "STBY", "TEST", "ON", "ALT", "GND"][snap.transponder_mode] ?? "STBY";
+      nextState.set("Transponder", xpdrName);
+    }
 
     if (snap.lvars) {
       const gsxMap: Array<[string, string]> = [
@@ -302,24 +313,55 @@ export class AircraftActionMonitor {
     }
 
     const emitted: AircraftActionEvent[] = [];
+    const nowMs = Date.parse(nowIso) || Date.now();
+    const DEBOUNCE_KEYS = new Set(["BeaconLights", "StrobeLights", "NavLights", "NavigationLights", "Pushback", "COM1", "Squawk"]);
+    const CONTEXT_KEYS = new Set(["Flaps", "Gear", "Autopilot", "LandingLights", "Spoilers Armed", "Reversers", "Baro Mode", "Seatbelts"]);
+
     if (this.initialized) {
       for (const [key, val] of nextState.entries()) {
         const prev = this.prevState.get(key);
-        if (prev !== undefined && prev !== val) {
-          const ev: AircraftActionEvent = {
-            feature: key,
-            label: FEATURE_LABELS[key] ?? key,
-            value: val,
-            timestamp_utc: nowIso,
-          };
-          this.events.push(ev);
-          emitted.push(ev);
+        if (prev === undefined) {
+          this.prevState.set(key, val);
+          continue;
         }
+        if (prev === val) {
+          this.pendingChange.delete(key);
+          continue;
+        }
+        if (DEBOUNCE_KEYS.has(key)) {
+          const pend = this.pendingChange.get(key);
+          if (!pend || pend.val !== val) {
+            this.pendingChange.set(key, { val, sinceMs: nowMs });
+            continue;
+          }
+          if (nowMs - pend.sinceMs < 2500) {
+            continue;
+          }
+          this.pendingChange.delete(key);
+        }
+
+        let displayVal = val;
+        if (CONTEXT_KEYS.has(key)) {
+          const alt = `${Math.round(snap.altitude_msl_ft).toLocaleString()} ft`;
+          const spd = snap.on_ground ? `${Math.round(snap.gs_kt)} kt GS` : `${Math.round(snap.ias_kt)} kt IAS`;
+          displayVal = `${val} (${alt} · ${spd})`;
+        }
+
+        const ev: AircraftActionEvent = {
+          feature: key,
+          label: FEATURE_LABELS[key] ?? key,
+          value: displayVal,
+          timestamp_utc: nowIso,
+        };
+        this.events.push(ev);
+        emitted.push(ev);
+        this.prevState.set(key, val);
       }
+    } else {
+      this.prevState = nextState;
+      this.initialized = true;
     }
 
-    this.prevState = nextState;
-    this.initialized = true;
     return emitted;
   }
 }

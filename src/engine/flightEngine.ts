@@ -1,4 +1,5 @@
 import type {
+  AircraftActionEvent,
   DepartureMetrics,
   FlightPhase,
   LandingMetrics,
@@ -31,6 +32,9 @@ export class FlightEngine {
   public distanceFlownNm = 0;
   public initialFuelKg: number | null = null;
   public ruleEvents: RuleEvent[] = [];
+  public milestones: AircraftActionEvent[] = [];
+  private passed10kClimb = false;
+  private passed10kDescent = false;
 
   public departureMetrics: DepartureMetrics = {
     liftoff_ias_kt: null,
@@ -166,6 +170,31 @@ export class FlightEngine {
         this.landingMetrics.stabilized_1000ft = null;
         this.landingMetrics.stabilized_500ft = null;
       }
+      if (nextPhase === "cruise") {
+        const fl = Math.round(snap.altitude_msl_ft / 100);
+        const w =
+          snap.wind_dir_deg != null && snap.wind_speed_kt != null
+            ? ` · Wind ${String(Math.round(((snap.wind_dir_deg % 360) + 360) % 360)).padStart(3, "0")}°/${Math.round(snap.wind_speed_kt)} kt`
+            : "";
+        this.milestones.push({
+          feature: "Milestone",
+          label: "Top of Climb",
+          value: `Reached FL${fl} · GS ${Math.round(snap.gs_kt)} kt${w} · Fuel ${Math.round(snap.fuel_kg)} kg`,
+          timestamp_utc: nowIso,
+        });
+      }
+      if (nextPhase === "descent") {
+        const fl = Math.round(snap.altitude_msl_ft / 100);
+        const rem = this.arrivalCoords
+          ? ` · ${Math.round(haversineNm(snap.lat, snap.lon, this.arrivalCoords.lat, this.arrivalCoords.lon))} NM to DEST`
+          : "";
+        this.milestones.push({
+          feature: "Milestone",
+          label: "Top of Descent",
+          value: `Leaving FL${fl}${rem} · Fuel ${Math.round(snap.fuel_kg)} kg`,
+          timestamp_utc: nowIso,
+        });
+      }
       if (nextPhase === "approach") {
         this.minApproachAglFt = snap.altitude_agl_ft;
       }
@@ -232,13 +261,52 @@ export class FlightEngine {
       }
     }
 
+    // Passing 10,000 ft MSL milestones (climb & descent)
+    if (!this.passed10kClimb && this.phase === "climb" && snap.altitude_msl_ft >= 10000) {
+      this.passed10kClimb = true;
+      this.milestones.push({
+        feature: "Milestone",
+        label: "Passing 10,000 ft (Climb)",
+        value: `${Math.round(snap.ias_kt)} kt IAS · +${Math.round(snap.vs_fpm)} fpm · Fuel ${Math.round(snap.fuel_kg)} kg`,
+        timestamp_utc: nowIso,
+      });
+    }
+    if (
+      this.passed10kClimb &&
+      !this.passed10kDescent &&
+      (this.phase === "descent" || this.phase === "approach") &&
+      snap.altitude_msl_ft <= 10000
+    ) {
+      this.passed10kDescent = true;
+      this.milestones.push({
+        feature: "Milestone",
+        label: "Passing 10,000 ft (Descent)",
+        value: `${Math.round(snap.ias_kt)} kt IAS · ${Math.round(snap.vs_fpm)} fpm · Fuel ${Math.round(snap.fuel_kg)} kg`,
+        timestamp_utc: nowIso,
+      });
+    }
+
     // Stabilized approach gates (1000 ft & 500 ft AGL)
     if (this.phase === "approach" && !snap.on_ground) {
       if (this.landingMetrics.stabilized_1000ft === null && snap.altitude_agl_ft <= 1000 && snap.altitude_agl_ft > 600) {
-        this.landingMetrics.stabilized_1000ft = snap.vs_fpm > -1200 && Math.abs(snap.bank_deg) < 15;
+        const ok = snap.vs_fpm > -1200 && Math.abs(snap.bank_deg) < 15;
+        this.landingMetrics.stabilized_1000ft = ok;
+        this.milestones.push({
+          feature: "Milestone",
+          label: "1,000 ft AGL Gate",
+          value: `${ok ? "STABILIZED" : "UNSTABLE"} · ${Math.round(snap.ias_kt)} kt · ${Math.round(snap.vs_fpm)} fpm`,
+          timestamp_utc: nowIso,
+        });
       }
       if (this.landingMetrics.stabilized_500ft === null && snap.altitude_agl_ft <= 500 && snap.altitude_agl_ft > 150) {
-        this.landingMetrics.stabilized_500ft = snap.vs_fpm > -1000 && Math.abs(snap.bank_deg) < 10;
+        const ok = snap.vs_fpm > -1000 && Math.abs(snap.bank_deg) < 10;
+        this.landingMetrics.stabilized_500ft = ok;
+        this.milestones.push({
+          feature: "Milestone",
+          label: "500 ft AGL Gate",
+          value: `${ok ? "STABILIZED" : "UNSTABLE"} · ${Math.round(snap.ias_kt)} kt · ${Math.round(snap.vs_fpm)} fpm`,
+          timestamp_utc: nowIso,
+        });
       }
     }
 
@@ -299,9 +367,12 @@ export class FlightEngine {
         runway: rwyMatch?.ident ?? this.landingMetrics.runway ?? null,
       });
     } else if (this.touchdownMs !== null && nowMs - this.touchdownMs <= 2000 && snap.on_ground) {
-      this.landingMetrics.touchdown_g_force = round2(
-        Math.max(this.landingMetrics.touchdown_g_force ?? 1.0, framePeakG),
-      );
+      const nextPeak = round2(Math.max(this.landingMetrics.touchdown_g_force ?? 1.0, framePeakG));
+      this.landingMetrics.touchdown_g_force = nextPeak;
+      const touches = this.landingMetrics.touches;
+      if (touches && touches.length > 0) {
+        touches[touches.length - 1].g_force = round2(Math.max(touches[touches.length - 1].g_force, nextPeak));
+      }
     }
 
     // Airborne turbulence detection (5-second rolling G-force spread, ignoring steep turns)

@@ -182,6 +182,7 @@ export function App() {
   const [appSamples, setAppSamples] = useState(0);
 
   const [activePirepId, setActivePirepId] = useState<string | null>(null);
+  const [submissionState, setSubmissionState] = useState<"idle" | "submitting" | "failed">("idle");
   const [finishResult, setFinishResult] = useState<FlightFinishResponse | null>(null);
   const [finishCountdown, setFinishCountdown] = useState<number | null>(null);
   const [lastLandingSummary, setLastLandingSummary] = useState<string | null>(null);
@@ -307,7 +308,9 @@ export function App() {
 
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
+    const prevMilestoneCount = engine.milestones.length;
     const { phaseChanged } = engine.tick(nextSnap, nowMs);
+    const newMilestones = engine.milestones.slice(prevMilestoneCount);
 
     try {
       if (actionMonitorRef.current) {
@@ -319,11 +322,14 @@ export function App() {
           actionMonitorRef.current.events.push({
             feature: "Phase",
             label: "Phase",
-            value: formatPhaseLabel(engine.phase),
+            value: `${formatPhaseLabel(engine.phase)} (${Math.round(nextSnap.altitude_msl_ft).toLocaleString()} ft · ${Math.round(nextSnap.gs_kt)} kt · Fuel ${Math.round(nextSnap.fuel_kg)} kg)`,
             timestamp_utc: nowIso,
           });
         }
-        if (newActs.length > 0 || phaseChanged) {
+        if (newMilestones.length > 0) {
+          actionMonitorRef.current.events.push(...newMilestones);
+        }
+        if (newActs.length > 0 || phaseChanged || newMilestones.length > 0) {
           setActionEvents([...actionMonitorRef.current.events]);
         }
       }
@@ -705,6 +711,7 @@ export function App() {
       setDepSamples(0);
       setAppSamples(0);
       setFinishResult(null);
+      setSubmissionState("idle");
       setInterrupted(null);
       setDeckTab("flight");
       setView("active");
@@ -748,6 +755,7 @@ export function App() {
   async function handleFinishFlight() {
     if (!adapter || !activePirepId || !engineRef.current) return;
     setBusy(true);
+    setSubmissionState("submitting");
     setError(null);
     try {
       const lm = engineRef.current.landingMetrics;
@@ -769,8 +777,10 @@ export function App() {
       await clearFlightJournal();
       setPilotComment("");
       setFinishResult(result);
+      setSubmissionState("idle");
       setView("finished");
     } catch (err) {
+      setSubmissionState("failed");
       setError(err instanceof Error ? err.message : "Could not file PIREP.");
     } finally {
       setBusy(false);
@@ -910,7 +920,7 @@ export function App() {
               >
                 <Tablet size={15} />
               </button>
-              <button
+              {!tabletMode && <button
                 type="button"
                 className={`icon-btn ${showMap ? "active" : ""}`}
                 aria-label="Toggle map"
@@ -919,7 +929,7 @@ export function App() {
                 onClick={() => setShowMap((m) => !m)}
               >
                 <MapIcon size={15} />
-              </button>
+              </button>}
               <button
                 type="button"
                 className={`icon-btn ${miniMode ? "active" : ""}`}
@@ -1108,6 +1118,9 @@ export function App() {
           interrupted={interrupted}
           oooi={oooi}
           liveScore={liveScore}
+          submissionState={submissionState}
+          isDemo={isDemoMode}
+          onAdvanceDemo={handleStepDemoFlight}
           detectedStand={detectedStand}
           activeProfileName={activeProfileName}
           ruleEvents={ruleEvents}
@@ -1134,7 +1147,7 @@ export function App() {
           onStartFlight={() => void handleStartFlight()}
           onFinishFlight={() => void handleFinishFlight()}
           onCancelFlight={() => void handleCancelFlight()}
-          onRefreshMetars={() => void loadMetarsForDispatch()}
+          onRefreshMetars={loadMetarsForDispatch}
           hoppieLogon={hoppieLogon}
           onPollHoppie={async () => {
             if (!dispatch || !hoppieLogon.trim()) return;
