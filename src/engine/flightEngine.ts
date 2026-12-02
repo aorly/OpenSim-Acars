@@ -72,6 +72,8 @@ export class FlightEngine {
   private readonly rulesManifest: RuleManifest;
   private readonly arrivalRunways: RunwayEnd[];
   private readonly arrivalCoords: { lat: number; lon: number } | null;
+  public metarQnhHpa: number | null = null;
+  public plannedVrKt: number | null = null;
   public unexpectedFuelAddedKg = 0;
 
   constructor(
@@ -79,11 +81,16 @@ export class FlightEngine {
     rulesManifest: RuleManifest,
     arrivalRunways: RunwayEnd[] = [],
     arrivalCoords: { lat: number; lon: number } | null = null,
+    plannedVrKt: number | null = null,
   ) {
     this.plannedCruiseFl = plannedCruiseFl;
     this.rulesManifest = rulesManifest;
     this.arrivalRunways = arrivalRunways;
     this.arrivalCoords = arrivalCoords;
+    this.plannedVrKt = plannedVrKt;
+    if (plannedVrKt !== null) {
+      this.departureMetrics.planned_vr_kt = plannedVrKt;
+    }
   }
 
   public restore(state: {
@@ -164,6 +171,16 @@ export class FlightEngine {
       }
       if ((nextPhase === "pushback" || nextPhase === "taxi_out") && !this.oooi.out_utc) {
         this.oooi.out_utc = nowIso;
+        this.departureMetrics.pushback_fuel_kg = round1(snap.fuel_kg);
+        this.departureMetrics.block_off_fuel_kg = round1(snap.fuel_kg);
+        if (typeof snap.altimeter_qnh_hpa === "number" && snap.altimeter_qnh_hpa > 800) {
+          const setQnh = Math.round(snap.altimeter_qnh_hpa);
+          this.departureMetrics.pushback_qnh_hpa = setQnh;
+          if (this.metarQnhHpa !== null) {
+            this.departureMetrics.metar_qnh_hpa = this.metarQnhHpa;
+            this.departureMetrics.qnh_match = Math.abs(setQnh - this.metarQnhHpa) <= 2;
+          }
+        }
       }
       if ((nextPhase === "takeoff" || nextPhase === "climb") && !this.oooi.off_utc && !snap.on_ground) {
         this.oooi.off_utc = nowIso;
@@ -184,10 +201,32 @@ export class FlightEngine {
       }
     }
 
-    // Liftoff capture
+    // Rotation speed capture (pitch crosses >= 3.0 deg during takeoff roll)
+    if (
+      this.phase === "takeoff" &&
+      this.departureMetrics.rotation_ias_kt === null &&
+      snap.ias_kt >= 80 &&
+      snap.pitch_deg >= 3.0
+    ) {
+      this.departureMetrics.rotation_ias_kt = round1(snap.ias_kt);
+      const aircraftVr = snap.lvars?.["A32NX_AIRLINER_VR_SPEED"];
+      const vr = typeof aircraftVr === "number" && aircraftVr > 60 ? Math.round(aircraftVr) : null;
+      if (vr !== null) {
+        this.departureMetrics.planned_vr_kt = vr;
+        this.departureMetrics.rotation_delta_kt = round1(snap.ias_kt - vr);
+      }
+    }
+
+    // Liftoff & takeoff wind capture
     if (this.prevSnapshot?.on_ground && !snap.on_ground && this.departureMetrics.liftoff_ias_kt === null) {
       this.departureMetrics.liftoff_ias_kt = round1(snap.ias_kt);
       this.departureMetrics.liftoff_pitch_deg = round1(snap.pitch_deg);
+      if (typeof snap.wind_dir_deg === "number") {
+        this.departureMetrics.takeoff_wind_dir_deg = Math.round(((snap.wind_dir_deg % 360) + 360) % 360);
+      }
+      if (typeof snap.wind_speed_kt === "number") {
+        this.departureMetrics.takeoff_wind_kt = round1(snap.wind_speed_kt);
+      }
       if (!this.oooi.off_utc) {
         this.oooi.off_utc = nowIso;
       }
@@ -443,17 +482,49 @@ export class FlightEngine {
       ias_kt: snap.ias_kt,
       gs_kt: snap.gs_kt,
       vs_fpm: snap.vs_fpm,
+      pitch_deg: snap.pitch_deg,
+      bank_deg: snap.bank_deg,
+      abs_bank_deg: Math.abs(snap.bank_deg),
+      g_force: snap.g_force,
+      peak_g_force: snap.peak_g_force ?? snap.g_force,
+      on_ground: snap.on_ground,
+      parking_brake: snap.parking_brake,
+      engines_running: snap.engines_running,
+      pushback_active: Boolean(snap.pushback_active),
+      apu_on: Boolean(snap.apu_on),
+      autopilot_on: Boolean(snap.autopilot_on),
+      flaps_index: snap.flaps_index ?? 0,
+      gear_down: Boolean(snap.gear_down),
       landing_lights_on: snap.landing_lights_on,
+      beacon_lights_on: Boolean(snap.beacon_lights_on),
+      strobe_lights_on: Boolean(snap.strobe_lights_on),
+      taxi_lights_on: Boolean(snap.taxi_lights_on),
+      nav_lights_on: Boolean(snap.nav_lights_on),
       seatbelts_on: Boolean(snap.seatbelts_on),
       turbulence_active: this.turbulenceActive,
+      tailstrike: snap.on_ground && snap.pitch_deg > 11.0,
+      stall_warning: Boolean(snap.stall_warning),
+      overspeed_warning: Boolean(snap.overspeed_warning),
+      crash_flag: Boolean(snap.crash_flag),
       is_slew: Boolean(snap.is_slew),
+      is_paused: snap.is_paused,
       sim_rate: snap.sim_rate,
+      fuel_kg: snap.fuel_kg,
       fuel_delta_kg: this.phase === "boarding" ? 0 : fuelDelta,
       unexpected_fuel_added_kg: this.unexpectedFuelAddedKg,
+      altimeter_qnh_hpa: snap.altimeter_qnh_hpa ?? 1013,
+      wind_speed_kt: snap.wind_speed_kt ?? 0,
+      com1_mhz: snap.com1_mhz ?? 0,
+      com2_mhz: snap.com2_mhz ?? 0,
+      nav1_mhz: snap.nav1_mhz ?? 0,
+      nav2_mhz: snap.nav2_mhz ?? 0,
+      transponder_mode: snap.transponder_mode ?? 0,
       arrival_distance_nm: this.landingMetrics.arrival_distance_nm ?? 0,
       landed_at_destination: this.landingMetrics.landed_at_destination ?? true,
       touchdown_vs_fpm: this.landingMetrics.touchdown_vs_fpm ?? 0,
       touchdown_g_force: this.landingMetrics.touchdown_g_force ?? 1.0,
+      bounce_count: this.landingMetrics.bounce_count,
+      go_around_count: this.landingMetrics.go_around_count,
     };
 
     const emitted: RuleEvent[] = [];

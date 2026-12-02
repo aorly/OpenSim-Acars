@@ -1,0 +1,53 @@
+{
+  "meta": { "id": "pmdg_737_fsuipc", "name": "PMDG 737", "sim": "fsuipc", "priority": 2, "author": "acars" },
+  "match": [
+    [
+      { "scope": "title", "op": "contains", "keyword": "pmdg" },
+      { "scope": "title", "op": "contains", "keyword": "737" }
+    ]
+  ],
+  "features": {
+    "BeaconLights": [
+      { "if": { "all": [{ "kind": "offset", "address": "0x6501", "valueType": "byte", "operator": "equal", "value": 1 }] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ],
+    "LandingLights": [
+      {
+        "if": { "any": [
+          { "kind": "offset", "address": "0x64F4", "valueType": "byte", "operator": "equal", "value": 2 },
+          { "kind": "offset", "address": "0x64F5", "valueType": "byte", "operator": "equal", "value": 2 },
+          { "kind": "offset", "address": "0x64F6", "valueType": "byte", "operator": "equal", "value": 1 },
+          { "kind": "offset", "address": "0x64F7", "valueType": "byte", "operator": "equal", "value": 1 }
+        ] },
+        "action": { "value": true }
+      },
+      { "action": { "value": false } }
+    ],
+    "LogoLights": [
+      { "if": { "all": [{ "kind": "offset", "address": "0x64FF", "valueType": "byte", "operator": "equal", "value": 1 }] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ],
+    "NavigationLights": [
+      {
+        "if": { "any": [
+          { "kind": "offset", "address": "0x6500", "valueType": "byte", "operator": "equal", "value": 0 },
+          { "kind": "offset", "address": "0x6500", "valueType": "byte", "operator": "equal", "value": 2 }
+        ] },
+        "action": { "value": true }
+      },
+      { "action": { "value": false } }
+    ],
+    "StrobeLights": [
+      { "if": { "all": [{ "kind": "offset", "address": "0x6500", "valueType": "byte", "operator": "equal", "value": 2 }] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ],
+    "TaxiLights": [
+      { "if": { "all": [{ "kind": "offset", "address": "0x64FA", "valueType": "byte", "operator": "equal", "value": 1 }] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ],
+    "WingLights": [
+      { "if": { "all": [{ "kind": "offset", "address": "0x6502", "valueType": "byte", "operator": "equal", "value": 1 }] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ]
+  }
+}

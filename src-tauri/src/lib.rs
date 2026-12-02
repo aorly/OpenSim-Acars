@@ -9,11 +9,14 @@ use scenery::SceneryScanResult;
 use serde::{Deserialize, Serialize};
 use sim::{SimConnectProvider, SimProvider, SimSnapshot, XPlaneUdpProvider};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Manager, State,
+    Emitter, Manager, State,
 };
 
 #[derive(Debug, Deserialize)]
@@ -33,6 +36,7 @@ struct NativeHttpResponse {
 #[tauri::command]
 async fn native_http_request(req: NativeHttpRequest) -> Result<NativeHttpResponse, String> {
     let client = reqwest::Client::builder()
+        .user_agent("OpenSim-ACARS/0.2.0 (+https://github.com/aorly/OpenSim-Acars)")
         .timeout(std::time::Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
@@ -56,6 +60,22 @@ struct AppState {
     simconnect: Mutex<SimConnectProvider>,
     xplane: Mutex<XPlaneUdpProvider>,
     discord: DiscordRpcManager,
+    flight_active: AtomicBool,
+}
+
+#[tauri::command]
+fn set_flight_active(active: bool, state: State<AppState>) {
+    state.flight_active.store(active, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn hide_to_tray(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.hide().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn force_close_app(app: tauri::AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -153,9 +173,19 @@ pub fn run() {
         simconnect: Mutex::new(SimConnectProvider::default()),
         xplane: Mutex::new(XPlaneUdpProvider::new("127.0.0.1:49003")),
         discord: DiscordRpcManager::new(&app_id),
+        flight_active: AtomicBool::new(false),
     };
 
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<AppState>();
+                if state.flight_active.load(Ordering::Relaxed) {
+                    api.prevent_close();
+                    let _ = window.emit("close-requested-during-flight", ());
+                }
+            }
+        })
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "Show OpenSim ACARS", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
@@ -184,6 +214,9 @@ pub fn run() {
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             native_http_request,
+            set_flight_active,
+            hide_to_tray,
+            force_close_app,
             set_always_on_top,
             set_window_compact,
             open_external_url,

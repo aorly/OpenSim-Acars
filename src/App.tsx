@@ -29,7 +29,7 @@ import { clearFlightJournal, loadInterruptedFlight, saveFlightSnapshot } from ".
 import { evaluatePreflightChecks } from "./engine/preflightChecks";
 import { DemoApiAdapter, JgoApiAdapter, type BackendAdapter } from "./services/acarsApi";
 import { pollHoppieInbox, sendHoppieMessage, type HoppieMessage } from "./services/hoppieService";
-import { fetchMetars, type MetarEntry } from "./services/metarService";
+import { fetchMetars, parseMetarQnhHpa, type MetarEntry } from "./services/metarService";
 import { detectOnlineNetwork, type OnlineNetwork } from "./services/networkService";
 import { checkForAppUpdate, type UpdateInfo } from "./services/updater";
 import type {
@@ -88,6 +88,35 @@ function fmtUtc(iso: string | null): string {
   if (!iso) return "--:--";
   const d = new Date(iso);
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+function formatPhaseLabel(phase: FlightPhase): string {
+  switch (phase) {
+    case "boarding":
+      return "Boarding";
+    case "pushback":
+      return "Pushback";
+    case "taxi_out":
+      return "Taxi";
+    case "takeoff":
+      return "Takeoff";
+    case "climb":
+      return "Climb";
+    case "cruise":
+      return "Cruise";
+    case "descent":
+      return "Descend";
+    case "approach":
+      return "Approach";
+    case "go_around":
+      return "Go Around";
+    case "landing":
+      return "Landing";
+    case "taxi_in":
+      return "Taxi";
+    case "shutdown":
+      return "On Blocks";
+  }
 }
 
 async function openExternalUrl(url: string) {
@@ -181,6 +210,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
 
   const engineRef = useRef<FlightEngine | null>(null);
   const actionMonitorRef = useRef<AircraftActionMonitor | null>(null);
@@ -253,6 +283,9 @@ export function App() {
     const { phaseChanged } = engine.tick(nextSnap, nowMs);
     if (actionMonitorRef.current) {
       const newActs = actionMonitorRef.current.update(nextSnap, new Date(nowMs).toISOString());
+      if (actionMonitorRef.current.profile.meta.name !== activeProfileName) {
+        setActiveProfileName(actionMonitorRef.current.profile.meta.name);
+      }
       if (newActs.length > 0) {
         setActionEvents([...actionMonitorRef.current.events]);
       }
@@ -305,6 +338,9 @@ export function App() {
         fuel_kg: nextSnap.fuel_kg,
         distance_flown_nm: Math.round(engine.distanceFlownNm * 10) / 10,
         distance_remaining_nm: distRem,
+        com1_mhz: nextSnap.com1_mhz,
+        squawk: nextSnap.squawk,
+        transponder_mode: nextSnap.transponder_mode,
         sim_rate: nextSnap.sim_rate,
         is_paused: nextSnap.is_paused,
       });
@@ -371,7 +407,7 @@ export function App() {
     return () => window.clearInterval(id);
   }, [bootstrap, view, isDemoMode, activePirepId, simProvider, autoStart]);
 
-  // Auto-check JGO every 10s when idle with no booked flight
+  // Auto-check JGO every 30s when idle with no booked flight
   useEffect(() => {
     if (!bootstrap || !adapter || isDemoMode || view !== "idle" || dispatch) return;
     const id = window.setInterval(async () => {
@@ -382,7 +418,7 @@ export function App() {
       } catch {
         // silent
       }
-    }, 10000);
+    }, 30000);
     return () => window.clearInterval(id);
   }, [bootstrap, adapter, isDemoMode, view, dispatch]);
 
@@ -407,6 +443,39 @@ export function App() {
     const id = window.setInterval(check, 120000);
     return () => window.clearInterval(id);
   }, [view, dispatch, isDemoMode]);
+
+  // Warn before closing window while a flight is active (Tauri CloseRequested + browser beforeunload)
+  useEffect(() => {
+    const active = view === "active";
+    if (!active) {
+      setConfirmClose(false);
+    }
+
+    if ("__TAURI_INTERNALS__" in window) {
+      void import("@tauri-apps/api/core").then(({ invoke }) =>
+        invoke("set_flight_active", { active }),
+      );
+      let unlisten: (() => void) | null = null;
+      void import("@tauri-apps/api/event").then(({ listen }) =>
+        listen("close-requested-during-flight", () => {
+          setConfirmClose(true);
+        }).then((fn) => {
+          unlisten = fn;
+        }),
+      );
+      return () => {
+        if (unlisten) unlisten();
+      };
+    }
+
+    if (!active) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [view]);
 
   function resetToDispatch() {
     engineRef.current = null;
@@ -440,6 +509,7 @@ export function App() {
     if (!adapter) return;
     setBusy(true);
     setError(null);
+    setDetectedStand(null);
     try {
       const disp = await adapter.getActiveDispatch();
       setDispatch(disp.dispatch);
@@ -465,7 +535,13 @@ export function App() {
         rules,
         dispatch.arrival.runways ?? [],
         arrivalCoords,
+        null,
       );
+      void fetchMetars([dispatch.departure.icao]).then((list) => {
+        if (list[0]) {
+          engine.metarQnhHpa = parseMetarQnhHpa(list[0].raw);
+        }
+      });
       if (sim.on_ground) {
         void adapter.getNearestStand(dispatch.departure.icao, sim.lat, sim.lon).then((st) => {
           if (st) {
@@ -708,6 +784,54 @@ export function App() {
       </header>
 
       {error && <div className="error-banner">{error}</div>}
+      {confirmClose && (
+        <section className="card" style={{ border: "1px solid var(--watermelon)" }}>
+          <div className="status-row">
+            <span className="badge danger">Flight in Progress</span>
+            <span className="muted">Are you sure you want to close?</span>
+          </div>
+          <p className="muted" style={{ margin: 0 }}>
+            Your flight is still tracking. You can hide OpenSim ACARS to the system tray instead, or close anyway (progress is journaled locally).
+          </p>
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ height: 36 }}
+              onClick={() => setConfirmClose(false)}
+            >
+              Keep Flying
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ height: 36 }}
+              onClick={async () => {
+                setConfirmClose(false);
+                if ("__TAURI_INTERNALS__" in window) {
+                  const { invoke } = await import("@tauri-apps/api/core");
+                  await invoke("hide_to_tray");
+                }
+              }}
+            >
+              Hide to Tray
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              style={{ height: 36 }}
+              onClick={async () => {
+                if ("__TAURI_INTERNALS__" in window) {
+                  const { invoke } = await import("@tauri-apps/api/core");
+                  await invoke("force_close_app");
+                }
+              }}
+            >
+              Close
+            </button>
+          </div>
+        </section>
+      )}
       {updateInfo && (
         <div className="card" style={{ padding: "11px 14px" }}>
           <div className="status-row">
@@ -1087,7 +1211,7 @@ export function App() {
             <section className="card">
               <strong>No active flight booked</strong>
               <p className="muted" style={{ margin: 0 }}>
-                Book any route, tour leg, or charter on JGO — ACARS checks automatically every 10s.
+                Book any route, tour leg, or charter on JGO — ACARS checks automatically every 30s.
               </p>
               <div className="row">
                 <button
@@ -1216,8 +1340,8 @@ export function App() {
               <div className="telemetry-strip tabular">
                 <div className="telemetry-cell">
                   <div className="metric-label">Phase</div>
-                  <div className="metric-value" style={{ textTransform: "capitalize" }}>
-                    {view === "active" ? phase.replace("_", " ") : "Ready"}
+                  <div className="metric-value">
+                    {view === "active" ? formatPhaseLabel(phase) : "Ready"}
                   </div>
                 </div>
                 <div className="telemetry-cell">
@@ -1459,7 +1583,68 @@ export function App() {
 
                 {deckTab === "log" && (
                   <div className="stack" style={{ gap: 6 }}>
-                    <div className="muted">Aircraft Profile: {activeProfileName}</div>
+                    <div className="status-row muted tabular">
+                      <span>Profile: {activeProfileName}</span>
+                      <span>
+                        COM1 {sim.com1_mhz ? sim.com1_mhz.toFixed(3) : "---"} · SQK {sim.squawk ?? "----"}
+                      </span>
+                    </div>
+                    {sim.nav1_mhz != null && (
+                      <div className="status-row muted tabular">
+                        <span>
+                          COM2 {sim.com2_mhz ? sim.com2_mhz.toFixed(3) : "---"} · NAV1{" "}
+                          {sim.nav1_mhz.toFixed(2)} · NAV2 {sim.nav2_mhz ? sim.nav2_mhz.toFixed(2) : "---"}
+                        </span>
+                        <span>
+                          XPDR {["OFF", "STBY", "TEST", "ON", "ALT", "GND"][sim.transponder_mode ?? 1] ?? "STBY"}
+                        </span>
+                      </div>
+                    )}
+                    {engineRef.current && (
+                      <>
+                        {engineRef.current.departureMetrics.pushback_qnh_hpa != null && (
+                          <div className="list-row tabular">
+                            <span>
+                              Pushback QNH: <strong>{engineRef.current.departureMetrics.pushback_qnh_hpa} hPa</strong>
+                              {engineRef.current.departureMetrics.metar_qnh_hpa != null
+                                ? ` (METAR Q${engineRef.current.departureMetrics.metar_qnh_hpa})`
+                                : ""}
+                            </span>
+                            {engineRef.current.departureMetrics.qnh_match != null && (
+                              <span
+                                className={`badge ${
+                                  engineRef.current.departureMetrics.qnh_match ? "ok" : "warn"
+                                }`}
+                              >
+                                {engineRef.current.departureMetrics.qnh_match ? "MATCH" : "MISMATCH"}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {engineRef.current.departureMetrics.takeoff_wind_kt != null && (
+                          <div className="list-row tabular">
+                            <span>Takeoff Wind</span>
+                            <strong>
+                              {String(engineRef.current.departureMetrics.takeoff_wind_dir_deg ?? 0).padStart(3, "0")}° /{" "}
+                              {engineRef.current.departureMetrics.takeoff_wind_kt} kt
+                            </strong>
+                          </div>
+                        )}
+                        {engineRef.current.departureMetrics.rotation_ias_kt != null && (
+                          <div className="list-row tabular">
+                            <span>Rotation Speed</span>
+                            <strong>
+                              {engineRef.current.departureMetrics.rotation_ias_kt} kt
+                              {engineRef.current.departureMetrics.planned_vr_kt != null
+                                ? ` (VR ${engineRef.current.departureMetrics.planned_vr_kt} kt · ${
+                                    (engineRef.current.departureMetrics.rotation_delta_kt ?? 0) >= 0 ? "+" : ""
+                                  }${engineRef.current.departureMetrics.rotation_delta_kt} kt)`
+                                : ""}
+                            </strong>
+                          </div>
+                        )}
+                      </>
+                    )}
                     {ruleEvents.length === 0 && actionEvents.length === 0 ? (
                       <div className="muted">No rule flags or switch actions logged yet.</div>
                     ) : (

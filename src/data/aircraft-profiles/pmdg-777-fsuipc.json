@@ -1,0 +1,45 @@
+{
+  "meta": { "id": "pmdg_777_fsuipc", "name": "PMDG 777", "sim": "fsuipc", "priority": 2, "author": "acars" },
+  "match": [
+    [
+      { "scope": "title", "op": "contains", "keyword": "pmdg" },
+      { "scope": "title", "op": "contains", "keyword": "777" }
+    ]
+  ],
+  "disabled": { "LogoLights": true, "WingLights": true },
+  "features": {
+    "BeaconLights": [
+      { "if": { "all": [{ "kind": "offset", "address": "0x6488", "valueType": "byte", "operator": "equal", "value": 1 }] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ],
+    "LandingLights": [
+      {
+        "if": { "any": [
+          { "kind": "offset", "address": "0x6485", "valueType": "byte", "operator": "equal", "value": 1 },
+          { "kind": "offset", "address": "0x6486", "valueType": "byte", "operator": "equal", "value": 1 },
+          { "kind": "offset", "address": "0x6487", "valueType": "byte", "operator": "equal", "value": 1 }
+        ] },
+        "action": { "value": true }
+      },
+      { "action": { "value": false } }
+    ],
+    "LogoLights": [
+      { "action": { "value": false } }
+    ],
+    "NavigationLights": [
+      { "if": { "all": [{ "kind": "offset", "address": "0x6489", "valueType": "byte", "operator": "equal", "value": 1 }] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ],
+    "StrobeLights": [
+      { "if": { "all": [{ "kind": "offset", "address": "0x648F", "valueType": "byte", "operator": "equal", "value": 1 }] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ],
+    "TaxiLights": [
+      { "if": { "all": [{ "kind": "offset", "address": "0x648E", "valueType": "byte", "operator": "equal", "value": 1 }] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ],
+    "WingLights": [
+      { "action": { "value": false } }
+    ]
+  }
+}

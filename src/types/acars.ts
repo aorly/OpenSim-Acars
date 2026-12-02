@@ -158,6 +158,9 @@ export interface ActiveDispatch {
     arrival_rwy?: string | null;
     sid?: string | null;
     star?: string | null;
+    v1_kt?: number | null;
+    vr_kt?: number | null;
+    v2_kt?: number | null;
     waypoints?: RouteWaypoint[];
   };
   site_dispatch_url: string;
@@ -198,9 +201,21 @@ export interface SimSnapshot {
   taxi_lights_on?: boolean;
   flaps_index?: number;
   gear_down?: boolean;
+  altimeter_qnh_hpa?: number;
+  wind_dir_deg?: number;
+  wind_speed_kt?: number;
   sim_rate: number;
   is_paused: boolean;
   is_slew?: boolean;
+  stall_warning?: boolean;
+  overspeed_warning?: boolean;
+  crash_flag?: boolean;
+  com1_mhz?: number;
+  com2_mhz?: number;
+  nav1_mhz?: number;
+  nav2_mhz?: number;
+  squawk?: string;
+  transponder_mode?: number;
   lvars?: Record<string, number>;
 }
 
@@ -225,6 +240,9 @@ export interface PositionPayload {
   fuel_kg: number;
   distance_flown_nm: number;
   distance_remaining_nm: number | null;
+  com1_mhz?: number;
+  squawk?: string;
+  transponder_mode?: number;
   sim_rate: number;
   is_paused: boolean;
 }
@@ -233,6 +251,15 @@ export interface DepartureMetrics {
   runway?: string | null;
   stand?: string | null;
   block_off_fuel_kg?: number | null;
+  pushback_fuel_kg?: number | null;
+  pushback_qnh_hpa?: number | null;
+  metar_qnh_hpa?: number | null;
+  qnh_match?: boolean | null;
+  takeoff_wind_dir_deg?: number | null;
+  takeoff_wind_kt?: number | null;
+  planned_vr_kt?: number | null;
+  rotation_ias_kt?: number | null;
+  rotation_delta_kt?: number | null;
   liftoff_ias_kt: number | null;
   liftoff_pitch_deg: number | null;
 }

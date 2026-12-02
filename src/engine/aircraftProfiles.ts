@@ -1,8 +1,4 @@
 import defaultMsfs from "../data/aircraft-profiles/_default_msfs.json";
-import fenixA320 from "../data/aircraft-profiles/fenix-a320.json";
-import fbwA320n from "../data/aircraft-profiles/flybywire-a320n.json";
-import pmdg737 from "../data/aircraft-profiles/pmdg-737-msfs.json";
-import iniA350 from "../data/aircraft-profiles/inibuilds-a350.json";
 import type { AircraftActionEvent, SimSnapshot } from "../types/acars";
 
 interface AcarsMatchClause {
@@ -43,32 +39,49 @@ export interface AcarsAircraftProfile {
   features?: Record<string, AcarsFeatureRule[]>;
 }
 
-const BUNDLED_PROFILES: AcarsAircraftProfile[] = [
-  fenixA320 as unknown as AcarsAircraftProfile,
-  fbwA320n as unknown as AcarsAircraftProfile,
-  pmdg737 as unknown as AcarsAircraftProfile,
-  iniA350 as unknown as AcarsAircraftProfile,
-  defaultMsfs as unknown as AcarsAircraftProfile,
-].sort((a, b) => (b.meta.priority ?? 0) - (a.meta.priority ?? 0));
+// Auto-load ALL bundled phpvms/acars-config JSON profiles (Fenix, FBW, PMDG, iniBuilds, iFly, Aerosoft, ToLiss, Zibo, etc.)
+const rawModules = import.meta.glob("../data/aircraft-profiles/*.json", {
+  eager: true,
+  import: "default",
+}) as Record<string, unknown>;
+
+const BUNDLED_PROFILES: AcarsAircraftProfile[] = Object.entries(rawModules)
+  .filter(([path]) => !path.endsWith("example.json") && !path.endsWith("_default_flaps.json"))
+  .map(([, mod]) => mod as AcarsAircraftProfile)
+  .filter((p) => Boolean(p?.meta?.id))
+  .sort((a, b) => (b.meta.priority ?? 0) - (a.meta.priority ?? 0));
 
 const FEATURE_LABELS: Record<string, string> = {
   APU: "APU",
   Autopilot: "Autopilot",
   Battery: "Battery",
   ExternalPower: "External Power",
+  ParkingBrakes: "Parking Brake",
+  Seatbelts: "Seatbelts",
   BeaconLights: "Beacon Lights",
   LandingLights: "Landing Lights",
   NavigationLights: "Nav Lights",
   StrobeLights: "Strobe Lights",
   TaxiLights: "Taxi Lights",
+  LogoLights: "Logo Lights",
+  WingLights: "Wing Lights",
+  WingAntiIce: "Wing Anti-Ice",
+  EmergencyLights: "Emergency Lights",
 };
 
 /**
- * Matches an aircraft title/ICAO against bundled phpvms/acars-config JSON profiles by priority.
+ * Matches an aircraft title/ICAO against all bundled phpvms/acars-config JSON profiles by priority.
  */
-export function matchAircraftProfile(titleOrIcao: string): AcarsAircraftProfile {
+export function matchAircraftProfile(titleOrIcao: string, simHint = "msfs"): AcarsAircraftProfile {
   const hay = titleOrIcao.toLowerCase();
+  const simLower = simHint.toLowerCase();
+
   for (const profile of BUNDLED_PROFILES) {
+    const pSim = (profile.meta.sim ?? "").toLowerCase();
+    if (pSim && simLower && !simLower.includes(pSim) && pSim !== "all") {
+      continue;
+    }
+
     const groups = profile.match ?? [];
     for (const group of groups) {
       if (group.length === 0) {
@@ -99,6 +112,8 @@ function readVar(cond: AcarsFeatureCondition, snap: SimSnapshot): number | boole
     return Boolean(snap.battery_on);
   }
   if (addr.includes("EXTERNAL POWER")) return Boolean(snap.external_power_on);
+  if (addr.includes("BRAKE PARKING")) return Boolean(snap.parking_brake);
+  if (addr.includes("SEATBELT")) return Boolean(snap.seatbelts_on);
   if (addr.includes("LIGHT BEACON")) return Boolean(snap.beacon_lights_on);
   if (addr.includes("LIGHT LANDING")) return Boolean(snap.landing_lights_on);
   if (addr.includes("LIGHT NAV")) return Boolean(snap.nav_lights_on);
@@ -139,7 +154,7 @@ function evalFeature(rules: AcarsFeatureRule[], snap: SimSnapshot): boolean | nu
 }
 
 /**
- * Monitors aircraft switch/flap/gear state changes using phpvms/acars-config JSON profiles.
+ * Monitors aircraft switch/flap/gear/GSX state changes across all 35+ bundled phpvms/acars-config profiles.
  */
 export class AircraftActionMonitor {
   public profile: AcarsAircraftProfile;
@@ -147,26 +162,34 @@ export class AircraftActionMonitor {
   private prevState = new Map<string, string>();
   private initialized = false;
 
-  constructor(titleOrIcao = "") {
-    this.profile = matchAircraftProfile(titleOrIcao);
+  constructor(titleOrIcao = "", simHint = "msfs") {
+    this.profile = matchAircraftProfile(titleOrIcao, simHint);
   }
 
   public update(snap: SimSnapshot, nowIso = new Date().toISOString()): AircraftActionEvent[] {
+    if (snap.aircraft_title && (this.profile.meta.priority ?? 0) <= 1) {
+      const simHint = snap.simulator.toLowerCase().includes("xplane") ? "xplane" : "msfs";
+      const matched = matchAircraftProfile(snap.aircraft_title, simHint);
+      if (matched.meta.id !== this.profile.meta.id) {
+        this.profile = matched;
+      }
+    }
+
     const nextState = new Map<string, string>();
 
     const features = this.profile.features ?? {};
-    for (const [key, label] of Object.entries(FEATURE_LABELS)) {
+    for (const [key] of Object.entries(FEATURE_LABELS)) {
       const rules = features[key];
       let val: boolean | number | string | null = null;
       if (rules) {
         val = evalFeature(rules, snap);
       }
-      // Fall back to direct SimSnapshot booleans if an L-Var isn't populated yet
       if (val === null) {
         val = fallbackBool(key, snap);
       }
-      nextState.set(key, val ? "ON" : "OFF");
-      void label;
+      if (val !== null) {
+        nextState.set(key, val ? "ON" : "OFF");
+      }
     }
 
     if (typeof snap.flaps_index === "number") {
@@ -179,14 +202,10 @@ export class AircraftActionMonitor {
     }
 
     nextState.set("Engines", snap.engines_running ? "ON" : "OFF");
-    if (typeof snap.seatbelts_on === "boolean") {
-      nextState.set("Seatbelts", snap.seatbelts_on ? "ON" : "OFF");
-    }
     if (typeof snap.pushback_active === "boolean") {
       nextState.set("Pushback", snap.pushback_active ? "ACTIVE" : "OFF");
     }
 
-    // GSX L-Var interactions (populated when FSUIPC/MobiFlight WASM bridge provides FSDT_GSX_* L-Vars)
     if (snap.lvars) {
       const gsxMap: Array<[string, string]> = [
         ["FSDT_GSX_BOARDING_STATE", "GSX Boarding"],
@@ -228,7 +247,7 @@ export class AircraftActionMonitor {
   }
 }
 
-function fallbackBool(key: string, snap: SimSnapshot): boolean {
+function fallbackBool(key: string, snap: SimSnapshot): boolean | null {
   switch (key) {
     case "APU":
       return Boolean(snap.apu_on);
@@ -238,6 +257,10 @@ function fallbackBool(key: string, snap: SimSnapshot): boolean {
       return Boolean(snap.battery_on);
     case "ExternalPower":
       return Boolean(snap.external_power_on);
+    case "ParkingBrakes":
+      return Boolean(snap.parking_brake);
+    case "Seatbelts":
+      return Boolean(snap.seatbelts_on);
     case "BeaconLights":
       return Boolean(snap.beacon_lights_on);
     case "LandingLights":
@@ -249,6 +272,6 @@ function fallbackBool(key: string, snap: SimSnapshot): boolean {
     case "TaxiLights":
       return Boolean(snap.taxi_lights_on);
     default:
-      return false;
+      return null;
   }
 }

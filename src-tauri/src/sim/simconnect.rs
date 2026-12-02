@@ -35,9 +35,21 @@ pub const REQUIRED_SIMVARS: &[(&str, &str)] = &[
     ("LIGHT TAXI", "bool"),
     ("FLAPS HANDLE INDEX", "number"),
     ("GEAR HANDLE POSITION", "bool"),
+    ("KOHLSMAN SETTING MB", "millibars"),
+    ("AMBIENT WIND DIRECTION", "degrees"),
+    ("AMBIENT WIND VELOCITY", "knots"),
     ("SIMULATION RATE", "number"),
     ("IS SLEW ACTIVE", "bool"),
     ("SIM DISABLED", "bool"),
+    ("STALL WARNING", "bool"),
+    ("OVERSPEED WARNING", "bool"),
+    ("CRASH FLAG", "number"),
+    ("COM ACTIVE FREQUENCY:1", "MHz"),
+    ("COM ACTIVE FREQUENCY:2", "MHz"),
+    ("NAV ACTIVE FREQUENCY:1", "MHz"),
+    ("NAV ACTIVE FREQUENCY:2", "MHz"),
+    ("TRANSPONDER CODE:1", "BCO16"),
+    ("TRANSPONDER STATE:1", "enum"),
 ];
 
 #[repr(C, packed)]
@@ -76,9 +88,21 @@ struct AcarsSimData {
     taxi_lights_on: f64,
     flaps_index: f64,
     gear_down: f64,
+    altimeter_qnh_hpa: f64,
+    wind_dir_deg: f64,
+    wind_speed_kt: f64,
     sim_rate: f64,
     is_slew: f64,
     is_paused: f64,
+    stall_warning: f64,
+    overspeed_warning: f64,
+    crash_flag: f64,
+    com1_mhz: f64,
+    com2_mhz: f64,
+    nav1_mhz: f64,
+    nav2_mhz: f64,
+    squawk_bco16: f64,
+    transponder_state: f64,
 }
 
 #[cfg(target_os = "windows")]
@@ -91,12 +115,16 @@ mod win_ffi {
 
     const SIMCONNECT_OBJECT_ID_USER: u32 = 0;
     const SIMCONNECT_PERIOD_SIM_FRAME: u32 = 2;
+    const SIMCONNECT_PERIOD_SECOND: u32 = 4;
     const SIMCONNECT_CLIENT_DATA_PERIOD_ON_SET: u32 = 3;
     const SIMCONNECT_DATATYPE_FLOAT64: u32 = 4;
+    const SIMCONNECT_DATATYPE_STRING256: u32 = 8;
     const SIMCONNECT_RECV_ID_SIMOBJECT_DATA: u32 = 8;
     const SIMCONNECT_RECV_ID_CLIENT_DATA: u32 = 9;
     const DEF_ID: u32 = 1;
     const REQ_ID: u32 = 1;
+    const TITLE_DEF_ID: u32 = 2;
+    const TITLE_REQ_ID: u32 = 2;
 
     const MF_CDA_LVARS: u32 = 1;
     const MF_CDA_CMD: u32 = 2;
@@ -104,20 +132,111 @@ mod win_ffi {
     const MF_LVAR_DEF_BASE: u32 = 200;
     const MF_LVAR_REQ_BASE: u32 = 200;
 
-    /// Key GSX + Fenix / FBW L-Vars subscribed via MobiFlight WASM (if installed in Community).
+    /// GSX + full phpvms/acars-config airliner L-Vars (Fenix, iniBuilds, PMDG 737/777, iFly MAX, Synaptic A220, FBW, etc.)
     pub const SUBSCRIBED_LVARS: &[&str] = &[
+        // GSX
         "FSDT_GSX_BOARDING_STATE",
         "FSDT_GSX_DEBOARDING_STATE",
         "FSDT_GSX_REFUELING_STATE",
         "FSDT_GSX_CATERING_STATE",
         "FSDT_GSX_DEPARTURE_STATE",
+        // FlyByWire A32NX
+        "A32NX_OVHD_APU_MASTER_SW_PB_IS_ON",
+        "A32NX_AIRLINER_VR_SPEED",
+        // Fenix A319/A320/A321
+        "S_MIP_PARKING_BRAKE",
+        "S_OH_ELEC_APU_MASTER",
+        "I_OH_ELEC_APU_START_U",
+        "I_OH_ELEC_EXT_PWR_L",
         "S_OH_EXT_LT_BEACON",
         "S_OH_EXT_LT_LANDING_L",
         "S_OH_EXT_LT_LANDING_R",
-        "S_OH_ELEC_APU_MASTER",
+        "S_OH_EXT_LT_NAV_LOGO",
+        "S_OH_EXT_LT_NOSE",
+        "S_OH_EXT_LT_STROBE",
+        "S_OH_EXT_LT_WING",
+        "S_OH_INT_LT_EMER",
+        "S_OH_PNEUMATIC_WING_ANTI_ICE",
+        "S_OH_SIGNS",
         "S_OH_SIGNS_SEATBELT",
-        "A32NX_OVHD_APU_MASTER_SW_PB_IS_ON",
+        // iniBuilds A300 / A350
+        "INI_AIR_PACK1_BUTTON",
+        "INI_AIR_PACK2_BUTTON",
+        "INI_APU_MASTER_SWITCH",
+        "INI_APU_START_BUTTON",
+        "INI_EMER_EXIT_SWITCH",
+        "INI_GPU_AVAIL",
+        "INI_LIGHTS_BEACON",
+        "INI_LIGHTS_LANDING",
+        "INI_LIGHTS_LOGO",
+        "INI_LIGHTS_NAV",
+        "INI_LIGHTS_NOSE",
+        "INI_LIGHTS_STROBE",
+        "INI_LIGHTS_WING",
+        "INI_SEATBELTS_SWITCH",
+        "INI_WING_ANTI_ICE1_STATE",
+        // PMDG 737 / 777
+        "switch_113_73X",
+        "switch_114_73X",
+        "switch_117_73X",
+        "switch_122_73X",
+        "switch_123_73X",
+        "switch_124_73X",
+        "switch_125_73X",
+        "switch_22_a",
+        "switch_23_a",
+        "switch_24_a",
+        "switch_114_a",
+        "switch_115_a",
+        "switch_116_a",
+        "switch_117_a",
+        "switch_121_a",
+        "switch_122_a",
+        // iFly 737 MAX 8
+        "VC_Beacon_Light_SW_VAL",
+        "VC_Landing_Light_1_SW_VAL",
+        "VC_Landing_Light_2_SW_VAL",
+        "VC_Position_Light_SW_VAL",
+        "VC_Taxi_Light_SW_VAL",
+        "VC_Wing_Light_SW_VAL",
+        // Synaptic A220
+        "A22X APU Switch",
+        "A22X Beacon Lights",
+        "A22X Emergency Lights",
+        "A22X L Landing Lights",
+        "A22X L Pack Off",
+        "A22X Logo Lights",
+        "A22X Nav Lights",
+        "A22X Nose Landing Lights",
+        "A22X Parking Brake",
+        "A22X R Landing Lights",
+        "A22X R Pack Off",
+        "A22X Seat Belt Lights",
+        "A22X Strobe Lights",
+        "A22X Taxi Lights",
+        "A22X Wing Anti Ice",
+        "A22X Wing Insp Lights",
+        // Misc airliners (Aerosoft / TBM / etc.)
+        "Any_Exit_open_L",
+        "Any_Exit_open_R",
+        "Battery1Switch",
+        "Battery2Switch",
+        "NavLightSwitch",
+        "StrobeLightSwitch",
     ];
+
+    #[repr(C)]
+    struct SimConnectRecvTitleData {
+        base: SimConnectRecv,
+        dw_request_id: u32,
+        dw_object_id: u32,
+        dw_define_id: u32,
+        dw_flags: u32,
+        dw_entry_number: u32,
+        dw_out_of: u32,
+        dw_define_count: u32,
+        title: [u8; 256],
+    }
 
     #[repr(C)]
     struct SimConnectRecv {
@@ -214,6 +333,12 @@ mod win_ffi {
 
                 fn_req(handle, REQ_ID, DEF_ID, SIMCONNECT_OBJECT_ID_USER, SIMCONNECT_PERIOD_SIM_FRAME, 0, 0, 0, 0);
 
+                // Register TITLE string SimVar so Fenix / FBW / PMDG profiles auto-match accurately
+                if let (Ok(c_title), Ok(c_empty)) = (CString::new("TITLE"), CString::new("")) {
+                    fn_add(handle, TITLE_DEF_ID, c_title.as_ptr(), c_empty.as_ptr(), SIMCONNECT_DATATYPE_STRING256, 0.0, u32::MAX);
+                    fn_req(handle, TITLE_REQ_ID, TITLE_DEF_ID, SIMCONNECT_OBJECT_ID_USER, SIMCONNECT_PERIOD_SECOND, 0, 0, 0, 0);
+                }
+
                 // Best-effort MobiFlight WASM L-Var channel subscription (silent no-op if WASM not installed)
                 if let (Ok(map_cda), Ok(add_cda), Ok(req_cda), Ok(set_cda)) = (
                     lib.get::<FnMapCda>(b"SimConnect_MapClientDataNameToID"),
@@ -255,7 +380,11 @@ mod win_ffi {
             }
         }
 
-        pub fn poll_latest(&mut self, lvars: &mut HashMap<String, f64>) -> Option<(AcarsSimData, f64)> {
+        pub fn poll_latest(
+            &mut self,
+            lvars: &mut HashMap<String, f64>,
+            aircraft_title: &mut String,
+        ) -> Option<(AcarsSimData, f64)> {
             let mut latest: Option<AcarsSimData> = None;
             let mut peak_g: f64 = 1.0;
             unsafe {
@@ -270,6 +399,16 @@ mod win_ffi {
                                 peak_g = d.g_force;
                             }
                             latest = Some(d);
+                        } else if (*pkt).dw_request_id == TITLE_REQ_ID {
+                            let tpkt = ptr as *const SimConnectRecvTitleData;
+                            let bytes = &(*tpkt).title;
+                            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+                            if let Ok(s) = std::str::from_utf8(&bytes[..end]) {
+                                let trimmed = s.trim();
+                                if !trimmed.is_empty() {
+                                    *aircraft_title = trimmed.to_string();
+                                }
+                            }
                         }
                     } else if (*ptr).dw_id == SIMCONNECT_RECV_ID_CLIENT_DATA {
                         let pkt = ptr as *const SimConnectRecvClientDataF64;
@@ -342,17 +481,57 @@ impl SimProvider for SimConnectProvider {
                 }
             }
             if let Some(ref mut sess) = self.session {
-                if let Some((d, peak_g)) = sess.poll_latest(&mut self.last.lvars) {
-                    let fenix_seatbelt = self
+                let mut next_title = self.last.aircraft_title.clone();
+                if let Some((d, peak_g)) = sess.poll_latest(&mut self.last.lvars, &mut next_title) {
+                    let lvar_seatbelt = self
                         .last
                         .lvars
-                        .get("S_OH_SIGNS_SEATBELT")
+                        .get("S_OH_SIGNS")
+                        .or_else(|| self.last.lvars.get("S_OH_SIGNS_SEATBELT"))
+                        .or_else(|| self.last.lvars.get("INI_SEATBELTS_SWITCH"))
+                        .or_else(|| self.last.lvars.get("A22X Seat Belt Lights"))
                         .map(|v| *v >= 1.0)
                         .unwrap_or(false);
+                    let lvar_apu = (self
+                        .last
+                        .lvars
+                        .get("S_OH_ELEC_APU_MASTER")
+                        .map(|v| *v >= 1.0)
+                        .unwrap_or(false)
+                        && self
+                            .last
+                            .lvars
+                            .get("I_OH_ELEC_APU_START_U")
+                            .map(|v| *v >= 1.0)
+                            .unwrap_or(false))
+                        || self
+                            .last
+                            .lvars
+                            .get("INI_APU_MASTER_SWITCH")
+                            .map(|v| *v >= 1.0)
+                            .unwrap_or(false)
+                        || self
+                            .last
+                            .lvars
+                            .get("A22X APU Switch")
+                            .map(|v| *v >= 1.0)
+                            .unwrap_or(false)
+                        || self
+                            .last
+                            .lvars
+                            .get("A32NX_OVHD_APU_MASTER_SW_PB_IS_ON")
+                            .map(|v| *v >= 1.0)
+                            .unwrap_or(false);
+                    let lvar_brake = self
+                        .last
+                        .lvars
+                        .get("S_MIP_PARKING_BRAKE")
+                        .or_else(|| self.last.lvars.get("A22X Parking Brake"))
+                        .map(|v| *v >= 1.0);
                     self.last = SimSnapshot {
                         connected: true,
                         simulator: "msfs2024 (simconnect)".to_string(),
-                        aircraft_title: self.last.aircraft_title.clone(),
+                        aircraft_title: next_title,
                         lat: d.lat,
                         lon: d.lon,
                         altitude_msl_ft: d.altitude_msl_ft,
@@ -367,7 +546,7 @@ impl SimProvider for SimConnectProvider {
                         peak_g_force: if peak_g > 0.0 { peak_g } else { 1.0 },
                         fuel_kg: d.fuel_kg,
                         on_ground: d.on_ground > 0.5,
-                        parking_brake: d.parking_brake > 0.5,
+                        parking_brake: lvar_brake.unwrap_or(d.parking_brake > 0.5),
                         engines_running: d.eng1_combustion > 0.5
                             || d.eng2_combustion > 0.5
                             || d.eng1_n1 > 15.0
@@ -381,8 +560,8 @@ impl SimProvider for SimConnectProvider {
                             None
                         },
                         landing_lights_on: d.landing_lights_on > 0.5,
-                        seatbelts_on: d.seatbelts_on > 0.5 || fenix_seatbelt,
-                        apu_on: d.apu_on > 0.5,
+                        seatbelts_on: d.seatbelts_on > 0.5 || lvar_seatbelt,
+                        apu_on: d.apu_on > 0.5 || lvar_apu,
                         autopilot_on: d.autopilot_on > 0.5,
                         battery_on: d.battery_on > 0.5,
                         external_power_on: d.external_power_on > 0.5,
@@ -392,9 +571,21 @@ impl SimProvider for SimConnectProvider {
                         taxi_lights_on: d.taxi_lights_on > 0.5,
                         flaps_index: d.flaps_index.round() as i32,
                         gear_down: d.gear_down > 0.5,
+                        altimeter_qnh_hpa: d.altimeter_qnh_hpa,
+                        wind_dir_deg: d.wind_dir_deg,
+                        wind_speed_kt: d.wind_speed_kt,
                         sim_rate: if d.sim_rate > 0.0 { d.sim_rate } else { 1.0 },
                         is_paused: d.is_paused > 0.5,
                         is_slew: d.is_slew > 0.5,
+                        stall_warning: d.stall_warning > 0.5,
+                        overspeed_warning: d.overspeed_warning > 0.5,
+                        crash_flag: d.crash_flag > 0.5,
+                        com1_mhz: (d.com1_mhz * 1000.0).round() / 1000.0,
+                        com2_mhz: (d.com2_mhz * 1000.0).round() / 1000.0,
+                        nav1_mhz: (d.nav1_mhz * 100.0).round() / 100.0,
+                        nav2_mhz: (d.nav2_mhz * 100.0).round() / 100.0,
+                        squawk: format!("{:04X}", (d.squawk_bco16.max(0.0) as u32) & 0xFFFF),
+                        transponder_mode: d.transponder_state.round() as i32,
                         lvars: self.last.lvars.clone(),
                     };
                 }

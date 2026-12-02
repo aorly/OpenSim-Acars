@@ -1,0 +1,33 @@
+{
+  "meta": { "id": "a2a_lancair_legacy", "name": "A2A Lancair Legacy", "sim": "msfs", "priority": 2, "author": "acars" },
+  "match": [
+    [
+      { "scope": "title", "op": "contains", "keyword": "lancair" },
+      { "scope": "title", "op": "contains", "keyword": "legacy" }
+    ]
+  ],
+  "mappings": {
+    "flapNames": [
+      { "value": 0, "label": "UP" },
+      { "value": 1, "label": "TO" },
+      { "value": 2, "label": "LDG" }
+    ]
+  },
+  "features": {
+    "Battery": [
+      { "if": { "any": [
+        { "kind": "lvar", "address": "Battery1Switch", "valueType": "int", "operator": "equal", "value": 1 },
+        { "kind": "lvar", "address": "Battery2Switch", "valueType": "int", "operator": "equal", "value": 1 }
+      ] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ],
+    "NavigationLights": [
+      { "if": { "all": [{ "kind": "lvar", "address": "NavLightSwitch", "valueType": "int", "operator": "equal", "value": 1 }] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ],
+    "StrobeLights": [
+      { "if": { "all": [{ "kind": "lvar", "address": "StrobeLightSwitch", "valueType": "int", "operator": "equal", "value": 1 }] }, "action": { "value": true } },
+      { "action": { "value": false } }
+    ]
+  }
+}
