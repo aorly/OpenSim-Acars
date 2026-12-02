@@ -174,13 +174,30 @@ export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
         ` L${xOf(profile.totalNm).toFixed(1)},${(padT + plotH).toFixed(1)} Z`
       : "";
 
-  // Live aircraft projection along route distance
-  const remNm =
-    dispatch.arrival.lat != null && dispatch.arrival.lon != null
-      ? haversineNm(sim.lat, sim.lon, dispatch.arrival.lat, dispatch.arrival.lon)
-      : profile.totalNm;
-  const flownNm = Math.max(0, Math.min(profile.totalNm, profile.totalNm - remNm));
-  const acX = xOf(flownNm);
+  // Live aircraft exact along-track projection onto the closest route segment
+  let flownNm = 0;
+  let bestCrossTrackSq = Infinity;
+  const cosLat = Math.cos((sim.lat * Math.PI) / 180);
+  for (let i = 0; i < profile.pts.length - 1; i++) {
+    const a = profile.pts[i];
+    const b = profile.pts[i + 1];
+    const ax = (a.lon - sim.lon) * 60 * cosLat;
+    const ay = (a.lat - sim.lat) * 60;
+    const bx = (b.lon - sim.lon) * 60 * cosLat;
+    const by = (b.lat - sim.lat) * 60;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq)) : 0;
+    const px = ax + t * dx;
+    const py = ay + t * dy;
+    const distSq = px * px + py * py;
+    if (distSq < bestCrossTrackSq) {
+      bestCrossTrackSq = distSq;
+      flownNm = a.distNm + t * (b.distNm - a.distNm);
+    }
+  }
+  const acX = xOf(Math.max(0, Math.min(profile.totalNm, flownNm)));
   const acY = yOf(sim.altitude_msl_ft);
 
   const labelStep = Math.max(1, Math.ceil(profile.pts.length / 8));
