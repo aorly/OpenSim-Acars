@@ -35,6 +35,6 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
-          releaseBody: "Automated Windows installer build for OpenSim ACARS."
-          releaseDraft: true
+          releaseBody: "Automated Windows installer build for OpenSim ACARS (.exe / .msi)."
+          releaseDraft: false
           prerelease: false
