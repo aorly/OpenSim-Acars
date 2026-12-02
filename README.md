@@ -1,32 +1,184 @@
 # OpenSim ACARS
 
-Minimalistic, site-first, open-source flight tracking client for Virtual Airlines (built for **JetsGo Portugal** and compatible with **phpVMS v7**), powered by **Tauri v2 (Rust + React + TypeScript)**.
+<p align="center">
+  <strong>Minimalistic, site-first, open-source flight tracking &amp; Tablet EFB client for Virtual Airlines</strong><br/>
+  Built for <strong>JetsGo Portugal</strong> and compatible with <strong>phpVMS v7</strong> — powered by <strong>Tauri v2 (Rust + React 19 + TypeScript)</strong>.
+</p>
 
-## Features
-- **100% API-Driven (`X-API-Key`):** Works with a dedicated `/api/v1/acars` VA module or automatically falls back to standard phpVMS v7 `/api/*` endpoints.
-- **Native Multi-Sim Telemetry:** Windows MSFS 2020/2024 via dynamic `SimConnect.dll` (including MobiFlight WASM L-Var support for GSX & Fenix/FBW) + X-Plane 11/12 native UDP.
-- **Instant Moving Map:** MapLibre GL + CARTO/PMTiles + SimBrief/AIRAC waypoints, SID/STAR/RWY overlays, altitude-based auto-zoom, and Dark/Light map toggle.
-- **Precision Flight Engine:** OOOI phase tracking, Pre-Flight Checks, Stand & Runway Threshold/Centerline detection, Peak Landing G-force, Go-Around & multi-touch detection, Turbulence + Seatbelt monitoring, adaptive Departure/Approach/Landing HD traces, and crash-safe local journaling.
-- **Pilot Quality-of-Life:** Compact Mini Bar, Always-on-Top Pin, Windows System Tray, Live METARs, Hoppie CPDLC/Telex/D-ATIS, Cabin PA cues, Discord Rich Presence, and installed airport scenery scanner.
-- **White-Label Ready:** Customize airline branding, default API endpoint, Discord App ID, and GitHub update repo in `brand.config.json`.
+<p align="center">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-4121b5?style=flat-square" />
+  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows%2010%2F11-230c93?style=flat-square" />
+  <img alt="Stack: Tauri v2" src="https://img.shields.io/badge/Tauri-v2%20(Rust%20%2B%20React%2019)-7056e8?style=flat-square" />
+  <img alt="Simulators" src="https://img.shields.io/badge/Simulators-MSFS%202020%2F2024%20%7C%20X--Plane%2011%2F12-84c959?style=flat-square" />
+  <img alt="phpVMS v7" src="https://img.shields.io/badge/phpVMS-v7%20Compatible-ffbf46?style=flat-square" />
+</p>
 
-## Development
+---
 
-### Prerequisites (Windows)
-- Node.js 20+ (`npm`)
-- Rust toolchain (`rustup` / `cargo`) + Windows WebView2 Runtime
+## Philosophy
 
-### Run Frontend Preview
-```powershell
-npm install
-npm run dev
+OpenSim ACARS follows a **site-first, neutral-telemetry** architecture:
+
+- **100% HTTPS REST API (`X-API-Key`)** — Zero database credentials or direct SQL queries in the desktop client.
+- **Neutral Telemetry, Server-Owned Rules** — The desktop client reads and exposes canonical simulator telemetry, SimVars, and L-Vars without hardcoding airline policy. Your Virtual Airline website manages dispatch, rule scoring, debrief charts, and pilot stats.
+- **Pure Sum/Subtraction Scoring** — Flight scores start at `0` and strictly sum positive bonuses (`+pts`) and negative penalties (`-pts`) defined in the VA's Rules Manager.
+- **White-Label Ready** — Any Virtual Airline running phpVMS v7 can rebrand OpenSim ACARS in minutes via `brand.config.json`.
+
+---
+
+## Key Features
+
+### 1. Three Purpose-Built Display Modes
+| Mode | Window Size | Best For |
+| --- | --- | --- |
+| **Compact Desktop** | `560 × 840` | Everyday flight tracking beside your simulator |
+| **Mini Bar** | `560 × 128` | Ultra-slim always-on-top telemetry strip during cruise |
+| **Tablet EFB Mode** | `1180 × 780` (in-app) & **LAN Browser** (`http://<LAN-IP>:17890`) | Full 5-stage EFB on a second monitor, iPad, or Android tablet (with one-tap **Mini App** fallback) |
+
+### 2. Skybook-Inspired Tablet EFB (In-App & Built-In LAN Server)
+Start the built-in Rust HTTP server from **Preferences → Tablet EFB Browser (LAN)** and open `http://<YOUR-PC-IP>:17890` in Safari or Chrome on any tablet on the same Wi-Fi — no cloud relay or external app required:
+
+- **Summary (SimBrief Loadsheet):** Flight #, Aircraft/Registration, Stand, From → To (RWY / SID / STAR / Alternate), STD/STA & ETE, Cruise FL & ISA deviation, **SimBrief Loadsheet & Weights** (`PAX`, `Cargo`, `Payload`, `Est ZFW`, `Est TOW`, `Est LDW`), and **SimBrief Fuel Order** (`Block`, `Trip`, `Taxi`, `Reserve`, `Alternate`, `Takeoff`, `Landing`, `Extra`).
+- **Briefing (Weather, Full OFP & Hoppie):**
+  - Left airfield sidebar (`DEP` / `ARR` / `ALTN`) with color-coded `VFR` / `MVFR` / `IFR` / `LIFR` flight-category dots.
+  - Live **METAR & TAF** (routed via Rust native HTTP to avoid CORS, with SimBrief OFP weather fallback) and a **`Raw` | `Decode`** segmented toggle (wind, visibility, clouds, temp/dewpoint, QNH, category).
+  - **Full SimBrief OFP Document** viewer with live line filtering and one-click copy.
+- **Interactive Map + Lido-Style Vertical & Terrain Profile:**
+  - CARTO Dark/Voyager raster basemap (reusing the VA's CARTO key) or PMTiles vector basemap.
+  - Guaranteed 60 FPS projected SVG **AIRAC / SimBrief route line**, waypoint dots, SID/STAR highlighting, and live green flown track.
+  - **WX Radar** overlay — live global NEXRAD aviation precipitation radar (RainViewer color scheme 6).
+  - **Company Traffic** overlay — live VA pilots currently flying (`/api/acars`), with directional aircraft markers and hover tooltips (callsign, aircraft, pilot, FL/alt, GS, route).
+  - **Lido-Style Vertical & Terrain Profile** — real **Copernicus 90m DEM terrain silhouette** (Open-Meteo Elevation API), SimBrief **MORA** clearance line, planned Climb/TOC/Cruise/TOD/Descent profile, waypoint ticks, and live aircraft position dot.
+- **Auto L-Var & SimVar Checklists:** 8 flight-phase checklists (*Preflight, Before Start, Before Taxi, Before Takeoff, Climb/Cruise, Approach, After Landing, Shutdown*) that auto-select your active phase, auto-verify items with a green `AUTO` pill from live aircraft telemetry, and support manual tap-to-toggle overrides.
+- **Flight Log:** Pushback QNH vs METAR verification, Rotation/Takeoff Wind, Touchdown/Bounce summary, `+`/`-` rule events, and chronological switch/flap/gear/GSX/phase log.
+
+### 3. Hoppie ACARS, AOC, CPDLC & D-ATIS
+Configure your Hoppie logon code in **Preferences** to turn OpenSim ACARS into a full airline AOC link (delivering straight to cockpit MCDUs and thermal printers like the Fenix A320):
+- **Auto Final Loadsheet Telex (`JGOOPS`)** sent on flight start.
+- **Auto Arrival Gate Assignment (`JGOOPS`)** sent on descent with destination stand, expected runway, and live QNH.
+- **Auto Post-Flight Debrief Receipt (`JGOOPS`)** sent on `On Blocks` (`OUT/OFF/ON/IN`, touchdown VS/G, final score).
+- **Interactive EFB Controls:** Auto-polls inbox every 45s, one-tap **D-ATIS** requests (`DEP`/`ARR`), one-tap **CPDLC replies** (`WILCO` / `ROGER` / `STANDBY` / `UNABLE`), and direct **Company / Pilot-to-Pilot Telex**.
+
+### 4. Multi-Simulator & 35+ Airliner Profiles
+- **MSFS 2020 & MSFS 2024:** Dynamic `SimConnect.dll` loader (`libloading`) reading **54 SimVars** (position, speeds, G-force, fuel, engines, lights, flaps, gear, spoilers, autobrake, reversers, COM1/2, NAV1/2, squawk, transponder mode, wind, QNH, sim rate, pause, slew, warnings) + **73+ MobiFlight WASM L-Vars** (Fenix A319/A320/A321, iniBuilds A300/A350, PMDG 737/777, FlyByWire A32NX, iFly 737 MAX, Synaptic A220, Aerosoft, GSX).
+- **X-Plane 11 & X-Plane 12:** Native UDP telemetry receiver (`127.0.0.1:49003`).
+- **35+ Bundled Aircraft Profiles:** Auto-matched by aircraft `TITLE` with a recursive boolean rule evaluator (`all` / `any` / `not`, 8 comparison/bitmask operators, `"ignore"` support, and automatic SimVar fallback when MobiFlight WASM isn't installed).
+
+### 5. Precision Flight Engine & Quality of Life
+- **Full OOOI State Machine:** `Boarding` → `Pushback` → `Taxi` → `Takeoff` → `Climb` → `Cruise` → `Descent` → `Approach` → `Go Around` → `Landing` → `Taxi` → `On Blocks`.
+- **High-Detail Flight Metrics:** Pushback QNH vs METAR, aircraft-only VR vs rotation IAS, liftoff IAS/pitch & takeoff wind, 2-second peak landing G-force window, runway threshold distance & centerline offset, multi-touch/bounce & go-around tracking, turbulence + seatbelt monitoring, and adaptive Departure (10 Hz) & Approach/Landing (20 Hz) phase traces.
+- **Safety & Reliability:** Local JSONL crash-recovery journal, close-during-flight confirmation guard, Windows System Tray hide/restore, Always-on-Top Pin, Cabin PA chimes, Discord Rich Presence, MSFS `UserCfg.opt` scenery scanner, built-in Demo Flight mode, and GitHub Releases update checker.
+
+---
+
+## Quick Start (Pilots)
+
+1. Download the latest Windows installer (`.exe` or `.msi`) from the [Releases](https://github.com/aorly/OpenSim-Acars/releases) page.
+2. Launch **OpenSim ACARS** and paste your **Pilot API Key** from your Virtual Airline profile.
+3. *(Optional, recommended for Fenix / PMDG / iniBuilds / GSX L-Vars)* Ensure the free **MobiFlight WASM Module** (`mobiflight-event-module`) is installed in your MSFS `Community` folder.
+4. *(Optional, Tablet EFB)* Open **Preferences (gear icon)** → **Start Tablet Browser Server**, allow Private/Home Wi-Fi access if Windows Firewall prompts, and open the displayed `http://192.168.x.x:17890` URL on your tablet.
+5. *(Optional, Hoppie AOC)* Add your Hoppie logon code in **Preferences** for automatic cockpit loadsheets, arrival gate assignments, D-ATIS, and CPDLC replies.
+
+---
+
+## Backend Compatibility (phpVMS v7)
+
+OpenSim ACARS works out of the box in two modes:
+
+1. **Full VA Module (`/api/v1/acars/*`):** Connects to a dedicated phpVMS v7 module (such as `JetsGoAcars`) providing `/bootstrap`, `/rules` (ETag), `/dispatch/active` (SimBrief Loadsheet, waypoints with altitude/MORA, full OFP text, runways), `/stand`, `/pilot/scenery`, and `/flights/{start,position,finish,cancel}` with gzipped HD phase traces and native phpVMS `acars` log writing (`AcarsType::LOG`).
+2. **Stock phpVMS v7 Fallback (`/api/*`):** Automatically falls back to standard phpVMS v7 REST endpoints if the extended module is not present.
+
+---
+
+## White-Labeling for Your Virtual Airline
+
+Edit `brand.config.json` in the repository root before building:
+
+```json
+{
+  "brandName": "OpenSim ACARS",
+  "airlineName": "Your Virtual Airline",
+  "defaultApiBaseUrl": "https://your-va.example.com/api/v1/acars",
+  "defaultSiteUrl": "https://your-va.example.com",
+  "discordAppId": "YOUR_DISCORD_APP_ID",
+  "githubRepo": "your-org/your-acars-repo",
+  "appVersion": "0.2.4"
+}
 ```
 
-### Build Windows Desktop App & Installer
+---
+
+## Local Development & Building from Source
+
+### Prerequisites (Windows 10/11)
+- **Node.js 20+** (`npm`)
+- **Rust toolchain** (`rustup` / `cargo` stable) + MSVC Build Tools
+- **Windows WebView2 Runtime** (pre-installed on Windows 11)
+- **MSFS SimConnect.dll** (auto-detected at runtime from `C:\MSFS 2024 SDK\SimConnect SDK\lib\SimConnect.dll`, `C:\MSFS SDK\...`, `%MSFS_SDK%`, or alongside the `.exe`)
+
+### Commands
 ```powershell
+# Install dependencies
 npm install
+
+# Run web UI preview (includes Demo Flight mode)
+npm run dev
+
+# Type-check & build production frontend bundle
+npm run build
+
+# Build native Windows desktop app & NSIS/MSI installers
 npm run tauri build
 ```
 
-## License
-MIT License. Bundled aircraft profiles in `src/data/aircraft-profiles/` are adapted from [phpvms/acars-config](https://github.com/phpvms/acars-config) under BSD 3-Clause.
+Built installers are output to:
+- `src-tauri/target/release/bundle/nsis/OpenSim ACARS_<version>_x64-setup.exe`
+- `src-tauri/target/release/bundle/msi/OpenSim ACARS_<version>_x64_en-US.msi`
+
+### Automated GitHub Releases
+Pushing a semantic version tag (`v*`, e.g. `git tag v0.2.5 && git push origin v0.2.5`) triggers [.github/workflows/release.yml](.github/workflows/release.yml), which compiles the Rust + React app on `windows-latest` and automatically publishes the `.exe` and `.msi` installers to GitHub Releases.
+
+---
+
+## Project Structure
+
+```text
+├── brand.config.json               # White-label airline branding & default endpoints
+├── .github/workflows/release.yml   # Automated Windows NSIS/MSI release builder
+├── src/
+│   ├── App.tsx                     # Main app shell, polling loop, Hoppie AOC, Settings
+│   ├── components/
+│   │   ├── FlightMap.tsx           # MapLibre GL + SVG route overlay + WX Radar + Company Traffic
+│   │   ├── VerticalProfile.tsx     # Lido-style vertical & Copernicus 90m DEM terrain profile
+│   │   ├── TabletEfbView.tsx       # 5-stage Skybook-inspired in-app Tablet EFB
+│   │   └── mapStyle.ts             # CARTO Dark/Voyager & PMTiles basemap styles
+│   ├── engine/
+│   │   ├── flightEngine.ts         # OOOI state machine, rule evaluator, HD traces, landing math
+│   │   ├── aircraftProfiles.ts     # Recursive phpvms/acars-config profile & switch monitor
+│   │   ├── preflightChecks.ts      # Live pre-flight readiness checks
+│   │   ├── journal.ts              # Crash-recovery session persistence
+│   │   └── cabinAudio.ts           # Web Audio PA phase chimes
+│   ├── services/
+│   │   ├── acarsApi.ts             # JGO API v1 + phpVMS v7 fallback + Demo adapter
+│   │   ├── hoppieService.ts        # Hoppie ACARS, Loadsheet/Gate/Debrief AOC, CPDLC & D-ATIS
+│   │   ├── metarService.ts         # Live METAR/TAF fetcher & METAR decoder
+│   │   ├── networkService.ts       # Company traffic (/api/acars), RainViewer radar, VATSIM check
+│   │   └── updater.ts              # GitHub Releases update checker
+│   └── data/aircraft-profiles/     # 35+ bundled airliner profiles (BSD 3-Clause)
+└── src-tauri/
+    └── src/
+        ├── lib.rs                  # Tauri v2 commands, native HTTP bridge, tray & close guard
+        ├── sim/simconnect.rs       # Dynamic SimConnect.dll + MobiFlight WASM L-Var bridge
+        ├── sim/xplane.rs           # Native X-Plane 11/12 UDP telemetry receiver
+        ├── tablet/                 # Embedded pure-Rust LAN HTTP server & browser EFB app
+        ├── discord/mod.rs          # Local Discord Rich Presence IPC
+        └── scenery/mod.rs          # MSFS UserCfg.opt & installed airport scanner
+```
+
+---
+
+## Credits & License
+
+- **License:** [MIT License](LICENSE)
+- **Bundled Aircraft Profiles:** Adapted from [phpvms/acars-config](https://github.com/phpvms/acars-config) under the BSD 3-Clause License.
+- **Map, Weather & Terrain Data:** [MapLibre GL](https://maplibre.org/), [CARTO](https://carto.com/) / [OpenStreetMap](https://www.openstreetmap.org/), [RainViewer](https://www.rainviewer.com/), [Open-Meteo Elevation (Copernicus DEM)](https://open-meteo.com/), [VATSIM METAR](https://metar.vatsim.net/), [AviationWeather.gov](https://aviationweather.gov/), and [Hoppie ACARS](https://www.hoppie.nl/acars/).
