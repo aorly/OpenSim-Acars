@@ -256,6 +256,8 @@ export function TabletEfbView({
   const [telexTo, setTelexTo] = useState("JGOOPS");
   const [telexBody, setTelexBody] = useState("");
   const [hoppieNotice, setHoppieNotice] = useState<string | null>(null);
+  const [ofpSearch, setOfpSearch] = useState("");
+  const [ofpCopied, setOfpCopied] = useState(false);
 
   const activeChecklist = useMemo(() => {
     if (selectedChecklist) {
@@ -362,6 +364,16 @@ export function TabletEfbView({
                   }}
                 >
                   <CloudSun size={14} /> METAR / TAF
+                </button>
+                <button
+                  type="button"
+                  className="efb-pill-btn"
+                  onClick={() => {
+                    setStage("briefing");
+                    setBriefFilter("ofp");
+                  }}
+                >
+                  <FileText size={14} /> Full OFP
                 </button>
                 <button type="button" className="efb-pill-btn" onClick={() => setStage("map")}>
                   <MapIcon size={14} /> Interactive Map
@@ -717,6 +729,64 @@ export function TabletEfbView({
                   <div className="metar-line" style={{ fontFamily: "ui-monospace, Consolas, monospace" }}>
                     {dispatch.simbrief.route || "No SimBrief route string available."}
                   </div>
+                </div>
+              )}
+
+              {briefFilter === "ofp" && dispatch && (
+                <div className="efb-card">
+                  <div className="status-row" style={{ flexWrap: "wrap" }}>
+                    <strong style={{ fontSize: 12, textTransform: "uppercase", letterSpacing: ".05em" }}>
+                      Full SimBrief OFP Document
+                    </strong>
+                    <div className="row" style={{ flex: "0 0 auto", alignItems: "center", gap: 6 }}>
+                      <input
+                        style={{ width: 170, height: 30, borderRadius: 8, border: "1px solid var(--pilot-border)", padding: "0 9px", background: "var(--pilot-surface-subtle)", color: "var(--pilot-ink)", fontSize: 12 }}
+                        placeholder="Filter OFP lines…"
+                        value={ofpSearch}
+                        onChange={(e) => setOfpSearch(e.target.value)}
+                      />
+                      {dispatch.simbrief.ofp_text && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          style={{ height: 30, minHeight: 30, padding: "0 10px", fontSize: 11 }}
+                          onClick={() => {
+                            void navigator.clipboard.writeText(dispatch.simbrief.ofp_text ?? "");
+                            setOfpCopied(true);
+                            window.setTimeout(() => setOfpCopied(false), 1800);
+                          }}
+                        >
+                          <Copy size={12} /> {ofpCopied ? "Copied" : "Copy OFP"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {dispatch.simbrief.ofp_text ? (
+                    <pre
+                      className="metar-line"
+                      style={{
+                        margin: 0,
+                        fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+                        fontSize: 11.5,
+                        lineHeight: 1.45,
+                        whiteSpace: "pre",
+                        overflowX: "auto",
+                        maxHeight: 460,
+                        overflowY: "auto",
+                      }}
+                    >
+                      {ofpSearch.trim()
+                        ? dispatch.simbrief.ofp_text
+                            .split("\n")
+                            .filter((line) => line.toLowerCase().includes(ofpSearch.trim().toLowerCase()))
+                            .join("\n") || "No matching lines."
+                        : dispatch.simbrief.ofp_text}
+                    </pre>
+                  ) : (
+                    <div className="muted">
+                      Full OFP document not available for this flight yet — click Refresh after generating a SimBrief OFP.
+                    </div>
+                  )}
                 </div>
               )}
 

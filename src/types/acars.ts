@@ -205,6 +205,7 @@ export interface ActiveDispatch {
     waypoints?: RouteWaypoint[];
     loadsheet?: SimBriefLoadsheet | null;
     weather?: SimBriefWeather | null;
+    ofp_text?: string | null;
   };
   site_dispatch_url: string;
 }

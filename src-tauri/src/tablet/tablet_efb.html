@@ -562,6 +562,8 @@
             <div class="card"><div class="card-head"><span>TAF · ${esc(selApt || "—")}</span></div><div class="mono">${esc(m?.taf || "No TAF loaded.")}</div></div>` : ""}
           ${(briefFilter === "summary" || briefFilter === "ofp") ? `
             <div class="card"><div class="card-head"><span>SimBrief OFP Route</span></div><div class="mono">${esc(d?.simbrief?.route || "No route string.")}</div></div>` : ""}
+          ${briefFilter === "ofp" ? `
+            <div class="card"><div class="card-head"><span>Full SimBrief OFP Document</span></div><pre class="mono" style="margin:0;white-space:pre;overflow-x:auto;max-height:480px;overflow-y:auto;font-size:11px;line-height:1.45;">${esc(d?.simbrief?.ofp_text || "No full OFP document available.")}</pre></div>` : ""}
           ${briefFilter === "hoppie" ? `
             <div class="card"><div class="card-head"><span>Hoppie CPDLC / Telex</span></div>
               ${(state.hoppieMessages || []).map((h) => `<div class="mono"><strong>${esc(h.from)} (${esc(h.type)}):</strong> ${esc(h.packet)}</div>`).join("") || `<div class="muted">No Hoppie messages.</div>`}
