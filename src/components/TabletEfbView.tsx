@@ -184,6 +184,7 @@ interface TabletEfbViewProps {
   airacCycle: string;
   airacAirports: AiracAirport[];
   pmtilesUrl: string | null;
+  cartoKey?: string | null;
   apiBaseUrl: string;
   apiKey: string;
   busy: boolean;
@@ -226,6 +227,7 @@ export function TabletEfbView({
   airacCycle,
   airacAirports,
   pmtilesUrl,
+  cartoKey = null,
   apiBaseUrl,
   apiKey,
   busy,
@@ -877,6 +879,7 @@ export function TabletEfbView({
                   trackCoords={trackCoords}
                   airacAirports={airacAirports}
                   pmtilesUrl={pmtilesUrl}
+                  cartoKey={cartoKey}
                   apiBaseUrl={apiBaseUrl}
                   apiKey={apiKey}
                   efbMode

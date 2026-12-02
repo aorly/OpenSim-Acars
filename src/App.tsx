@@ -1117,6 +1117,7 @@ export function App() {
           airacCycle={bootstrap.airac.cycle}
           airacAirports={airacAirports}
           pmtilesUrl={bootstrap.basemap.pmtiles_url}
+          cartoKey={bootstrap.basemap.carto_key ?? null}
           apiBaseUrl={apiBaseUrl}
           apiKey={apiKey}
           busy={busy}
@@ -1671,6 +1672,7 @@ export function App() {
                   trackCoords={trackCoords}
                   airacAirports={airacAirports}
                   pmtilesUrl={bootstrap.basemap.pmtiles_url}
+                  cartoKey={bootstrap.basemap.carto_key ?? null}
                   apiBaseUrl={apiBaseUrl}
                   apiKey={apiKey}
                 />

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
-import { aviationColors, buildAviationStyle, quietBasemapStyle } from "./mapStyle";
+import { aviationColors, buildAviationStyle } from "./mapStyle";
 import {
   fetchCompanyTraffic,
   fetchRainViewerTileUrl,
@@ -18,6 +18,7 @@ interface FlightMapProps {
   trackCoords: Array<[number, number]>;
   airacAirports: AiracAirport[];
   pmtilesUrl: string | null;
+  cartoKey?: string | null;
   apiBaseUrl?: string;
   apiKey?: string;
   efbMode?: boolean;
@@ -114,6 +115,7 @@ export function FlightMap({
   trackCoords,
   airacAirports,
   pmtilesUrl,
+  cartoKey = null,
   apiBaseUrl = "",
   apiKey = "",
   efbMode = false,
@@ -166,11 +168,10 @@ export function FlightMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: buildAviationStyle(mapDark, pmtilesUrl),
+      style: buildAviationStyle(mapDark, pmtilesUrl, cartoKey),
       center: !efbMode && sim.connected ? [sim.lon, sim.lat] : [(dptLon + arrLon) / 2, (dptLat + arrLat) / 2],
       zoom: !efbMode && sim.connected ? zoomForAltitude(sim) : 6,
       attributionControl: { compact: true },
-      transformStyle: (_previous, next) => pmtilesUrl ? next : quietBasemapStyle(next, mapDark),
     });
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
@@ -417,7 +418,7 @@ export function FlightMap({
       map.remove();
       mapRef.current = null;
     };
-  }, [mapDark, dispatch.departure.icao, dispatch.arrival.icao, pmtilesUrl, efbMode]);
+  }, [mapDark, dispatch.departure.icao, dispatch.arrival.icao, pmtilesUrl, cartoKey, efbMode]);
 
   // Live aircraft update + altitude-based auto-follow & auto-zoom
   useEffect(() => {
