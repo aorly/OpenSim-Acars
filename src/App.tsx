@@ -26,7 +26,7 @@ import { WorkspaceTabs, type DeckTab } from "./components/WorkspaceTabs";
 import { FlightMap } from "./components/FlightMap";
 import { TabletEfbView } from "./components/TabletEfbView";
 import { loadCachedAiracPack, syncAiracPackIfNeeded, type AiracAirport } from "./engine/airacCache";
-import { AircraftActionMonitor } from "./engine/aircraftProfiles";
+import { AircraftActionMonitor, normalizeAircraftSnapshot } from "./engine/aircraftProfiles";
 import { CabinAudioEngine } from "./engine/cabinAudio";
 import { FlightEngine, haversineNm } from "./engine/flightEngine";
 import { clearFlightJournal, loadInterruptedFlight, saveFlightSnapshot } from "./engine/journal";
@@ -236,6 +236,8 @@ export function App() {
   const tabletStateRef = useRef<string>("{}");
 
   const engineRef = useRef<FlightEngine | null>(null);
+  const pendingFinishRef=useRef<Record<string,unknown>|null>(null);
+  const lastCheckpointMsRef=useRef(0);
   const actionMonitorRef = useRef<AircraftActionMonitor | null>(null);
   const audioRef = useRef<CabinAudioEngine>(new CabinAudioEngine());
   const demoStepRef = useRef(0);
@@ -300,12 +302,23 @@ export function App() {
     }
   }
 
+  function flightCheckpoint(): PersistedFlightSession|null {
+    const engine=engineRef.current;if(!engine||!dispatch||!activePirepId)return null;
+    return {pirep_id:activePirepId,dispatch,phase:engine.phase,oooi:engine.oooi,
+      started_at:engine.oooi.out_utc??new Date().toISOString(),initial_fuel_kg:engine.initialFuelKg??sim.fuel_kg,
+      distance_flown_nm:engine.distanceFlownNm,rule_events:engine.ruleEvents,departure_metrics:engine.departureMetrics,landing_metrics:engine.landingMetrics,
+      recording:engine.checkpointRecording(),monitor:actionMonitorRef.current?.checkpoint(),api_base_url:apiBaseUrl,
+      ...(pendingFinishRef.current?{pending_finish_payload:pendingFinishRef.current}:{})};
+  }
+
   const applySnapshotRef = useRef<(nextSnap: SimSnapshot) => void>(() => {});
 
   function applySnapshot(nextSnap: SimSnapshot) {
     const engine = engineRef.current;
     if (!engine || !adapter || !activePirepId || !dispatch) return;
 
+    if(!nextSnap.connected||pendingFinishRef.current){setSim(nextSnap);return;}
+    nextSnap=normalizeAircraftSnapshot(nextSnap);
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
     const prevMilestoneCount = engine.milestones.length;
@@ -396,6 +409,11 @@ export function App() {
     setRuleEvents([...engine.ruleEvents]);
     setDepSamples(engine.departureTrace.samples.length);
     setAppSamples(engine.approachTrace.samples.length);
+    if(phaseChanged||nowMs-lastCheckpointMsRef.current>=5000) {
+      lastCheckpointMsRef.current=nowMs;
+      const checkpoint=flightCheckpoint();
+      if(checkpoint)void saveFlightSnapshot(checkpoint).catch(err=>setError("Recording could not be saved locally: "+String(err)));
+    }
 
     const intervalMs = (bootstrap?.features.position_interval_sec ?? 15) * 1000;
     if (phaseChanged || nowMs - lastPingMsRef.current >= intervalMs) {
@@ -426,18 +444,7 @@ export function App() {
         is_paused: nextSnap.is_paused,
       });
 
-      void saveFlightSnapshot({
-        pirep_id: activePirepId,
-        dispatch,
-        phase: engine.phase,
-        oooi: engine.oooi,
-        started_at: engine.oooi.out_utc ?? new Date(nowMs).toISOString(),
-        initial_fuel_kg: engine.initialFuelKg ?? nextSnap.fuel_kg,
-        distance_flown_nm: engine.distanceFlownNm,
-        rule_events: engine.ruleEvents,
-        departure_metrics: engine.departureMetrics,
-        landing_metrics: engine.landingMetrics,
-      });
+
 
       if (discordRpcEnabled && "__TAURI_INTERNALS__" in window) {
         void import("@tauri-apps/api/core").then(({ invoke }) =>
@@ -690,7 +697,9 @@ export function App() {
       const monitor = new AircraftActionMonitor(
         sim.aircraft_title || dispatch.aircraft?.name || dispatch.aircraft?.icao || "",
       );
+      engine.recordingQuality.client_version=brand.appVersion;
       engineRef.current = engine;
+      pendingFinishRef.current=null;lastCheckpointMsRef.current=0;
       actionMonitorRef.current = monitor;
       setActiveProfileName(monitor.profile.meta.name);
       setActionEvents([]);
@@ -724,7 +733,9 @@ export function App() {
 
   function handleResumeInterrupted() {
     if (!interrupted || !rules) return;
-    const engine = new FlightEngine(interrupted.dispatch.simbrief.cruise_fl, rules);
+    if(interrupted.api_base_url&&interrupted.api_base_url!==apiBaseUrl){setError("Use the same airline connection to recover this recording.");return;}
+    const arrival=interrupted.dispatch.arrival;
+    const engine = new FlightEngine(interrupted.dispatch.simbrief.cruise_fl, rules,arrival.runways??[],arrival.lat!=null&&arrival.lon!=null?{lat:arrival.lat,lon:arrival.lon}:null);
     engine.restore({
       phase: interrupted.phase,
       oooi: interrupted.oooi,
@@ -733,8 +744,15 @@ export function App() {
       ruleEvents: interrupted.rule_events,
       departureMetrics: interrupted.departure_metrics,
       landingMetrics: interrupted.landing_metrics,
+      recording: interrupted.recording,
     });
+    engine.recordingQuality.client_version=brand.appVersion;
     engineRef.current = engine;
+    const monitor=new AircraftActionMonitor(sim.aircraft_title||interrupted.dispatch.aircraft?.name||"");
+    if(interrupted.monitor)monitor.restore(interrupted.monitor);
+    actionMonitorRef.current=monitor;setActionEvents([...monitor.events]);
+    pendingFinishRef.current=interrupted.pending_finish_payload??null;
+    setDepSamples(engine.departureTrace.samples.length);setAppSamples(engine.approachTrace.samples.length);
     setDispatch(interrupted.dispatch);
     setActivePirepId(interrupted.pirep_id);
     setPhase(engine.phase);
@@ -768,12 +786,17 @@ export function App() {
       }
       setLastLandingSummary(parts.length > 0 ? parts.join(" · ") : null);
 
-      const payload = {
+      const payload = pendingFinishRef.current??{
         ...engineRef.current.buildFinishPayload(pilotComment.trim()),
         action_events: actionMonitorRef.current?.events ?? actionEvents,
         network: onlineNetwork,
       };
+      pendingFinishRef.current=payload;
+      const checkpoint=flightCheckpoint();if(!checkpoint)throw new Error("Recording checkpoint unavailable.");
+      await saveFlightSnapshot(checkpoint);
       const result = await adapter.finishFlight(activePirepId, payload);
+      if(!result.trace_stored)throw new Error("The site has not confirmed the detailed recording. Your saved submission is retained for retry.");
+      pendingFinishRef.current=null;
       await clearFlightJournal();
       setPilotComment("");
       setFinishResult(result);
@@ -793,6 +816,7 @@ export function App() {
     setError(null);
     try {
       await adapter.cancelFlight(activePirepId);
+      pendingFinishRef.current=null;
       await clearFlightJournal();
       engineRef.current = null;
       setActivePirepId(null);
@@ -1461,6 +1485,10 @@ export function App() {
                         sim_status: sim.simulator,
                         airac_cycle: bootstrap.airac.cycle,
                         aircraft_profile: activeProfileName,
+                        lvar_bridge_status: sim.lvar_status??"unavailable",
+                        received_lvar_names: Object.keys(sim.lvars??{}),
+                        recording_schema: 2,
+                        submission_retained: Boolean(pendingFinishRef.current),
                         departure_trace_samples: depSamples,
                         approach_trace_samples: appSamples,
                         phase,

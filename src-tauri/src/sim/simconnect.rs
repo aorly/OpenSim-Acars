@@ -56,6 +56,7 @@ pub const REQUIRED_SIMVARS: &[(&str, &str)] = &[
     ("GENERAL ENG REVERSE THRUST ENGAGED:1", "bool"),
     ("GENERAL ENG REVERSE THRUST ENGAGED:2", "bool"),
     ("TRAILING EDGE FLAPS LEFT PERCENT", "percent"),
+    ("PLANE ALTITUDE", "feet"),
 ];
 
 #[repr(C, packed)]
@@ -115,6 +116,7 @@ struct AcarsSimData {
     rev1_engaged: f64,
     rev2_engaged: f64,
     flaps_pct: f64,
+    altitude_true_msl_ft: f64,
 }
 
 #[cfg(target_os = "windows")]
@@ -124,25 +126,19 @@ mod win_ffi {
     use std::collections::HashMap;
     use std::ffi::{c_char, c_void, CString};
     use std::path::PathBuf;
+    use std::sync::OnceLock;
 
     const SIMCONNECT_OBJECT_ID_USER: u32 = 0;
-    const SIMCONNECT_PERIOD_SIM_FRAME: u32 = 2;
+    const SIMCONNECT_PERIOD_SIM_FRAME: u32 = 3;
     const SIMCONNECT_PERIOD_SECOND: u32 = 4;
-    const SIMCONNECT_CLIENT_DATA_PERIOD_ON_SET: u32 = 3;
     const SIMCONNECT_DATATYPE_FLOAT64: u32 = 4;
-    const SIMCONNECT_DATATYPE_STRING256: u32 = 8;
+    const SIMCONNECT_DATATYPE_STRING256: u32 = 9;
     const SIMCONNECT_RECV_ID_SIMOBJECT_DATA: u32 = 8;
-    const SIMCONNECT_RECV_ID_CLIENT_DATA: u32 = 9;
+    const SIMCONNECT_RECV_ID_CLIENT_DATA: u32 = 16;
     const DEF_ID: u32 = 1;
     const REQ_ID: u32 = 1;
     const TITLE_DEF_ID: u32 = 2;
     const TITLE_REQ_ID: u32 = 2;
-
-    const MF_CDA_LVARS: u32 = 1;
-    const MF_CDA_CMD: u32 = 2;
-    const MF_CMD_DEF_ID: u32 = 100;
-    const MF_LVAR_DEF_BASE: u32 = 200;
-    const MF_LVAR_REQ_BASE: u32 = 200;
 
     /// GSX + full phpvms/acars-config airliner L-Vars (Fenix, iniBuilds, PMDG 737/777, iFly MAX, Synaptic A220, FBW, etc.)
     pub const SUBSCRIBED_LVARS: &[&str] = &[
@@ -240,6 +236,20 @@ mod win_ffi {
         "A22X Taxi Lights",
         "A22X Wing Anti Ice",
         "A22X Wing Insp Lights",
+        "I_OH_PNEUMATIC_PACK_1_U",
+        "I_OH_PNEUMATIC_PACK_2_U",
+        "S_OH_PNEUMATIC_ENG1_ANTI_ICE",
+        "S_OH_PNEUMATIC_ENG2_ANTI_ICE",
+        "INI_BATTERY_1_SWITCH",
+        "INI_BATTERY_2_SWITCH",
+        "INI_BATTERY_EMER1_SWITCH",
+        "INI_BATTERY_EMER2_SWITCH",
+        "INI_ENG_ANTI_ICE1_STATE",
+        "INI_ENG_ANTI_ICE2_STATE",
+        "INI_GEN_EXT1_SWITCH",
+        "INI_GEN_EXT2_SWITCH",
+        "A22X L Cowl Anti Ice",
+        "A22X R Cowl Anti Ice",
         // Misc airliners (Aerosoft / TBM / etc.)
         "Any_Exit_open_L",
         "Any_Exit_open_R",
@@ -282,41 +292,29 @@ mod win_ffi {
         data: AcarsSimData,
     }
 
-    #[repr(C)]
-    struct SimConnectRecvClientDataF64 {
-        base: SimConnectRecv,
-        dw_request_id: u32,
-        dw_object_id: u32,
-        dw_define_id: u32,
-        dw_flags: u32,
-        dw_entry_number: u32,
-        dw_out_of: u32,
-        dw_define_count: u32,
-        value: f64,
-    }
-
     type FnOpen = unsafe extern "system" fn(*mut *mut c_void, *const c_char, *mut c_void, u32, *mut c_void, u32) -> i32;
     type FnClose = unsafe extern "system" fn(*mut c_void) -> i32;
     type FnAddToDef = unsafe extern "system" fn(*mut c_void, u32, *const c_char, *const c_char, u32, f32, u32) -> i32;
     type FnRequestData = unsafe extern "system" fn(*mut c_void, u32, u32, u32, u32, u32, u32, u32, u32) -> i32;
     type FnGetNextDispatch = unsafe extern "system" fn(*mut c_void, *mut *mut SimConnectRecv, *mut u32) -> i32;
-    type FnMapCda = unsafe extern "system" fn(*mut c_void, *const c_char, u32) -> i32;
-    type FnAddCdaDef = unsafe extern "system" fn(*mut c_void, u32, u32, u32, f32, u32) -> i32;
-    type FnReqCda = unsafe extern "system" fn(*mut c_void, u32, u32, u32, u32, u32, u32, u32, u32) -> i32;
-    type FnSetCda = unsafe extern "system" fn(*mut c_void, u32, u32, u32, u32, u32, *const c_void) -> i32;
-
     pub struct DynamicSimConnect {
-        _lib: Library,
+        _lib: &'static Library,
         handle: *mut c_void,
         fn_close: FnClose,
         fn_get_next: FnGetNextDispatch,
+        bridge: Option<crate::sim::mobiflight::MobiFlightBridge>,
+        read_only: Option<crate::sim::read_only_lvars::ReadOnlyLVars>,
+        mobiflight_values: HashMap<String,f64>,
     }
 
     unsafe impl Send for DynamicSimConnect {}
     unsafe impl Sync for DynamicSimConnect {}
 
-    impl DynamicSimConnect {
-        pub fn try_connect() -> Result<Self, &'static str> {
+    fn simconnect_library() -> Result<&'static Library, &'static str> {
+            // SimConnect owns asynchronous Windows callbacks that can outlive a closed session.
+            // Keep the DLL resident until process exit; dropping a session closes only its handle.
+            static LIBRARY: OnceLock<Library> = OnceLock::new();
+            if let Some(library)=LIBRARY.get() {return Ok(library);}
             let mut candidates: Vec<PathBuf> = vec![
                 PathBuf::from("SimConnect.dll"),
                 PathBuf::from(r"C:\MSFS 2024 SDK\SimConnect SDK\lib\SimConnect.dll"),
@@ -331,11 +329,16 @@ mod win_ffi {
                 }
             }
 
-            let lib = candidates
+            let loaded = candidates
                 .into_iter()
                 .find_map(|p| unsafe { Library::new(p).ok() })
                 .ok_or("msfs2024 (SimConnect.dll missing)")?;
+            Ok(LIBRARY.get_or_init(||loaded))
+    }
 
+    impl DynamicSimConnect {
+        pub fn try_connect() -> Result<Self, &'static str> {
+            let lib=simconnect_library()?;
             unsafe {
                 let fn_open: Symbol<FnOpen> = lib.get(b"SimConnect_Open").map_err(|_| "msfs2024 (bad dll)")?;
                 let fn_close: FnClose = *lib.get::<FnClose>(b"SimConnect_Close").map_err(|_| "msfs2024 (bad dll)")?;
@@ -363,46 +366,20 @@ mod win_ffi {
                     fn_req(handle, TITLE_REQ_ID, TITLE_DEF_ID, SIMCONNECT_OBJECT_ID_USER, SIMCONNECT_PERIOD_SECOND, 0, 0, 0, 0);
                 }
 
-                // Best-effort MobiFlight WASM L-Var channel subscription (silent no-op if WASM not installed)
-                if let (Ok(map_cda), Ok(add_cda), Ok(req_cda), Ok(set_cda)) = (
-                    lib.get::<FnMapCda>(b"SimConnect_MapClientDataNameToID"),
-                    lib.get::<FnAddCdaDef>(b"SimConnect_AddToClientDataDefinition"),
-                    lib.get::<FnReqCda>(b"SimConnect_RequestClientData"),
-                    lib.get::<FnSetCda>(b"SimConnect_SetClientData"),
-                ) {
-                    if let (Ok(c_lvars), Ok(c_cmd)) = (
-                        CString::new("MobiFlight.LVars"),
-                        CString::new("MobiFlight.Command"),
-                    ) {
-                        map_cda(handle, c_lvars.as_ptr(), MF_CDA_LVARS);
-                        map_cda(handle, c_cmd.as_ptr(), MF_CDA_CMD);
-                        add_cda(handle, MF_CMD_DEF_ID, 0, 1024, 0.0, 0);
-
-                        for (idx, lvar) in SUBSCRIBED_LVARS.iter().enumerate() {
-                            let def = MF_LVAR_DEF_BASE + idx as u32;
-                            let req = MF_LVAR_REQ_BASE + idx as u32;
-                            let offset = (idx as u32) * 8;
-                            add_cda(handle, def, offset, 8, 0.0, 0);
-                            req_cda(handle, MF_CDA_LVARS, req, def, SIMCONNECT_CLIENT_DATA_PERIOD_ON_SET, 1, 0, 0, 0);
-
-                            let mut cmd_buf = [0u8; 1024];
-                            let cmd_str = format!("MF.SimVars.Add.(L:{})", lvar);
-                            let bytes = cmd_str.as_bytes();
-                            let len = bytes.len().min(1023);
-                            cmd_buf[..len].copy_from_slice(&bytes[..len]);
-                            set_cda(handle, MF_CDA_CMD, MF_CMD_DEF_ID, 0, 0, 1024, cmd_buf.as_ptr() as *const c_void);
-                        }
-                    }
-                }
+                let read_only=crate::sim::read_only_lvars::ReadOnlyLVars::attach(&lib,handle,SUBSCRIBED_LVARS);
+                let bridge=crate::sim::mobiflight::MobiFlightBridge::attach(&lib,handle,SUBSCRIBED_LVARS);
 
                 Ok(Self {
                     _lib: lib,
                     handle,
                     fn_close,
                     fn_get_next,
+                    bridge,read_only,mobiflight_values:HashMap::new(),
                 })
             }
         }
+
+        pub fn lvar_status(&self)->String {if self.read_only.as_ref().is_some_and(|r|r.fresh()){return "ready".to_string();}self.bridge.as_ref().map(|b|b.status()).unwrap_or("unavailable").to_string()}
 
         pub fn poll_latest(
             &mut self,
@@ -412,18 +389,23 @@ mod win_ffi {
             let mut latest: Option<AcarsSimData> = None;
             let mut peak_g: f64 = 1.0;
             unsafe {
+                if let Some(bridge)=&mut self.bridge {bridge.tick(&mut self.mobiflight_values);}
                 let mut ptr: *mut SimConnectRecv = std::ptr::null_mut();
                 let mut size: u32 = 0;
-                while (self.fn_get_next)(self.handle, &mut ptr, &mut size) == 0 && !ptr.is_null() {
+                let mut received=0;
+                while received<10000 && (self.fn_get_next)(self.handle, &mut ptr, &mut size) == 0 && !ptr.is_null() {
+                    received+=1;
+                    if size<12 {continue;}
                     if (*ptr).dw_id == SIMCONNECT_RECV_ID_SIMOBJECT_DATA {
+                        if size<40 {continue;}
                         let pkt = ptr as *const SimConnectRecvSimobjectData;
-                        if (*pkt).dw_request_id == REQ_ID {
+                        if (*pkt).dw_request_id == REQ_ID && size as usize>=std::mem::size_of::<SimConnectRecvSimobjectData>() {
                             let d = (*pkt).data;
                             if d.g_force.is_finite() && d.g_force > peak_g {
                                 peak_g = d.g_force;
                             }
                             latest = Some(d);
-                        } else if (*pkt).dw_request_id == TITLE_REQ_ID {
+                        } else if (*pkt).dw_request_id == TITLE_REQ_ID && size as usize>=std::mem::size_of::<SimConnectRecvTitleData>() {
                             let tpkt = ptr as *const SimConnectRecvTitleData;
                             let bytes = &(*tpkt).title;
                             let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
@@ -435,17 +417,15 @@ mod win_ffi {
                             }
                         }
                     } else if (*ptr).dw_id == SIMCONNECT_RECV_ID_CLIENT_DATA {
-                        let pkt = ptr as *const SimConnectRecvClientDataF64;
-                        let req_id = (*pkt).dw_request_id;
-                        if req_id >= MF_LVAR_REQ_BASE {
-                            let idx = (req_id - MF_LVAR_REQ_BASE) as usize;
-                            if let Some(name) = SUBSCRIBED_LVARS.get(idx) {
-                                lvars.insert((*name).to_string(), (*pkt).value);
-                            }
+                        if let Some(reader)=&mut self.read_only {reader.receive(std::slice::from_raw_parts(ptr.cast::<u8>(),size as usize));}
+                        if let Some(bridge)=&mut self.bridge {
+                            bridge.receive(std::slice::from_raw_parts(ptr.cast::<u8>(),size as usize),&mut self.mobiflight_values);
                         }
                     }
                 }
             }
+            lvars.clone_from(&self.mobiflight_values);
+            if let Some(reader)=&self.read_only {reader.merge(lvars);}
             latest.map(|d| (d, peak_g))
         }
     }
@@ -467,6 +447,7 @@ pub struct SimConnectProvider {
     #[cfg(target_os = "windows")]
     session: Option<win_ffi::DynamicSimConnect>,
     last: SimSnapshot,
+    last_data: Option<std::time::Instant>,
 }
 
 impl Default for SimConnectProvider {
@@ -475,6 +456,7 @@ impl Default for SimConnectProvider {
             #[cfg(target_os = "windows")]
             session: None,
             last: SimSnapshot::default(),
+            last_data:None,
         }
     }
 }
@@ -495,7 +477,7 @@ impl SimProvider for SimConnectProvider {
                 match win_ffi::DynamicSimConnect::try_connect() {
                     Ok(sess) => {
                         self.session = Some(sess);
-                        self.last.connected = true;
+                        self.last.connected = false;
                         self.last.simulator = "msfs2024 (simconnect)".to_string();
                     }
                     Err(status) => {
@@ -507,6 +489,7 @@ impl SimProvider for SimConnectProvider {
             if let Some(ref mut sess) = self.session {
                 let mut next_title = self.last.aircraft_title.clone();
                 if let Some((d, peak_g)) = sess.poll_latest(&mut self.last.lvars, &mut next_title) {
+                    self.last_data=Some(std::time::Instant::now());
                     let lvar_seatbelt = self
                         .last
                         .lvars
@@ -632,11 +615,21 @@ impl SimProvider for SimConnectProvider {
                         nav2_mhz: (d.nav2_mhz * 100.0).round() / 100.0,
                         squawk: format!("{:04X}", (d.squawk_bco16.max(0.0) as u32) & 0xFFFF),
                         transponder_mode: d.transponder_state.round() as i32,
+                        altitude_true_msl_ft: Some(d.altitude_true_msl_ft),
+                        altitude_indicated_ft: Some(d.altitude_msl_ft),
+                        engine1_n1_pct: Some(d.eng1_n1),engine2_n1_pct: Some(d.eng2_n1),
+                        reverser1_engaged: Some(d.rev1_engaged>0.5),reverser2_engaged: Some(d.rev2_engaged>0.5),
+                        lvar_status: sess.lvar_status(),
                         lvars: self.last.lvars.clone(),
                     };
                 }
             }
         }
+        if self.last_data.is_some_and(|t|t.elapsed()>std::time::Duration::from_secs(3)) {
+            self.last.connected=false;self.last.lvars.clear();self.last.lvar_status="stale".to_string();
+        }
+        #[cfg(target_os="windows")]
+        if self.last_data.is_some_and(|t|t.elapsed()>std::time::Duration::from_secs(10)) {self.session=None;self.last_data=None;}
         self.last.clone()
     }
 }

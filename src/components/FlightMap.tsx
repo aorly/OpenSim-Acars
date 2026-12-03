@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
-import { aviationColors, buildAviationStyle } from "./mapStyle";
+import { aviationColors, buildAviationStyle, quietBasemapStyle } from "./mapStyle";
 import {
   fetchCompanyTraffic,
   fetchRainViewerTileUrl,
@@ -172,6 +172,7 @@ export function FlightMap({
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: buildAviationStyle(mapDark, pmtilesUrl, cartoKey),
+      transformStyle: (_previous, next) => pmtilesUrl ? next : quietBasemapStyle(next, mapDark),
       center: !efbMode && sim.connected ? [sim.lon, sim.lat] : [(dptLon + arrLon) / 2, (dptLat + arrLat) / 2],
       zoom: !efbMode && sim.connected ? zoomForAltitude(sim) : 6,
       attributionControl: { compact: true },
@@ -598,9 +599,10 @@ export function FlightMap({
         <button
           type="button"
           className={`map-pill-btn ${followPlane ? "active" : ""}`}
+          aria-pressed={followPlane}
           onClick={() => setFollowPlane((f) => !f)}
         >
-          {followPlane ? "Follow: ON" : "Follow: OFF"}
+          {followPlane ? "Following aircraft" : "Follow aircraft"}
         </button>
         {efbMode && (
           <button type="button" className="map-pill-btn" onClick={fitWholeRoute}>
@@ -610,6 +612,7 @@ export function FlightMap({
         <button
           type="button"
           className={`map-pill-btn ${showRadar ? "active" : ""}`}
+          aria-pressed={showRadar}
           onClick={() => setShowRadar((r) => !r)}
         >
           {showRadar ? (radarUrl ? "WX Radar" : "WX Radar…") : "WX Radar"}
@@ -617,6 +620,7 @@ export function FlightMap({
         <button
           type="button"
           className={`map-pill-btn ${showTraffic ? "active" : ""}`}
+          aria-pressed={showTraffic}
           onClick={() => setShowTraffic((t) => !t)}
         >
           Company{showTraffic && traffic.length > 0 ? ` (${traffic.length})` : ""}

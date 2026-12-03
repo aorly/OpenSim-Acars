@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,readdir,writeFile} from 'node:fs/promises';
+import ts from 'typescript';
+
+const root=new URL('../',import.meta.url);
+async function load(path,transform=s=>s){
+ const source=transform(await readFile(new URL(path,root),'utf8'));
+ const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
+ return import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
+}
+const profiles={};
+for(const name of await readdir(new URL('src/data/aircraft-profiles/',root)))if(name.endsWith('.json'))profiles['../data/aircraft-profiles/'+name]=JSON.parse(await readFile(new URL('src/data/aircraft-profiles/'+name,root),'utf8'));
+const {normalizeAircraftSnapshot,AircraftActionMonitor}=await load('src/engine/aircraftProfiles.ts',source=>source
+ .replace(/import defaultMsfs[^;]+;/,'const defaultMsfs='+JSON.stringify(profiles['../data/aircraft-profiles/_default_msfs.json'])+';')
+ .replace(/const rawModules = import.meta.glob\([\s\S]+?as Record<string, unknown>;/,'const rawModules='+JSON.stringify(profiles)+';'));
+const {FlightEngine,TRACE_COLUMNS}=await load('src/engine/flightEngine.ts');
+const raw={connected:true,simulator:'msfs2024 (simconnect)',aircraft_title:'Fenix Airbus A320',lat:40,lon:0,altitude_msl_ft:1500,altitude_agl_ft:1200,gs_kt:150,ias_kt:145,vs_fpm:-700,heading_true:180,pitch_deg:2,bank_deg:0,g_force:1,fuel_kg:4200,on_ground:false,parking_brake:false,engines_running:true,landing_lights_on:false,sim_rate:1,is_paused:false,
+ flaps_index:3,flaps_pct:40,gear_down:true,spoilers_armed:true,spoilers_pct:0,autobrake_level:2,reversers_engaged:false,engine1_n1_pct:45,engine2_n1_pct:46,altitude_true_msl_ft:1480,altitude_indicated_ft:1500,lvar_status:'ready'};
+const time=Date.parse('2026-12-03T12:00:00Z');
+const rule={id:'lights',name:'Lights',enabled:true,phases:['approach'],condition:{all:[{metric:'landing_lights_on',op:'eq',value:false}]},min_duration_sec:0,cooldown_sec:86400,severity:'penalty',points:-2};
+function engine(rules=[]){const e=new FlightEngine(180,{version:'test',base_score:100,rules});e.restore({phase:'approach',oooi:{out_utc:null,off_utc:'2026-12-03T11:00:00Z',on_utc:null,in_utc:null},initialFuelKg:4300,distanceFlownNm:20,ruleEvents:[],departureMetrics:e.departureMetrics,landingMetrics:e.landingMetrics});return e;}
+function known(overrides={}){return {...raw,lvars:Object.fromEntries(Object.keys(profiles['../data/aircraft-profiles/fenix-a320.json'].features).flatMap(()=>[])),...overrides};}
+
+test('all bundled profile L-Vars are subscribed in the native bridge',async()=>{
+ const source=await readFile(new URL('src-tauri/src/sim/simconnect.rs',root),'utf8');const names=new Set([...source.split('pub const SUBSCRIBED_LVARS:')[1].split('];')[0].matchAll(/"([^"]+)"/g)].map(m=>m[1]));
+ function check(v){if(v&&typeof v==='object'){if(v.kind==='lvar')assert.ok(names.has(v.address),v.address);Object.values(v).forEach(check);}}
+ Object.values(profiles).forEach(check);
+});
+test('mapped aircraft lights drive both action events and rule evaluation',()=>{
+ const s=normalizeAircraftSnapshot(known({lvars:{S_OH_EXT_LT_LANDING_L:2,S_OH_EXT_LT_LANDING_R:2}}));
+ assert.equal(s.landing_lights_on,true);assert.equal(s.metric_sources.landing_lights_on,'aircraft_lvar');
+ const e=engine([rule]);assert.equal(e.tick(s,time).newEvents.length,0);
+ const monitor=new AircraftActionMonitor(raw.aircraft_title);monitor.update(normalizeAircraftSnapshot(known({lvars:{S_OH_EXT_LT_LANDING_L:0,S_OH_EXT_LT_LANDING_R:0}})),new Date(time).toISOString());
+ assert.ok(monitor.update(s,new Date(time+1000).toISOString()).some(x=>x.feature==='LandingLights'&&x.value.startsWith('ON')));
+});
+test('missing aircraft L-Vars are unknown, while genuine measured OFF remains scoreable',()=>{
+ const missing=normalizeAircraftSnapshot(known({lvars:{}}));assert.equal(missing.metric_availability.landing_lights_on,false);
+ assert.equal(engine([rule]).tick(missing,time).newEvents.length,0);
+ const off=normalizeAircraftSnapshot(known({lvars:{S_OH_EXT_LT_LANDING_L:0,S_OH_EXT_LT_LANDING_R:0}}));
+ assert.equal(off.landing_lights_on,false);assert.equal(off.metric_availability.landing_lights_on,true);assert.equal(engine([rule]).tick(off,time).newEvents.length,1);
+});
+test('versioned recording retains system values, missing states, L-Var changes and truthful cadence',async()=>{
+ const e=engine();const s=normalizeAircraftSnapshot(known({lvars:{S_OH_EXT_LT_LANDING_L:2,S_OH_EXT_LT_LANDING_R:2,FSDT_GSX_NUMPASSENGERS_BOARDING_TOTAL:120}}));
+ e.tick(s,time);e.tick({...s,fuel_kg:4199},time+250);
+ const payload=e.buildFinishPayload();const trace=payload.phase_traces, row=trace.approach_landing.samples[0];
+ assert.equal(trace.recording_schema,2);assert.equal(row.length,TRACE_COLUMNS.length);assert.equal(trace.approach_landing.sample_hz,4);
+ assert.equal(row[TRACE_COLUMNS.indexOf('spoilers_pct')],0);assert.equal(row[TRACE_COLUMNS.indexOf('baro_std')],null);assert.equal(row[TRACE_COLUMNS.indexOf('alt_true_msl_ft')],1480);
+ assert.equal(trace.lvar_events[0].values.FSDT_GSX_NUMPASSENGERS_BOARDING_TOTAL,120);
+ const restored=engine();restored.restore({phase:e.phase,oooi:e.oooi,initialFuelKg:e.initialFuelKg,distanceFlownNm:e.distanceFlownNm,ruleEvents:e.ruleEvents,departureMetrics:e.departureMetrics,landingMetrics:e.landingMetrics,recording:JSON.parse(JSON.stringify(e.checkpointRecording()))});
+ restored.tick(s,time+500);assert.deepEqual(restored.approachTrace.samples.slice(0,2),e.approachTrace.samples);assert.equal(restored.checkpointRecording().lvar_events.length,1);
+ if(process.env.ACARS_FIXTURE_OUTPUT)await writeFile(process.env.ACARS_FIXTURE_OUTPUT,JSON.stringify(payload));
+});
+test('restoring cooldowns does not repeat a penalty; action log state survives recovery',()=>{
+ const off=normalizeAircraftSnapshot(known({lvars:{S_OH_EXT_LT_LANDING_L:0,S_OH_EXT_LT_LANDING_R:0}}));const e=engine([rule]);e.tick(off,time);
+ const next=engine([rule]);next.restore({phase:e.phase,oooi:e.oooi,initialFuelKg:e.initialFuelKg,distanceFlownNm:e.distanceFlownNm,ruleEvents:e.ruleEvents,departureMetrics:e.departureMetrics,landingMetrics:e.landingMetrics,recording:JSON.parse(JSON.stringify(e.checkpointRecording()))});
+ assert.equal(next.tick(off,time+1000).newEvents.length,0);assert.equal(next.ruleEvents.length,1);
+ const monitor=new AircraftActionMonitor(raw.aircraft_title);monitor.update(off,new Date(time).toISOString());const checkpoint=JSON.parse(JSON.stringify(monitor.checkpoint()));
+ const restored=new AircraftActionMonitor(raw.aircraft_title);restored.restore(checkpoint);assert.deepEqual(restored.checkpoint(),checkpoint);
+});
+
+test('unsupported X-Plane switches are not treated as measured OFF for penalties',()=>{
+ const s=normalizeAircraftSnapshot({...raw,simulator:'xplane (udp)',aircraft_title:'',lvars:{}});
+ assert.equal(s.metric_availability.landing_lights_on,false);assert.equal(engine([rule]).tick(s,time).newEvents.length,0);
+});
+
+test('rollout includes the first sample below five knots, then ends without recording subsequent taxi',()=>{
+ const e=engine();e.tick(normalizeAircraftSnapshot(known()),time);
+ e.tick(normalizeAircraftSnapshot(known({on_ground:true,gs_kt:40,altitude_agl_ft:0,vs_fpm:0})),time+250);
+ e.tick(normalizeAircraftSnapshot(known({on_ground:true,gs_kt:4,altitude_agl_ft:0,vs_fpm:0})),time+500);
+ const count=e.approachTrace.samples.length;assert.equal(e.approachTrace.samples.at(-1)[TRACE_COLUMNS.indexOf('gs_kt')],4);
+ e.tick(normalizeAircraftSnapshot(known({on_ground:true,gs_kt:12,altitude_agl_ft:0,vs_fpm:0})),time+750);assert.equal(e.approachTrace.samples.length,count);
+});

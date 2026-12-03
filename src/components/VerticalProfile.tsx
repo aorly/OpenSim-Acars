@@ -142,6 +142,7 @@ export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
   }, [dispatch.departure.icao, dispatch.arrival.icao, dispatch.simbrief.waypoints?.length]);
 
   if (profile.pts.length < 2) return null;
+  if (!(dispatch.simbrief.waypoints ?? []).some(w => w.altitude_ft != null && w.altitude_ft > 0)) return <div className="vprof-empty"><strong>Vertical profile unavailable</strong><span>Resolved waypoint altitudes were not received with this flight plan.</span></div>;
 
   const W = 900;
   const H = 148;
@@ -210,7 +211,7 @@ export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
           <strong>Vertical &amp; Terrain Profile</strong> · {Math.round(profile.totalNm)} NM
         </span>
         <span className="muted">
-          Terrain: Copernicus 90m DEM{moraPath ? " · MORA amber" : ""} · Live FL{Math.round(sim.altitude_msl_ft / 100)}
+          {terrainArea ? "Terrain: Copernicus 90m DEM" : "Terrain not received"}{moraPath ? " · SimBrief MORA" : ""} · {sim.connected ? `Live FL${Math.round(sim.altitude_msl_ft / 100)}` : "Simulator disconnected"}
         </span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="vprof-svg" preserveAspectRatio="none">
@@ -240,7 +241,7 @@ export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
           d={`${planPath} L${xOf(profile.totalNm).toFixed(1)},${(padT + plotH).toFixed(1)} L${xOf(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`}
           fill="url(#vprof-plan-fill)"
         />
-        <path d={planPath} fill="none" stroke="#bcaaff" strokeWidth="2.2" />
+        <path d={planPath} fill="none" stroke="var(--pilot-selected-ink)" strokeWidth="2.2" />
 
         {/* SimBrief MORA clearance line */}
         {moraPath && <path d={moraPath} fill="none" stroke="#ffbf46" strokeWidth="1.2" strokeDasharray="4 4" opacity="0.7" />}
@@ -263,7 +264,7 @@ export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
         })}
 
         {/* Live aircraft position */}
-        <circle cx={acX} cy={acY} r="4.5" fill="#84c959" stroke="#0d131d" strokeWidth="1.8" />
+        {sim.connected && <circle cx={acX} cy={acY} r="4.5" fill="#84c959" stroke="#0d131d" strokeWidth="1.8" />}
       </svg>
     </div>
   );

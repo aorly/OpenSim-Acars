@@ -6,7 +6,12 @@ function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-export async function saveFlightSnapshot(session: PersistedFlightSession): Promise<void> {
+let journalQueue:Promise<void>=Promise.resolve();
+export function saveFlightSnapshot(session: PersistedFlightSession): Promise<void> {
+  const frozen=JSON.parse(JSON.stringify(session)) as PersistedFlightSession;
+  const write=journalQueue.catch(()=>{}).then(()=>writeFlightSnapshot(frozen));journalQueue=write;return write;
+}
+async function writeFlightSnapshot(session: PersistedFlightSession): Promise<void> {
   if (isTauri()) {
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("journal_append", { entry: session });
@@ -39,6 +44,7 @@ export async function loadInterruptedFlight(): Promise<PersistedFlightSession | 
 }
 
 export async function clearFlightJournal(): Promise<void> {
+  await journalQueue.catch(()=>{});
   if (isTauri()) {
     try {
       const { invoke } = await import("@tauri-apps/api/core");

@@ -186,14 +186,11 @@ function evalFeature(rules: AcarsFeatureRule[], snap: SimSnapshot): boolean | nu
   }
   if (referencedLvars.size > 0) {
     const lvars = snap.lvars ?? {};
-    let hasAny = false;
+    let hasAll = true;
     for (const name of referencedLvars) {
-      if (name in lvars) {
-        hasAny = true;
-        break;
-      }
+      if (!(name in lvars) || !Number.isFinite(lvars[name])) hasAll = false;
     }
-    if (!hasAny) {
+    if (!hasAll) {
       return null;
     }
   }
@@ -221,6 +218,11 @@ export class AircraftActionMonitor {
 
   constructor(titleOrIcao = "", simHint = "msfs") {
     this.profile = matchAircraftProfile(titleOrIcao, simHint);
+  }
+
+  public checkpoint() {return {events:this.events,previous:[...this.prevState]};}
+  public restore(state: {events: AircraftActionEvent[];previous:Array<[string,string]>}) {
+    this.events=state.events.slice(-5000);this.prevState=new Map(state.previous);this.initialized=this.prevState.size>0;
   }
 
   public update(snap: SimSnapshot, nowIso = new Date().toISOString()): AircraftActionEvent[] {
@@ -295,7 +297,7 @@ export class AircraftActionMonitor {
       ];
       for (const [lvar, label] of gsxMap) {
         const v = snap.lvars[lvar];
-        if (typeof v === "number") {
+        if (typeof v === "number" && Number.isFinite(v)) {
           const stateText =
             v === 4 ? "REQUESTED" : v === 5 ? "IN PROGRESS" : v === 6 ? "COMPLETED" : "IDLE";
           nextState.set(label, stateText);
@@ -369,28 +371,59 @@ export class AircraftActionMonitor {
 function fallbackBool(key: string, snap: SimSnapshot): boolean | null {
   switch (key) {
     case "APU":
-      return Boolean(snap.apu_on);
+      return snap.metric_availability?.apu_on === false || typeof snap.apu_on !== "boolean" ? null : snap.apu_on;
     case "Autopilot":
-      return Boolean(snap.autopilot_on);
+      return snap.metric_availability?.autopilot_on === false || typeof snap.autopilot_on !== "boolean" ? null : snap.autopilot_on;
     case "Battery":
-      return Boolean(snap.battery_on);
+      return snap.metric_availability?.battery_on === false || typeof snap.battery_on !== "boolean" ? null : snap.battery_on;
     case "ExternalPower":
-      return Boolean(snap.external_power_on);
+      return snap.metric_availability?.external_power_on === false || typeof snap.external_power_on !== "boolean" ? null : snap.external_power_on;
     case "ParkingBrakes":
-      return Boolean(snap.parking_brake);
+      return snap.metric_availability?.parking_brake === false || typeof snap.parking_brake !== "boolean" ? null : snap.parking_brake;
     case "Seatbelts":
-      return Boolean(snap.seatbelts_on);
+      return snap.metric_availability?.seatbelts_on === false || typeof snap.seatbelts_on !== "boolean" ? null : snap.seatbelts_on;
     case "BeaconLights":
-      return Boolean(snap.beacon_lights_on);
+      return snap.metric_availability?.beacon_lights_on === false || typeof snap.beacon_lights_on !== "boolean" ? null : snap.beacon_lights_on;
     case "LandingLights":
-      return Boolean(snap.landing_lights_on);
+      return snap.metric_availability?.landing_lights_on === false || typeof snap.landing_lights_on !== "boolean" ? null : snap.landing_lights_on;
     case "NavigationLights":
-      return Boolean(snap.nav_lights_on);
+      return snap.metric_availability?.nav_lights_on === false || typeof snap.nav_lights_on !== "boolean" ? null : snap.nav_lights_on;
     case "StrobeLights":
-      return Boolean(snap.strobe_lights_on);
+      return snap.metric_availability?.strobe_lights_on === false || typeof snap.strobe_lights_on !== "boolean" ? null : snap.strobe_lights_on;
     case "TaxiLights":
-      return Boolean(snap.taxi_lights_on);
+      return snap.metric_availability?.taxi_lights_on === false || typeof snap.taxi_lights_on !== "boolean" ? null : snap.taxi_lights_on;
     default:
       return null;
   }
+}
+
+/** Rules, action log and traces consume this same normalized aircraft state. */
+export function normalizeAircraftSnapshot(snap: SimSnapshot, profile=matchAircraftProfile(snap.aircraft_title??"",snap.simulator.includes("xplane")?"xplane":"msfs")): SimSnapshot {
+  const next={...snap,aircraft_profile_id:profile.meta.id,metric_availability:{...snap.metric_availability},metric_sources:{...snap.metric_sources}};
+  const out=next as unknown as Record<string,unknown>;
+  const mapping:Record<string,string>={APU:"apu_on",Autopilot:"autopilot_on",Battery:"battery_on",ExternalPower:"external_power_on",ParkingBrakes:"parking_brake",Seatbelts:"seatbelts_on",BeaconLights:"beacon_lights_on",LandingLights:"landing_lights_on",NavigationLights:"nav_lights_on",StrobeLights:"strobe_lights_on",TaxiLights:"taxi_lights_on",Packs:"packs_on",AntiIce:"anti_ice_on",WingAntiIce:"wing_anti_ice_on"};
+  for(const [key,val] of Object.entries(snap)) if(typeof val==="number"||typeof val==="boolean") {
+    next.metric_availability[key]=typeof val==="boolean"||Number.isFinite(val);next.metric_sources[key]="simulator";
+  }
+  for(const [feature,key] of Object.entries(mapping)) {
+    const rules=profile.features?.[feature];if(!rules)continue;
+    const needed=new Set<string>();rules.forEach(r=>collectLvars(r.if,needed));
+    const actual=evalFeature(rules,snap);
+    if(actual==="ignore"||(needed.size>0&&actual===null)) {
+      next.metric_availability[key]=false;next.metric_sources[key]="unavailable";out[key]=undefined;
+    } else if(typeof actual==="boolean") {out[key]=actual;next.metric_availability[key]=true;next.metric_sources[key]=needed.size?"aircraft_lvar":"simulator";}
+  }
+  // The only current STD-mode reader is the Fenix L-Var; OFF is not a fallback for other aircraft.
+  if(!profile.meta.id.startsWith("fenix")||!Number.isFinite(snap.lvars?.S_FC_CAPT_EFIS_BARO_STD)) {
+    out.baro_std=undefined;next.metric_availability.baro_std=false;next.metric_sources.baro_std="unavailable";
+  } else {out.baro_std=snap.lvars!.S_FC_CAPT_EFIS_BARO_STD>=1;next.metric_availability.baro_std=true;next.metric_sources.baro_std="aircraft_lvar";}
+  if(snap.simulator.toLowerCase().includes("xplane")) {
+    const received=new Set(["lat","lon","altitude_msl_ft","altitude_agl_ft","ias_kt","gs_kt","vs_fpm","heading_true","pitch_deg","bank_deg","g_force","fuel_kg","on_ground"]);
+    for(const key of Object.keys(next.metric_availability))if(!received.has(key)){next.metric_availability[key]=false;next.metric_sources[key]="unavailable";}
+  }
+  const selected=new Set<string>();Object.values(profile.features??{}).forEach(rules=>rules.forEach(r=>collectLvars(r.if,selected)));
+  if(profile.meta.id.startsWith("fenix")){selected.add("S_FC_CAPT_EFIS_BARO_STD");selected.add("S_PED_SPOILER_ARM");}
+  if(profile.meta.id.includes("a32nx")||profile.meta.id.includes("fbw"))selected.add("A32NX_AIRLINER_VR_SPEED");
+  next.lvars=Object.fromEntries(Object.entries(snap.lvars??{}).filter(([key,val])=>(selected.has(key)||key.startsWith("FSDT_GSX_"))&&Number.isFinite(val)));
+  return next;
 }

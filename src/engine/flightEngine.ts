@@ -1,5 +1,6 @@
 import type {
   AircraftActionEvent,
+  RecordingCheckpoint,
   DepartureMetrics,
   FlightPhase,
   LandingMetrics,
@@ -14,6 +15,8 @@ import type {
   TraceSample,
 } from "../types/acars";
 
+export const TRACE_COLUMNS=["t_ms","lat","lon","alt_agl_ft","ias_kt","gs_kt","vs_fpm","pitch","bank","hdg","g_force","on_ground",
+  "alt_true_msl_ft","alt_indicated_ft","fuel_kg","wind_dir_deg","wind_speed_kt","altimeter_qnh_hpa","flaps_index","flaps_pct","gear_down","spoilers_armed","spoilers_pct","autobrake_level","reversers_engaged","reverser1_engaged","reverser2_engaged","baro_std","autopilot_on","seatbelts_on","apu_on","battery_on","external_power_on","packs_on","anti_ice_on","wing_anti_ice_on","engine1_n1_pct","engine2_n1_pct","sim_rate","is_paused"];
 const EARTH_RADIUS_NM = 3440.065;
 
 export function haversineNm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -56,9 +59,14 @@ export class FlightEngine {
     stabilized_500ft: null,
   };
 
-  public departureTrace: PhaseTraceSegment = { sample_hz: 10, started_at: null, samples: [] };
-  public approachTrace: PhaseTraceSegment = { sample_hz: 20, started_at: null, samples: [] };
+  public departureTrace: PhaseTraceSegment = { sample_hz: 4, started_at: null, samples: [] };
+  public approachTrace: PhaseTraceSegment = { sample_hz: 4, started_at: null, samples: [] };
 
+  public wholeFlightTrace: PhaseTraceSegment = {sample_hz:.2,started_at:null,samples:[]};
+  private lvarEvents: RecordingCheckpoint["lvar_events"]=[];
+  private lvarPrevious: Record<string,number>={};
+  public recordingQuality: Record<string,unknown>={};
+  private rolloutEnded=false;
   private maxAltitudeMslFt = 0;
   private hasBeenAirborne = false;
   private minApproachAglFt = Infinity;
@@ -105,6 +113,7 @@ export class FlightEngine {
     ruleEvents: RuleEvent[];
     departureMetrics: DepartureMetrics;
     landingMetrics: LandingMetrics;
+    recording?: RecordingCheckpoint;
   }) {
     this.phase = state.phase;
     this.oooi = { ...state.oooi };
@@ -114,6 +123,26 @@ export class FlightEngine {
     this.departureMetrics = { ...state.departureMetrics };
     this.landingMetrics = { ...state.landingMetrics };
     this.hasBeenAirborne = Boolean(state.oooi.off_utc);
+    if(state.recording?.schema===2) {
+      this.departureTrace=state.recording.departure;this.approachTrace=state.recording.approach_landing;
+      this.wholeFlightTrace=state.recording.whole_flight??this.wholeFlightTrace;
+      this.depStartMs=this.departureTrace.started_at?Date.parse(this.departureTrace.started_at):null;
+      this.appStartMs=this.approachTrace.started_at?Date.parse(this.approachTrace.started_at):null;
+      this.lvarEvents=state.recording.lvar_events;this.lvarPrevious=state.recording.lvar_previous;
+      this.recordingQuality=state.recording.quality;this.ruleLastTriggered=new Map(state.recording.cooldowns);
+      this.unexpectedFuelAddedKg=state.recording.unexpected_fuel_added_kg;
+      this.rolloutEnded=Boolean(this.recordingQuality.rollout_ended);
+      if(state.recording.engine_state) {
+        const saved=state.recording.engine_state;this.prevSnapshot=saved.previous;this.maxAltitudeMslFt=saved.max_altitude;
+        this.minApproachAglFt=saved.min_approach??Infinity;this.climbedAfterLanding=saved.climbed_after_landing;this.touchdownMs=saved.touchdown_ms;
+      }
+    }
+  }
+
+  public checkpointRecording(): RecordingCheckpoint {
+    return {schema:2,departure:this.departureTrace,approach_landing:this.approachTrace,whole_flight:this.wholeFlightTrace,
+      lvar_events:this.lvarEvents,lvar_previous:this.lvarPrevious,quality:{...this.recordingQuality,rollout_ended:this.rolloutEnded},cooldowns:[...this.ruleLastTriggered],unexpected_fuel_added_kg:this.unexpectedFuelAddedKg,
+      engine_state:{previous:this.prevSnapshot,max_altitude:this.maxAltitudeMslFt,min_approach:Number.isFinite(this.minApproachAglFt)?this.minApproachAglFt:null,climbed_after_landing:this.climbedAfterLanding,touchdown_ms:this.touchdownMs}};
   }
 
   public getLiveScore(): number {
@@ -398,6 +427,24 @@ export class FlightEngine {
       this.turbWindow = [];
     }
 
+    this.recordingQuality={...this.recordingQuality,profile_id:snap.aircraft_profile_id??null,lvar_status:snap.lvar_status??"unavailable",
+      metric_sources:snap.metric_sources??{},metric_availability:snap.metric_availability??{},capture_interval_target_ms:250};
+    const changes:Record<string,number|null>={};
+    for(const [name,value] of Object.entries(snap.lvars??{})) if(Number.isFinite(value)&&this.lvarPrevious[name]!==value)changes[name]=value;
+    for(const name of Object.keys(this.lvarPrevious))if(!(name in (snap.lvars??{})))changes[name]=null;
+    if(Object.keys(changes).length) {
+      if(this.lvarEvents.length<4000)this.lvarEvents.push({timestamp_utc:nowIso,values:changes});
+      else this.recordingQuality.lvar_event_limit_reached=true;
+      this.lvarPrevious={...snap.lvars};
+    }
+    if(this.wholeFlightTrace.samples.length>=12000)this.recordingQuality.whole_flight_limit_reached=true;
+    if(this.departureTrace.samples.length>=3600)this.recordingQuality.departure_limit_reached=true;
+    if(this.approachTrace.samples.length>=7200)this.recordingQuality.approach_limit_reached=true;
+    if(!this.wholeFlightTrace.started_at)this.wholeFlightTrace.started_at=nowIso;
+    const wholeElapsed=nowMs-Date.parse(this.wholeFlightTrace.started_at);
+    const lastWhole=this.wholeFlightTrace.samples.at(-1)?.[0];
+    if(this.wholeFlightTrace.samples.length<12000&&(lastWhole==null||wholeElapsed-lastWhole>=5000))this.wholeFlightTrace.samples.push(toTraceSample(wholeElapsed,snap));
+
     // Adaptive high-detail recording: Departure (takeoff -> 2,500 ft AGL)
     if (
       (this.phase === "takeoff" || (this.phase === "climb" && snap.altitude_agl_ft <= 2500)) &&
@@ -412,7 +459,7 @@ export class FlightEngine {
 
     // Adaptive high-detail recording: Approach & Landing (2,500 ft AGL -> rollout < 30 kt)
     if (
-      (this.phase === "approach" || this.phase === "landing") &&
+      (this.phase === "approach" || this.phase === "landing" || (this.phase==="taxi_in"&&!this.rolloutEnded)) &&
       this.approachTrace.samples.length < 7200
     ) {
       if (this.appStartMs === null) {
@@ -422,6 +469,7 @@ export class FlightEngine {
       this.approachTrace.samples.push(toTraceSample(nowMs - this.appStartMs, snap));
     }
 
+    if(this.phase==="taxi_in"&&snap.on_ground&&snap.gs_kt<5)this.rolloutEnded=true;
     const newEvents = this.evaluateRules(snap, nowMs, nowIso);
     this.prevSnapshot = snap;
 
@@ -450,22 +498,13 @@ export class FlightEngine {
       landing_metrics: this.landingMetrics,
       rule_events: this.ruleEvents,
       phase_traces: {
-        columns: [
-          "t_ms",
-          "lat",
-          "lon",
-          "alt_agl_ft",
-          "ias_kt",
-          "gs_kt",
-          "vs_fpm",
-          "pitch",
-          "bank",
-          "hdg",
-          "g_force",
-          "on_ground",
-        ],
-        departure: this.departureTrace,
-        approach_landing: this.approachTrace,
+        recording_schema:2,
+        columns:TRACE_COLUMNS,
+        quality:this.recordingQuality,
+        lvar_events:this.lvarEvents,
+        departure: measuredSegment(this.departureTrace),
+        approach_landing: measuredSegment(this.approachTrace),
+        whole_flight: measuredSegment(this.wholeFlightTrace),
       },
     };
   }
@@ -612,6 +651,7 @@ export class FlightEngine {
       go_around_count: this.landingMetrics.go_around_count,
     };
 
+    for(const [key,available] of Object.entries(snap.metric_availability??{})) if(!available)delete metrics[key];
     const emitted: RuleEvent[] = [];
 
     for (const rule of this.rulesManifest.rules) {
@@ -690,20 +730,20 @@ function evalClause(clause: RuleClause, metrics: Record<string, number | boolean
 }
 
 function toTraceSample(tMs: number, s: SimSnapshot): TraceSample {
-  return [
-    tMs,
-    round5(s.lat),
-    round5(s.lon),
-    Math.round(s.altitude_agl_ft),
-    round1(s.ias_kt),
-    round1(s.gs_kt),
-    Math.round(s.vs_fpm),
-    round1(s.pitch_deg),
-    round1(s.bank_deg),
-    round1(s.heading_true),
-    round2(s.g_force),
-    s.on_ground ? 1 : 0,
-  ];
+  const fields:Record<string,string>={alt_agl_ft:"altitude_agl_ft",pitch:"pitch_deg",bank:"bank_deg",hdg:"heading_true",alt_true_msl_ft:"altitude_true_msl_ft",alt_indicated_ft:"altitude_indicated_ft"};
+  const record=s as unknown as Record<string,unknown>;
+  return TRACE_COLUMNS.map(key=>{
+    if(key==="t_ms")return tMs;
+    const source=fields[key]??key,value=record[source];
+    if(s.metric_availability?.[source]===false)return null;
+    if(typeof value==="boolean")return value?1:0;
+    if(typeof value!=="number"||!Number.isFinite(value))return null;
+    return key==="lat"||key==="lon"?Math.round(value*1e7)/1e7:Math.round(value*100)/100;
+  });
+}
+function measuredSegment(segment:PhaseTraceSegment): PhaseTraceSegment {
+  const gaps=segment.samples.slice(1).map((s,i)=>(s[0]??0)-(segment.samples[i][0]??0)).filter(n=>n>0).sort((a,b)=>a-b);
+  return {...segment,sample_hz:gaps.length?Math.round(1000/gaps[Math.floor(gaps.length/2)]*100)/100:0};
 }
 
 function diffSec(startIso: string | null, endIso: string | null): number {

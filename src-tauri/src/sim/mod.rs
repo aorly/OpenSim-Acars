@@ -1,3 +1,7 @@
+#[cfg(target_os = "windows")]
+pub mod mobiflight;
+#[cfg(target_os = "windows")]
+pub mod read_only_lvars;
 pub mod simconnect;
 pub mod xplane;
 
@@ -61,6 +65,20 @@ pub struct SimSnapshot {
     pub nav2_mhz: f64,
     pub squawk: String,
     pub transponder_mode: i32,
+    #[serde(default)]
+    pub altitude_true_msl_ft: Option<f64>,
+    #[serde(default)]
+    pub altitude_indicated_ft: Option<f64>,
+    #[serde(default)]
+    pub engine1_n1_pct: Option<f64>,
+    #[serde(default)]
+    pub engine2_n1_pct: Option<f64>,
+    #[serde(default)]
+    pub reverser1_engaged: Option<bool>,
+    #[serde(default)]
+    pub reverser2_engaged: Option<bool>,
+    #[serde(default)]
+    pub lvar_status: String,
     pub lvars: HashMap<String, f64>,
 }
 
@@ -122,6 +140,13 @@ impl Default for SimSnapshot {
             nav2_mhz: 110.50,
             squawk: "2000".to_string(),
             transponder_mode: 1,
+            altitude_true_msl_ft: None,
+            altitude_indicated_ft: None,
+            engine1_n1_pct: None,
+            engine2_n1_pct: None,
+            reverser1_engaged: None,
+            reverser2_engaged: None,
+            lvar_status: String::from("unavailable"),
             lvars: HashMap::new(),
         }
     }

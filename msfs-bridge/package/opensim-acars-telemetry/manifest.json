@@ -1,0 +1,9 @@
+{
+  "manufacturer": "",
+  "minimum_game_version": "1.36.2",
+  "content_type": "MISC",
+  "package_version": "1.0.0",
+  "dependencies": [],
+  "title": "OpenSim ACARS Read-only Telemetry",
+  "creator": "OpenSim ACARS"
+}

@@ -22,3 +22,7 @@ OpenSim ACARS is the configured product name; JetsGo Portugal is the configured 
 - Settings have their own view; they do not push flight controls down a long document.
 - Missing telemetry is not a measured zero or a readiness claim.
 - Demo data is explicitly labelled and must not file a real flight.
+
+
+## Updated layout requirement — 2 December 2026
+The user clarified that the main page is now EFB-sized. The earlier 560 × 840 requirement applies to the compact companion, not the main EFB. Compact mode may be redesigned independently. Preserve the active-flight session across EFB, compact and mini modes.

@@ -28,6 +28,12 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Validate recordings, profiles and packaged simulator bridge
+        run: node --test tests/*.test.mjs
+
+      - name: Test native recording recovery and telemetry protocol
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
       - name: Build Tauri Windows bundle (.exe / .msi)
         uses: tauri-apps/tauri-action@v0
         env:
@@ -35,6 +41,18 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
-          releaseBody: "Automated Windows installer build for OpenSim ACARS (.exe / .msi)."
+          releaseBody: |
+            Updated EFB, briefing weather and map presentation, with more reliable simulator telemetry and recording recovery.
+
+            - Fixed a SimConnect library-unload crash during reconnection.
+            - Added versioned departure, approach/rollout and whole-flight systems recordings, with truthful measured cadence and missing-data states.
+            - Retained detailed recordings through restarts and failed submissions until the site acknowledges storage.
+            - Added a separate read-only aircraft/GSX telemetry companion and release compatibility checks.
+
+            For aircraft-specific switches, install the included opensim-acars-telemetry package into your active MSFS Community folder and restart MSFS. Existing MobiFlight remains a fallback. Only variables actually supplied by your aircraft are recorded; aircraft-specific live verification remains necessary.
+
+            Companion instructions: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/msfs-bridge/README.md
+
+            Windows NSIS and MSI installers are attached below.
           releaseDraft: false
           prerelease: false

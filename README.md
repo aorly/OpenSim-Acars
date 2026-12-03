@@ -60,14 +60,14 @@ Configure your Hoppie logon code in **Preferences** to turn OpenSim ACARS into a
 - **Interactive EFB Controls:** Auto-polls inbox every 45s, one-tap **D-ATIS** requests (`DEP`/`ARR`), one-tap **CPDLC replies** (`WILCO` / `ROGER` / `STANDBY` / `UNABLE`), and direct **Company / Pilot-to-Pilot Telex**.
 
 ### 4. Multi-Simulator & 35+ Airliner Profiles
-- **MSFS 2020 & MSFS 2024:** Dynamic `SimConnect.dll` loader (`libloading`) reading **54 SimVars** (position, speeds, G-force, fuel, engines, lights, flaps, gear, spoilers, autobrake, reversers, COM1/2, NAV1/2, squawk, transponder mode, wind, QNH, sim rate, pause, slew, warnings) + **73+ MobiFlight WASM L-Vars** (Fenix A319/A320/A321, iniBuilds A300/A350, PMDG 737/777, FlyByWire A32NX, iFly 737 MAX, Synaptic A220, Aerosoft, GSX).
+- **MSFS 2020 & MSFS 2024:** Dynamic `SimConnect.dll` loader (`libloading`) reading **55 SimVars** (position, speeds, G-force, fuel, engines, lights, flaps, gear, spoilers, autobrake, reversers, COM1/2, NAV1/2, squawk, transponder mode, wind, QNH, sim rate, pause, slew, warnings) + **107 configured aircraft/GSX L-Var names** (Fenix A319/A320/A321, iniBuilds A300/A350, PMDG 737/777, FlyByWire A32NX, iFly 737 MAX, Synaptic A220, Aerosoft, GSX).
 - **X-Plane 11 & X-Plane 12:** Native UDP telemetry receiver (`127.0.0.1:49003`).
-- **35+ Bundled Aircraft Profiles:** Auto-matched by aircraft `TITLE` with a recursive boolean rule evaluator (`all` / `any` / `not`, 8 comparison/bitmask operators, `"ignore"` support, and automatic SimVar fallback when MobiFlight WASM isn't installed).
+- **35+ Bundled Aircraft Profiles:** Auto-matched by aircraft `TITLE` with a recursive boolean rule evaluator (`all` / `any` / `not`, 8 comparison/bitmask operators, `"ignore"` support, and documented SimVar mappings. Missing profile-dependent switch readings remain unavailable and cannot trigger an OFF-state penalty).
 
 ### 5. Precision Flight Engine & Quality of Life
 - **Full OOOI State Machine:** `Boarding` → `Pushback` → `Taxi` → `Takeoff` → `Climb` → `Cruise` → `Descent` → `Approach` → `Go Around` → `Landing` → `Taxi` → `On Blocks`.
-- **High-Detail Flight Metrics:** Pushback QNH vs METAR, aircraft-only VR vs rotation IAS, liftoff IAS/pitch & takeoff wind, 2-second peak landing G-force window, runway threshold distance & centerline offset, multi-touch/bounce & go-around tracking, turbulence + seatbelt monitoring, and adaptive Departure (10 Hz) & Approach/Landing (20 Hz) phase traces.
-- **Safety & Reliability:** Local JSONL crash-recovery journal, close-during-flight confirmation guard, Windows System Tray hide/restore, Always-on-Top Pin, Cabin PA chimes, Discord Rich Presence, MSFS `UserCfg.opt` scenery scanner, built-in Demo Flight mode, and GitHub Releases update checker.
+- **High-Detail Flight Metrics:** Pushback QNH vs METAR, aircraft-only VR vs rotation IAS, liftoff IAS/pitch & takeoff wind, 2-second peak landing G-force window, runway threshold distance & centerline offset, multi-touch/bounce & go-around tracking, turbulence + seatbelt monitoring, and versioned departure/approach/rollout traces sampled by the current 250 ms companion poll (normally about 4 Hz; actual median cadence is reported), plus whole-flight systems samples every five seconds.
+- **Safety & Reliability:** Serialized durable current/previous checkpoints (with legacy JSONL recovery), retained submission payloads until the site acknowledges trace storage, process-lifetime SimConnect DLL loading, close-during-flight confirmation guard, Windows System Tray hide/restore, Always-on-Top Pin, Cabin PA chimes, Discord Rich Presence, MSFS `UserCfg.opt` scenery scanner, built-in Demo Flight mode, and GitHub Releases update checker.
 
 ---
 
@@ -75,7 +75,7 @@ Configure your Hoppie logon code in **Preferences** to turn OpenSim ACARS into a
 
 1. Download the latest Windows installer (`.exe` or `.msi`) from the [Releases](https://github.com/aorly/OpenSim-Acars/releases) page.
 2. Launch **OpenSim ACARS** and paste your **Pilot API Key** from your Virtual Airline profile.
-3. *(Optional, recommended for Fenix / PMDG / iniBuilds / GSX L-Vars)* Ensure the free **MobiFlight WASM Module** (`mobiflight-event-module`) is installed in your MSFS `Community` folder.
+3. *(Recommended for aircraft/GSX switch telemetry)* Install the [read-only telemetry companion](msfs-bridge/README.md) in your active MSFS `Community` folder and restart MSFS. It checks all configured names for existence; only variables actually supplied by your aircraft/add-ons are recorded. The MobiFlight WASM Module remains a fallback, but its version 1.0.1 listing is limited to the first 1,000 simulator variables.
 4. *(Optional, Tablet EFB)* Open **Preferences (gear icon)** → **Start Tablet Browser Server**, allow Private/Home Wi-Fi access if Windows Firewall prompts, and open the displayed `http://192.168.x.x:17890` URL on your tablet.
 5. *(Optional, Hoppie AOC)* Add your Hoppie logon code in **Preferences** for automatic cockpit loadsheets, arrival gate assignments, D-ATIS, and CPDLC replies.
 
@@ -127,6 +127,13 @@ npm run dev
 # Type-check & build production frontend bundle
 npm run build
 
+# Validate recording, profile and compiled simulator-module compatibility
+node --test tests/*.test.mjs
+cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+# After changing SUBSCRIBED_LVARS, rebuild the companion with the installed MSFS SDK
+./msfs-bridge/build.ps1 -Sdk "C:/MSFS 2024 SDK"
+
 # Build native Windows desktop app & NSIS/MSI installers
 npm run tauri build
 ```
@@ -134,6 +141,8 @@ npm run tauri build
 Built installers are output to:
 - `src-tauri/target/release/bundle/nsis/OpenSim ACARS_<version>_x64-setup.exe`
 - `src-tauri/target/release/bundle/msi/OpenSim ACARS_<version>_x64_en-US.msi`
+
+The build uses the checked-in compiled companion package. The Microsoft Flight Simulator SDK is needed to rebuild that companion when its requested variables change. Release checks reject a mismatch between the native subscription list and the compiled WASM schema. See [telemetry coverage and outstanding work](TELEMETRY.md).
 
 ### Automated GitHub Releases
 Pushing a semantic version tag (`v*`, e.g. `git tag v0.2.5 && git push origin v0.2.5`) triggers [.github/workflows/release.yml](.github/workflows/release.yml), which compiles the Rust + React app on `windows-latest` and automatically publishes the `.exe` and `.msi` installers to GitHub Releases.

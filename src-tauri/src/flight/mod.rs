@@ -182,7 +182,8 @@ impl FlightStateMachine {
     }
 }
 
-/// Append-only local JSONL journal for crash & disconnect recovery.
+static JOURNAL_LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
+/// Two durable checkpoints; the previous complete recording survives an interrupted replacement.
 pub struct FlightJournal {
     path: PathBuf,
 }
@@ -200,20 +201,22 @@ impl FlightJournal {
     }
 
     pub fn append(&self, entry: &serde_json::Value) -> Result<(), String> {
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)
-            .map_err(|e| e.to_string())?;
-        let line = serde_json::to_string(entry).map_err(|e| e.to_string())?;
-        writeln!(file, "{}", line).map_err(|e| e.to_string())?;
+        let _guard=JOURNAL_LOCK.lock().map_err(|e|e.to_string())?;
+        if let Some(parent)=self.path.parent(){fs::create_dir_all(parent).map_err(|e|e.to_string())?;}
+        let current=self.path.with_extension("checkpoint.json");let previous=self.path.with_extension("previous.json");let next=self.path.with_extension("next.json");
+        let bytes=serde_json::to_vec(entry).map_err(|e|e.to_string())?;
+        let mut file=OpenOptions::new().create(true).truncate(true).write(true).open(&next).map_err(|e|e.to_string())?;
+        file.write_all(&bytes).and_then(|_|file.sync_all()).map_err(|e|e.to_string())?;drop(file);
+        if current.exists(){if previous.exists(){fs::remove_file(&previous).map_err(|e|e.to_string())?;}fs::rename(&current,&previous).map_err(|e|e.to_string())?;}
+        if let Err(error)=fs::rename(&next,&current){if previous.exists(){let _=fs::rename(&previous,&current);}return Err(error.to_string());}
         Ok(())
     }
 
     pub fn read_all(&self) -> Result<Vec<serde_json::Value>, String> {
+        let _guard=JOURNAL_LOCK.lock().map_err(|e|e.to_string())?;
+        for path in [self.path.with_extension("checkpoint.json"),self.path.with_extension("previous.json")] {
+            if let Ok(bytes)=fs::read(path) {if let Ok(value)=serde_json::from_slice::<serde_json::Value>(&bytes){return Ok(vec![value]);}}
+        }
         if !self.path.exists() {
             return Ok(Vec::new());
         }
@@ -228,9 +231,23 @@ impl FlightJournal {
     }
 
     pub fn clear(&self) -> Result<(), String> {
-        if self.path.exists() {
-            fs::remove_file(&self.path).map_err(|e| e.to_string())?;
+        let _guard=JOURNAL_LOCK.lock().map_err(|e|e.to_string())?;
+        for path in [self.path.clone(),self.path.with_extension("checkpoint.json"),self.path.with_extension("previous.json"),self.path.with_extension("next.json")] {
+            if path.exists(){fs::remove_file(path).map_err(|e|e.to_string())?;}
         }
         Ok(())
+    }
+}
+
+#[cfg(test)] mod journal_tests {
+    use super::*;
+    #[test] fn checkpoint_recovers_previous_complete_recording() {
+        let id=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path=std::env::temp_dir().join(format!("opensim-journal-test-{}-{}.jsonl",std::process::id(),id));let journal=FlightJournal::new(path.clone());
+        journal.append(&serde_json::json!({"recording":{"samples":[1,2]},"pending_finish_payload":{"id":"stable"}})).unwrap();
+        journal.append(&serde_json::json!({"recording":{"samples":[1,2,3]}})).unwrap();
+        assert_eq!(journal.read_all().unwrap()[0]["recording"]["samples"].as_array().unwrap().len(),3);
+        fs::write(path.with_extension("checkpoint.json"),"{partial").unwrap();
+        assert_eq!(journal.read_all().unwrap()[0]["pending_finish_payload"]["id"],"stable");journal.clear().unwrap();
     }
 }

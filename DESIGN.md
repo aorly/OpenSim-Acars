@@ -1,9 +1,9 @@
 # OpenSim ACARS desktop interface
 
 ## Direction
-Mode: Operate. Compact desktop flight companion, 560 × 840 logical content pixels. Native title bar remains; resizing and maximizing are disabled. Mini mode is a separate fixed 560 × 128 content window. It must restore the normal dimensions reliably.
+Mode: Operate. Main view is an EFB-sized workspace; compact companion remains 560 × 840 logical content pixels, with a separate mini mode. The EFB requirement supersedes the earlier compact-only main-window requirement. Preserve the active-flight session across all three modes. This UI refinement does not change native window configuration.
 
-## First viewport
+## Compact first viewport
 Persistent 64px app header, a concise route overview, optional map (195px in secondary tabs, filling available space on Flight), a compact three-value strip (phase, altitude, groundspeed), and an independently contained workspace. Four icon-and-text workspace tabs sit at the bottom, above a slim simulator/demo/AIRAC status bar. Start flight is the first action above all route/map information. Flight is a no-scroll view; full checks replace the map/overview rather than extending the page. Other tabs may scroll their own long content. Preferences replace the workspace rather than stacking above it. Login has one primary action and places the endpoint in a disclosure.
 
 ## System
@@ -19,3 +19,18 @@ Check sign-in/demo, preflight expansion, active demo, all four tabs, settings, b
 ## Basemap
 
 Default OpenFreeMap vector map uses locally themed navy/slate or pale grey/blue land and water. Keep country outlines and close-up airport geometry; omit general street/place/POI labels, roads, buildings and relief. Planned route is solid purple; flown track green; aircraft gold with a contrasting stroke. Pins and controls use the map's selected theme, which follows the app unless manually overridden. Provider attribution remains; avoid duplicating route/AIRAC information inside the map.
+
+
+## EFB overview refinement — 2 December 2026
+Main EFB uses a dominant route area with aircraft and planned schedule beside it, a concise live readings row and loadsheet/fuel disclosures. Flight actions lead; window controls stay in the shared app header. Normal-case dock labels and restrained selection replace duplicated shortcuts and ornamental pills. No persistent live-score badge. Direct distance is labelled explicitly; route completion requires a later route-aware calculation. Full research, next batches and acceptance criteria: UI_UX_PLAN.md. Compact layout remains distinct and was not rebuilt in this pass.
+
+## User refinement — site palette, no borders
+The user rejected the conservative bordered treatment. Use the site palette exactly for brand: ultramarine #230c93, sunflower #ffbf46, watermelon #e83151 and moss #84c959. EFB route and selected navigation carry ultramarine; supporting surfaces are borderless white/lavender in light mode and purple-black/plum in dark mode. Separate content through surface tone, spacing and typography, with no outlined cards or decorative dividers. Retain visible keyboard focus outlines. Gold, red and green communicate meaningful states rather than coloring every tile. This supersedes earlier card-border recommendations.
+
+## Contextual EFB behavior
+Overview airport briefing follows flight phase without forcing navigation. Weather uses explicit source and UTC observation age; imports are not presented as live measurements. Separate planned schedule from recorded OOOI times. Tracking state must distinguish not started, paused/disconnected and demo; server receipt is claimed only after the actual operation response. EFB file/cancel actions require inline confirmation, with a specific missing-IN warning. Window-mode changes preserve the session. Long EFB details may scroll internally; compact Flight remains a no-scroll companion.
+
+## Map and Briefing composition
+Briefing has airport context on the left and a readable workspace on the right, with three stable sections: Weather, Flight plan, Comms. Weather uses decoded facts with restrained Lucide icons and retains raw originals; forecast, loading, missing and stale states must not imply clear conditions or live data without evidence. Document actions are labelled; clipboard success appears only after success. All surfaces remain borderless.
+
+Map uses a horizontal toolbar and an optional side inspector, resizing the map instead of permanently obscuring it. Use one inspector at a time; preserve search and profile preference. Vertical profile is collapsible and must disclose missing altitude/terrain data rather than synthesizing an unlabeled measured-looking chart. Geographic base defaults to key-free OpenFreeMap with quiet locally themed colors and preserved attribution.

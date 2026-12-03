@@ -251,6 +251,9 @@ export interface SimSnapshot {
   autobrake_level?: number;
   reversers_engaged?: boolean;
   baro_std?: boolean;
+  packs_on?: boolean;
+  anti_ice_on?: boolean;
+  wing_anti_ice_on?: boolean;
   altimeter_qnh_hpa?: number;
   wind_dir_deg?: number;
   wind_speed_kt?: number;
@@ -266,6 +269,16 @@ export interface SimSnapshot {
   nav2_mhz?: number;
   squawk?: string;
   transponder_mode?: number;
+  altitude_true_msl_ft?: number | null;
+  altitude_indicated_ft?: number | null;
+  engine1_n1_pct?: number | null;
+  engine2_n1_pct?: number | null;
+  reverser1_engaged?: boolean | null;
+  reverser2_engaged?: boolean | null;
+  lvar_status?: string;
+  aircraft_profile_id?: string;
+  metric_availability?: Record<string, boolean>;
+  metric_sources?: Record<string, string>;
   lvars?: Record<string, number>;
 }
 
@@ -347,20 +360,19 @@ export interface LandingMetrics {
   stabilized_500ft: boolean | null;
 }
 
-export type TraceSample = [
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-];
+export type TraceSample = Array<number | null>;
+export interface RecordingCheckpoint {
+  schema: 2;
+  departure: PhaseTraceSegment;
+  approach_landing: PhaseTraceSegment;
+  whole_flight?: PhaseTraceSegment;
+  lvar_events: Array<{timestamp_utc: string; values: Record<string, number | null>}>;
+  lvar_previous: Record<string, number>;
+  quality: Record<string, unknown>;
+  cooldowns: Array<[string, number]>;
+  unexpected_fuel_added_kg: number;
+  engine_state?: {previous:SimSnapshot|null;max_altitude:number;min_approach:number|null;climbed_after_landing:boolean;touchdown_ms:number|null};
+}
 
 export interface PhaseTraceSegment {
   sample_hz: number;
@@ -394,4 +406,8 @@ export interface PersistedFlightSession {
   rule_events: RuleEvent[];
   departure_metrics: DepartureMetrics;
   landing_metrics: LandingMetrics;
+  recording?: RecordingCheckpoint;
+  monitor?: {events: AircraftActionEvent[]; previous: Array<[string,string]>};
+  pending_finish_payload?: Record<string, unknown>;
+  api_base_url?: string;
 }
