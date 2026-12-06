@@ -82,6 +82,12 @@ Preferences → Aircraft connection shows the detected profile, actual companion
 4. *(Optional, Tablet EFB)* Open **Preferences (gear icon)** → **Start Tablet Browser Server**, allow Private/Home Wi-Fi access if Windows Firewall prompts, and open the displayed `http://192.168.x.x:17890` URL on your tablet.
 5. *(Optional, Hoppie AOC)* Add your Hoppie logon code in **Preferences** for automatic cockpit loadsheets, arrival gate assignments, D-ATIS, and CPDLC replies.
 
+## Connection and saved settings
+
+In the upcoming v0.2.8 build, open **Settings → Aircraft & simulator → Airline connection** to change the airline URL or pilot API key. **Save & reconnect** verifies the connection first. Keep **Remember API key on this PC** enabled to reconnect automatically next time, or disable it to keep the key only for the session. Connection changes are blocked while a flight needs finishing or recovery.
+
+General preferences save on the device and survive normal restarts and updates. Existing saved credentials and Hoppie settings are retained. Preferences that older releases never saved cannot be restored retroactively.
+
 ## Automatic updates
 
 Starting with v0.2.7, the Windows app checks for updates at startup and every six hours. Signed packages download in the background and install on the next safe app restart, or through **Restart & install**. Active, starting, interrupted and unsubmitted recordings prevent installation. Preferences also provides a manual check and retry.

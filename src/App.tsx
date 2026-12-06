@@ -22,6 +22,8 @@ import {
   VolumeX,
 } from "lucide-react";
 import brand from "../brand.config.json";
+import {ConnectionSettings} from "./components/ConnectionSettings";
+import {defaultPreferences,loadPreferences,savePreferences,loadConnection,saveConnection,verifyAndSaveConnection,normalizeApiUrl,type AirlineConnection} from "./services/preferences";
 import { WorkspaceTabs, type DeckTab } from "./components/WorkspaceTabs";
 import { FlightMap } from "./components/FlightMap";
 import { SettingsWorkspace } from "./components/SettingsWorkspace";
@@ -145,24 +147,13 @@ async function openExternalUrl(url: string) {
 }
 
 export function App() {
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [apiBaseUrl, setApiBaseUrl] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("jgo_acars_creds_v1") || "null");
-      return saved?.apiBaseUrl || brand.defaultApiBaseUrl;
-    } catch {
-      return brand.defaultApiBaseUrl;
-    }
-  });
-  const [apiKey, setApiKey] = useState(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("jgo_acars_creds_v1") || "null");
-      return saved?.apiKey || "";
-    } catch {
-      return "";
-    }
-  });
-  const [rememberKey, setRememberKey] = useState(true);
+  const [initialPreferences]=useState(()=>{try{return loadPreferences(localStorage);}catch{return {...defaultPreferences};}});
+  const [initialConnection]=useState(()=>{try{return loadConnection(localStorage,brand.defaultApiBaseUrl,initialPreferences.rememberKey);}catch{return {apiBaseUrl:brand.defaultApiBaseUrl,apiKey:"",rememberKey:initialPreferences.rememberKey};}});
+  const [preferencesError,setPreferencesError]=useState<string|null>(null);
+  const [theme,setTheme]=useState(initialPreferences.theme);
+  const [apiBaseUrl,setApiBaseUrl]=useState(initialConnection.apiBaseUrl);
+  const [apiKey,setApiKey]=useState(initialConnection.apiKey);
+  const [rememberKey,setRememberKey]=useState(initialPreferences.rememberKey);
   const [adapter, setAdapter] = useState<BackendAdapter | null>(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
 
@@ -193,17 +184,17 @@ export function App() {
   const [detectedStand, setDetectedStand] = useState<string | null>(null);
 
   const [pilotComment, setPilotComment] = useState("");
-  const [autoStart, setAutoStart] = useState(false);
-  const [autoFile, setAutoFile] = useState(false);
+  const [autoStart, setAutoStart] = useState(initialPreferences.autoStart);
+  const [autoFile, setAutoFile] = useState(initialPreferences.autoFile);
   const [diagCopied, setDiagCopied] = useState(false);
   const [showPreflight, setShowPreflight] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [showMap, setShowMap] = useState(true);
+  const [showMap, setShowMap] = useState(initialPreferences.showMap);
   const [miniMode, setMiniMode] = useState(false);
-  const [alwaysOnTop, setAlwaysOnTop] = useState(false);
-  const [audioEnabled, setAudioEnabled] = useState(true);
-  const [simProvider, setSimProvider] = useState<"msfs" | "xplane">("msfs");
-  const [discordRpcEnabled, setDiscordRpcEnabled] = useState(true);
+  const [alwaysOnTop, setAlwaysOnTop] = useState(initialPreferences.alwaysOnTop);
+  const [audioEnabled, setAudioEnabled] = useState(initialPreferences.audioEnabled);
+  const [simProvider, setSimProvider] = useState<"msfs" | "xplane">(initialPreferences.simProvider);
+  const [discordRpcEnabled, setDiscordRpcEnabled] = useState(initialPreferences.discordRpcEnabled);
 
   const [metars, setMetars] = useState<MetarEntry[]>([]);
   const [hoppieLogon, setHoppieLogon] = useState(() => {
@@ -222,13 +213,13 @@ export function App() {
     () => loadCachedAiracPack()?.airports ?? [],
   );
   const [trackCoords, setTrackCoords] = useState<Array<[number, number]>>([]);
-  const [sceneryFolder, setSceneryFolder] = useState("");
+  const [sceneryFolder, setSceneryFolder] = useState(initialPreferences.sceneryFolder);
   const [sceneryStatus, setSceneryStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const softwareUpdater=useSoftwareUpdates();
   const [confirmClose, setConfirmClose] = useState(false);
-  const [tabletMode, setTabletMode] = useState(true);
+  const [tabletMode, setTabletMode] = useState(initialPreferences.tabletMode);
   const [tabletInfo, setTabletInfo] = useState<{
     running: boolean;
     port: number;
@@ -252,56 +243,41 @@ export function App() {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
-  useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("jgo_acars_creds_v1") || "null");
-      if (saved?.apiKey && saved?.apiBaseUrl) {
-        void connect(new JgoApiAdapter(saved.apiBaseUrl, saved.apiKey), false);
-      }
-    } catch {
-      // ignore invalid saved credentials
-    }
-  }, []);
+  useEffect(()=>{
+    try{savePreferences(localStorage,{theme,autoStart,autoFile,audioEnabled,simProvider,discordRpcEnabled,sceneryFolder,showMap,tabletMode,alwaysOnTop,rememberKey});if(!rememberKey)saveConnection(localStorage,loadConnection(localStorage,brand.defaultApiBaseUrl,false));localStorage.setItem("jgo_acars_hoppie_logon",hoppieLogon);setPreferencesError(null);}
+    catch{setPreferencesError("Preferences could not be saved on this PC. Check available storage before closing ACARS.");}
+  },[theme,autoStart,autoFile,audioEnabled,simProvider,discordRpcEnabled,sceneryFolder,showMap,tabletMode,alwaysOnTop,rememberKey,hoppieLogon]);
+  useEffect(()=>{audioRef.current.enabled=audioEnabled;},[audioEnabled]);
+  useEffect(()=>{
+    if("__TAURI_INTERNALS__" in window){void import("@tauri-apps/api/core").then(async({invoke})=>{
+      await invoke("set_always_on_top",{enabled:initialPreferences.alwaysOnTop});
+      await invoke("set_window_mode",{mode:initialPreferences.tabletMode?"tablet":"compact"});
+    }).catch(()=>setError("Could not restore the saved window preferences."));}
+    if(initialConnection.apiKey)void connect(new JgoApiAdapter(initialConnection.apiBaseUrl,initialConnection.apiKey),false,initialConnection);
+  },[]);
 
-  async function connect(nextAdapter: BackendAdapter, demo = false) {
-    setBusy(true);
-    setError(null);
-    try {
-      const boot = await nextAdapter.bootstrap();
-      if (!demo && rememberKey && apiKey.trim()) {
-        try {
-          localStorage.setItem(
-            "jgo_acars_creds_v1",
-            JSON.stringify({ apiBaseUrl: apiBaseUrl.trim(), apiKey: apiKey.trim() }),
-          );
-        } catch {
-          // ignore
-        }
-      }
-      const [ruleManifest, disp, saved] = await Promise.all([
-        nextAdapter.getRules(),
-        nextAdapter.getActiveDispatch(),
-        loadInterruptedFlight(),
-      ]);
-      setAdapter(nextAdapter);
-      setIsDemoMode(demo);
-      setBootstrap(boot);
-      setRules(ruleManifest);
-      setDispatch(disp.dispatch);
-      setInterrupted(saved);
-      if (disp.site_dispatch_url) {
-        setSiteDispatchUrl(disp.site_dispatch_url);
-      }
-      if (!demo && boot.airac.pack_url) {
-        void syncAiracPackIfNeeded(boot.airac.cycle, boot.airac.pack_url, apiKey.trim()).then((pack) => {
-          if (pack) setAiracAirports(pack.airports);
-        });
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to connect to JGO API.");
-    } finally {
-      setBusy(false);
-    }
+  async function connect(nextAdapter:BackendAdapter,demo=false,connection:AirlineConnection={apiBaseUrl,apiKey,rememberKey}):Promise<boolean>{
+    setBusy(true);setError(null);
+    try{
+      const verify=async()=>{
+        const boot=await nextAdapter.bootstrap();
+        const [ruleManifest,disp,saved]=await Promise.all([nextAdapter.getRules(),nextAdapter.getActiveDispatch(),loadInterruptedFlight()]);
+        if(!demo&&saved?.api_base_url&&normalizeApiUrl(saved.api_base_url)!==normalizeApiUrl(connection.apiBaseUrl))throw new Error("Recover the saved flight using its original airline connection first.");
+        return {boot,ruleManifest,disp,saved};
+      };
+      const {boot,ruleManifest,disp,saved}=demo?await verify():await verifyAndSaveConnection(localStorage,connection,verify);
+      if(!demo){setApiBaseUrl(connection.apiBaseUrl);setApiKey(connection.apiKey);setRememberKey(connection.rememberKey);}
+      setAdapter(nextAdapter);setIsDemoMode(demo);setBootstrap(boot);setRules(ruleManifest);setDispatch(disp.dispatch);setInterrupted(saved);
+      setSiteDispatchUrl(disp.site_dispatch_url||(!demo?connection.apiBaseUrl.replace(/\/api(\/v1\/acars)?\/?$/i,""):brand.defaultSiteUrl));
+      if(!demo&&boot.airac.pack_url){void syncAiracPackIfNeeded(boot.airac.cycle,boot.airac.pack_url,connection.apiKey.trim()).then(pack=>{if(pack)setAiracAirports(pack.airports);});}
+      return true;
+    }catch(err){setError(err instanceof Error?err.message:"Failed to connect to the airline API.");return false;}
+    finally{setBusy(false);}
+  }
+  async function changeConnection(connection:AirlineConnection):Promise<boolean>{
+    if(busy||engineRef.current||interrupted||submissionState!=="idle"||pendingFinishRef.current)return false;
+    const normalized={...connection,apiBaseUrl:normalizeApiUrl(connection.apiBaseUrl),apiKey:connection.apiKey.trim()};
+    return connect(new JgoApiAdapter(normalized.apiBaseUrl,normalized.apiKey),false,normalized);
   }
 
   function flightCheckpoint(): PersistedFlightSession|null {
@@ -480,7 +456,7 @@ export function App() {
         } else {
           setSim(snap);
           if (
-            autoStart &&
+            autoStart && !busy &&
             view === "idle" &&
             dispatch &&
             snap.connected &&
@@ -497,7 +473,7 @@ export function App() {
     void poll();
     const id = window.setInterval(poll, view === "active" ? 250 : 1000);
     return () => window.clearInterval(id);
-  }, [bootstrap, view, isDemoMode, activePirepId, simProvider, autoStart]);
+  }, [bootstrap, view, isDemoMode, activePirepId, simProvider, autoStart, busy]);
 
   // Auto-check JGO every 30s when idle with no booked flight
   useEffect(() => {
@@ -667,7 +643,7 @@ export function App() {
   }
 
   async function handleStartFlight() {
-    if (!adapter || !dispatch || !bootstrap || !rules) return;
+    if (busy || !adapter || !dispatch || !bootstrap || !rules) return;
     setBusy(true);
     setError(null);
     let flightStarted=false,reserved=false;
@@ -1054,7 +1030,7 @@ export function App() {
       {!bootstrap ? (
         <form className="connection-screen efb-connect-screen" onSubmit={(event) => {
           event.preventDefault();
-          if (!busy && apiKey.trim()) void connect(new JgoApiAdapter(apiBaseUrl, apiKey.trim()), false);
+          if (!busy && apiKey.trim()) {try{const url=normalizeApiUrl(apiBaseUrl);void connect(new JgoApiAdapter(url,apiKey.trim()),false,{apiBaseUrl:url,apiKey:apiKey.trim(),rememberKey});}catch(error){setError(error instanceof Error?error.message:"Invalid airline URL.");}}
         }}>
           <div className="connection-symbol" aria-hidden="true"><Plane size={32} strokeWidth={1.4} /></div>
           <div>
@@ -1223,8 +1199,9 @@ export function App() {
             </div>
           )}
 
-          {showSettings && <SettingsWorkspace context={`${brand.airlineName} · AIRAC ${bootstrap.airac.cycle}`} onClose={()=>setShowSettings(false)} sections={[
- {id:"connection",label:"Aircraft & simulator",description:"Choose your simulator and review the readings ACARS is receiving.",content:<>
+          {showSettings && <SettingsWorkspace context={`${brand.airlineName} · AIRAC ${bootstrap.airac.cycle}`} onClose={()=>setShowSettings(false)} notice={preferencesError} sections={[
+ {id:"connection",label:"Aircraft & simulator",description:"Manage airline access, your simulator and the readings ACARS is receiving.",content:<>
+ <ConnectionSettings connection={{apiBaseUrl,apiKey,rememberKey}} busy={busy} blocked={view==="active"||Boolean(interrupted)||submissionState!=="idle"||Boolean(pendingFinishRef.current)} onSave={changeConnection}/>
               <div className="row settings-provider">
                 <button
                   type="button"
@@ -1316,11 +1293,6 @@ export function App() {
                   onChange={(e) => {
                     const val = e.target.value;
                     setHoppieLogon(val);
-                    try {
-                      localStorage.setItem("jgo_acars_hoppie_logon", val);
-                    } catch {
-                      // ignore
-                    }
                   }}
                 />
               </div>

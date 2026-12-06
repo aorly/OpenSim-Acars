@@ -29,3 +29,9 @@ These update signatures are not Windows Authenticode signing. Windows SmartScree
 ## Validation and limits
 
 Automated checks cover modified-byte rejection, trusted release sources, saved/corrupt journal blocking and the flight-start/install race. UI fixtures exercise downloading, ready, blocked, failed and browser-only states without executing an installer. A successful signed build and public release-feed check validate distribution; a later real-version upgrade remains an end-to-end acceptance check. Never simulate an upgrade by replacing production assets or interrupting a real flight.
+
+## Saved preferences
+
+From the upcoming 0.2.8 build, general preferences use a stable, version-independent local key (opensim_acars_preferences_v1). The app identity remains org.opensim.acars and normal updates do not reset this storage. Theme, automation, audio, simulator, Discord, scenery folder, map visibility, regular window mode, pin and remember-key preference are restored at startup. Existing jgo_acars_creds_v1 and jgo_acars_hoppie_logon entries are retained, so already saved credentials and communications settings are not renamed or discarded. Earlier versions did not persist many general preferences, so previously unsaved in-memory choices cannot be recovered retroactively.
+
+Settings → Aircraft & simulator → Airline connection edits the URL and masked API key. Save & reconnect verifies the new airline before committing it. Root site URLs use /api/v1/acars; custom paths remain intact. Connection changes are blocked while a flight is active, interrupted or awaiting submission. Remember API key is optional; when disabled on save, only the URL is retained. Storage failures are shown and do not claim a successful connection save. Updating is distinct from uninstalling or deliberately clearing app/browser data, which can remove saved settings.

@@ -616,3 +616,16 @@ summary { cursor:pointer;color:var(--pilot-ink-muted);font-size:12px; }
 .log-times dt { font-size:12px;color:var(--pilot-ink-muted); }
 .log-times dd { margin:6px 0 0;font-size:15px;font-weight:600; }
 @media (max-width:740px) { .log-times { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+.settings-airline-connection { background:var(--pilot-surface-subtle);border-radius:12px;padding:16px 18px; }
+.settings-airline-connection summary { display:flex;align-items:center;gap:12px;cursor:pointer;min-height:36px;color:var(--pilot-ink); }
+.settings-airline-connection summary strong { font-size:14px;font-weight:600; }
+.settings-airline-connection summary small { display:block;color:var(--pilot-ink-muted);font-size:12px;overflow-wrap:anywhere; }
+.settings-airline-connection[open] summary { margin-bottom:18px; }
+.settings-airline-connection .stack { gap:16px; }
+.settings-airline-connection p { margin:0;font-size:12px; }
+.settings-airline-connection .settings-toggle-row { background:var(--pilot-surface); }
+.settings-airline-connection .field input { background:var(--pilot-surface)!important; }
+.settings-airline-connection .btn { align-self:flex-start; }
+.connection-feedback { margin:0;color:var(--pilot-success-ink);font-size:12px;overflow-wrap:anywhere; }
+.connection-feedback.error { color:var(--pilot-danger-ink); }
