@@ -35,7 +35,7 @@ OpenSim ACARS follows a **site-first, neutral-telemetry** architecture:
 | **Mini Bar** | `560 × 128` | Ultra-slim always-on-top telemetry strip during cruise |
 | **Tablet EFB Mode** | `1180 × 780` (in-app) & **LAN Browser** (`http://<LAN-IP>:17890`) | Full 5-stage EFB on a second monitor, iPad, or Android tablet (with one-tap **Mini App** fallback) |
 
-### 2. Skybook-Inspired Tablet EFB (In-App & Built-In LAN Server)
+### 2. Tablet Flight Workspace (In-App & Built-In LAN Server)
 Start the built-in Rust HTTP server from **Preferences → Tablet EFB Browser (LAN)** and open `http://<YOUR-PC-IP>:17890` in Safari or Chrome on any tablet on the same Wi-Fi — no cloud relay or external app required:
 
 - **Summary (SimBrief Loadsheet):** Flight #, Aircraft/Registration, Stand, From → To (RWY / SID / STAR / Alternate), STD/STA & ETE, Cruise FL & ISA deviation, **SimBrief Loadsheet & Weights** (`PAX`, `Cargo`, `Payload`, `Est ZFW`, `Est TOW`, `Est LDW`), and **SimBrief Fuel Order** (`Block`, `Trip`, `Taxi`, `Reserve`, `Alternate`, `Takeoff`, `Landing`, `Extra`).
@@ -43,12 +43,12 @@ Start the built-in Rust HTTP server from **Preferences → Tablet EFB Browser (L
   - Left airfield sidebar (`DEP` / `ARR` / `ALTN`) with color-coded `VFR` / `MVFR` / `IFR` / `LIFR` flight-category dots.
   - Live **METAR & TAF** (routed via Rust native HTTP to avoid CORS, with SimBrief OFP weather fallback) and a **`Raw` | `Decode`** segmented toggle (wind, visibility, clouds, temp/dewpoint, QNH, category).
   - **Full SimBrief OFP Document** viewer with live line filtering and one-click copy.
-- **Interactive Map + Lido-Style Vertical & Terrain Profile:**
+- **Interactive Map + Vertical Flight & Terrain Profile:**
   - CARTO Dark/Voyager raster basemap (reusing the VA's CARTO key) or PMTiles vector basemap.
   - Guaranteed 60 FPS projected SVG **AIRAC / SimBrief route line**, waypoint dots, SID/STAR highlighting, and live green flown track.
   - **WX Radar** overlay — live global NEXRAD aviation precipitation radar (RainViewer color scheme 6).
   - **Company Traffic** overlay — live VA pilots currently flying (`/api/acars`), with directional aircraft markers and hover tooltips (callsign, aircraft, pilot, FL/alt, GS, route).
-  - **Lido-Style Vertical & Terrain Profile** — real **Copernicus 90m DEM terrain silhouette** (Open-Meteo Elevation API), SimBrief **MORA** clearance line, planned Climb/TOC/Cruise/TOD/Descent profile, waypoint ticks, and live aircraft position dot.
+  - **Vertical Flight & Terrain Profile** — real **Copernicus 90m DEM terrain silhouette** (Open-Meteo Elevation API), SimBrief **MORA** clearance line, planned Climb/TOC/Cruise/TOD/Descent profile, waypoint ticks, and live aircraft position dot.
 - **Auto L-Var & SimVar Checklists:** 8 flight-phase checklists (*Preflight, Before Start, Before Taxi, Before Takeoff, Climb/Cruise, Approach, After Landing, Shutdown*) that auto-select your active phase, auto-verify items with a green `AUTO` pill from live aircraft telemetry, and support manual tap-to-toggle overrides.
 - **Flight Log:** Pushback QNH vs METAR verification, Rotation/Takeoff Wind, Touchdown/Bounce summary, `+`/`-` rule events, and chronological switch/flap/gear/GSX/phase log.
 
@@ -167,8 +167,8 @@ Pushing a semantic version tag (`v*`, e.g. `git tag v0.2.5 && git push origin v0
 │   ├── App.tsx                     # Main app shell, polling loop, Hoppie AOC, Settings
 │   ├── components/
 │   │   ├── FlightMap.tsx           # MapLibre GL + SVG route overlay + WX Radar + Company Traffic
-│   │   ├── VerticalProfile.tsx     # Lido-style vertical & Copernicus 90m DEM terrain profile
-│   │   ├── TabletEfbView.tsx       # 5-stage Skybook-inspired in-app Tablet EFB
+│   │   ├── VerticalProfile.tsx     # Vertical flight and terrain profile
+│   │   ├── TabletEfbView.tsx       # 5-stage in-app tablet flight workspace
 │   │   └── mapStyle.ts             # CARTO Dark/Voyager & PMTiles basemap styles
 │   ├── engine/
 │   │   ├── flightEngine.ts         # OOOI state machine, rule evaluator, HD traces, landing math

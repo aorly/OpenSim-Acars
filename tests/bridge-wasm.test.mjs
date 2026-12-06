@@ -13,7 +13,8 @@ test('compiled simulator module reads real zeros, marks missing vars and never c
  env.SimConnect_CallDispatch=(_,fn)=>{callback=fn;return 0;};
  env.check_named_variable=p=>{existsCount++;return string(p)==='S_MIP_PARKING_BRAKE'?42:-1;};
  env.get_named_variable_value=id=>{assert.equal(id,42);readCount++;return 0;};
- env.SimConnect_SetClientData=(_,channel,definition,flags,reserved,size,p)=>{packet=new Uint8Array(instance.exports.memory.buffer).slice(p,p+size);return 0;};
+ env.SimConnect_MapClientDataNameToID=(_,p,id)=>{assert.equal(string(p),"OpenSimACARS.ReadOnly.LVars.V1");assert.equal(id,1);return 0;};
+ env.SimConnect_SetClientData=(_,channel,definition,flags,reserved,size,p)=>{assert.equal(channel,1);assert.equal(definition,1);packet=new Uint8Array(instance.exports.memory.buffer).slice(p,p+size);return 0;};
  instance=new WebAssembly.Instance(module,{env});instance.exports.module_init();
  assert.equal(typeof callback,'number');
  const ptr=8192,view=new DataView(instance.exports.memory.buffer);
@@ -33,4 +34,15 @@ test('compiled simulator module reads real zeros, marks missing vars and never c
  assert.equal(existsCount,names.length);assert.equal(readCount,1);
  for(let i=0;i<names.length;i++){const value=wire.getFloat64(16+8*i,true);if(names[i]==='S_MIP_PARKING_BRAKE')assert.equal(value,0);else assert.ok(Number.isNaN(value));}
  instance.exports.module_deinit();
+});
+
+// Guard the native bridge boundary as well as the compiled companion above.
+test('native simulator readers import only the telemetry API surface',()=>{
+ const allowed=new Set(['SimConnect_Open','SimConnect_Close','SimConnect_AddToDataDefinition','SimConnect_RequestDataOnSimObject','SimConnect_GetNextDispatch','SimConnect_MapClientDataNameToID','SimConnect_AddToClientDataDefinition','SimConnect_RequestClientData','SimConnect_SetClientData']);
+ for(const name of ['simconnect.rs','read_only_lvars.rs','mobiflight.rs']){
+  const source=fs.readFileSync(new URL('../src-tauri/src/sim/'+name,root),'utf8');
+  const imports=[...source.matchAll(/b"(SimConnect_[^"]+)"/g)].map(m=>m[1]);
+  assert.ok(imports.length,'reader imports must be found');
+  for(const api of imports)assert.ok(allowed.has(api),`${name}: review unexpected simulator API ${api}`);
+ }
 });

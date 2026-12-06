@@ -10,16 +10,12 @@ The main app is now an EFB-sized workspace, superseding the earlier requirement 
 
 The running EFB was inspected during a real LPPR → LFML flight in descent. Only navigation was used; no real flight was started, cancelled or filed. The header repeated Mini/Compact controls already available in the global toolbar. Summary shortcuts repeated Map and Checklist destinations in the bottom navigation. Flight, schedule, loadsheet and fuel cards had similar visual weight, with substantial empty space beneath them. A prominent live score competed with the flight itself. The summary did not expose a concise live altitude/groundspeed/vertical-speed reading. The summary's percentage used direct airport distance rather than along-route distance; it should not imply actual route completion.
 
-## Real reference products
+## Operational interaction principles
 
-These are references for interaction and hierarchy, not licensed assets to copy or proof that this simulator client is a certified EFB.
-
-| Reference | Verified source | Useful pattern for this app |
-| --- | --- | --- |
-| ForeFlight Mobile | https://www.foreflight.com/products/foreflight-mobile/ | Maps, procedures, airport diagrams and layers in one coherent workspace. Keep map navigation and context together. |
-| Lufthansa Systems Lido mPilot | https://www.lhsystems.com/solutions/pilot-applications/lido-mpilot | Integrated navigation/briefing workflow. Give map context and selected operational information stable positions. |
-| FlyByWire flyPad | https://docs.flybywiresim.com/aircraft/common/flypados3/dashboard/ | Weather, pinned charts and phase-specific checklist access. Surface useful tasks for the current phase without silently moving the user's page. |
-| TFDi smartCARS 3 | https://docs.tfdidesign.com/smartcars/user-guide/plugins/flight-tracking | Explicit flight tracking and recovery flows. Make recording, interrupted-flight recovery and submission state unambiguous. |
+- Keep maps, procedures, airfield context and layers in one coherent workspace.
+- Give navigation, briefing and selected operational information stable positions.
+- Make weather and phase-specific checklists easy to reach without automatically moving the user's page.
+- Clearly distinguish recording, interrupted-flight recovery and submission states.
 
 ## Implemented first pass
 
