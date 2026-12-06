@@ -9,6 +9,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LvarDiagnostics {
+    pub source: String,
+    pub companion_status: String,
+    pub mobiflight_status: String,
+    pub configured_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SimSnapshot {
     pub connected: bool,
     pub simulator: String,
@@ -79,6 +87,8 @@ pub struct SimSnapshot {
     pub reverser2_engaged: Option<bool>,
     #[serde(default)]
     pub lvar_status: String,
+    #[serde(default)]
+    pub lvar_diagnostics: Option<LvarDiagnostics>,
     pub lvars: HashMap<String, f64>,
 }
 
@@ -147,6 +157,7 @@ impl Default for SimSnapshot {
             reverser1_engaged: None,
             reverser2_engaged: None,
             lvar_status: String::from("unavailable"),
+            lvar_diagnostics: None,
             lvars: HashMap::new(),
         }
     }
@@ -159,3 +170,11 @@ pub trait SimProvider: Send + Sync {
 
 pub use simconnect::SimConnectProvider;
 pub use xplane::XPlaneUdpProvider;
+
+#[cfg(test)] mod compatibility_tests {
+    use super::*;
+    #[test] fn older_snapshot_without_bridge_diagnostics_is_readable() {
+        let mut old=serde_json::to_value(SimSnapshot::default()).unwrap();old.as_object_mut().unwrap().remove("lvar_diagnostics");
+        let restored:SimSnapshot=serde_json::from_value(old).unwrap();assert!(restored.lvar_diagnostics.is_none());
+    }
+}

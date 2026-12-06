@@ -64,10 +64,13 @@ Configure your Hoppie logon code in **Preferences** to turn OpenSim ACARS into a
 - **X-Plane 11 & X-Plane 12:** Native UDP telemetry receiver (`127.0.0.1:49003`).
 - **35+ Bundled Aircraft Profiles:** Auto-matched by aircraft `TITLE` with a recursive boolean rule evaluator (`all` / `any` / `not`, 8 comparison/bitmask operators, `"ignore"` support, and documented SimVar mappings. Missing profile-dependent switch readings remain unavailable and cannot trigger an OFF-state penalty).
 
+### Aircraft compatibility
+Preferences → Aircraft connection shows the detected profile, actual companion/fallback source, received profile/GSX variables and unavailable inputs. Optional cockpit observations are stored locally for that aircraft and app version. They do not certify a complete flight or change scoring. See [the aircraft validation ledger](docs/AIRCRAFT_VALIDATION.md).
+
 ### 5. Precision Flight Engine & Quality of Life
 - **Full OOOI State Machine:** `Boarding` → `Pushback` → `Taxi` → `Takeoff` → `Climb` → `Cruise` → `Descent` → `Approach` → `Go Around` → `Landing` → `Taxi` → `On Blocks`.
 - **High-Detail Flight Metrics:** Pushback QNH vs METAR, aircraft-only VR vs rotation IAS, liftoff IAS/pitch & takeoff wind, 2-second peak landing G-force window, runway threshold distance & centerline offset, multi-touch/bounce & go-around tracking, turbulence + seatbelt monitoring, and versioned departure/approach/rollout traces sampled by the current 250 ms companion poll (normally about 4 Hz; actual median cadence is reported), plus whole-flight systems samples every five seconds.
-- **Safety & Reliability:** Serialized durable current/previous checkpoints (with legacy JSONL recovery), retained submission payloads until the site acknowledges trace storage, process-lifetime SimConnect DLL loading, close-during-flight confirmation guard, Windows System Tray hide/restore, Always-on-Top Pin, Cabin PA chimes, Discord Rich Presence, MSFS `UserCfg.opt` scenery scanner, built-in Demo Flight mode, and GitHub Releases update checker.
+- **Safety & Reliability:** Serialized durable current/previous checkpoints (with legacy JSONL recovery), retained submission payloads until the site acknowledges trace storage, process-lifetime SimConnect DLL loading, close-during-flight confirmation guard, Windows System Tray hide/restore, Always-on-Top Pin, Cabin PA chimes, Discord Rich Presence, MSFS `UserCfg.opt` scenery scanner, built-in Demo Flight mode, and signed in-app updates with flight-safe installation.
 
 ---
 
@@ -78,6 +81,12 @@ Configure your Hoppie logon code in **Preferences** to turn OpenSim ACARS into a
 3. *(Recommended for aircraft/GSX switch telemetry)* Install the [read-only telemetry companion](msfs-bridge/README.md) in your active MSFS `Community` folder and restart MSFS. It checks all configured names for existence; only variables actually supplied by your aircraft/add-ons are recorded. The MobiFlight WASM Module remains a fallback, but its version 1.0.1 listing is limited to the first 1,000 simulator variables.
 4. *(Optional, Tablet EFB)* Open **Preferences (gear icon)** → **Start Tablet Browser Server**, allow Private/Home Wi-Fi access if Windows Firewall prompts, and open the displayed `http://192.168.x.x:17890` URL on your tablet.
 5. *(Optional, Hoppie AOC)* Add your Hoppie logon code in **Preferences** for automatic cockpit loadsheets, arrival gate assignments, D-ATIS, and CPDLC replies.
+
+## Automatic updates
+
+Starting with v0.2.6, the Windows app checks for updates at startup and every six hours. Signed packages download in the background and install on the next safe app restart, or through **Restart & install**. Active, starting, interrupted and unsubmitted recordings prevent installation. Preferences also provides a manual check and retry.
+
+**Install v0.2.6 manually once if you currently use v0.2.5 or older.** Those versions cannot install this updater automatically. The configured GitHub release repository must be public for pilots to download without a GitHub account. Maintainers: see [release signing and recovery](docs/UPDATES.md).
 
 ---
 

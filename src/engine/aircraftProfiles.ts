@@ -33,6 +33,7 @@ export interface AcarsAircraftProfile {
     priority?: number;
   };
   match?: AcarsMatchClause[][];
+  disabled?: Record<string, boolean>;
   mappings?: {
     flapNames?: Array<{ value: number; label: string }>;
   };
@@ -238,6 +239,7 @@ export class AircraftActionMonitor {
 
     const features = this.profile.features ?? {};
     for (const [key] of Object.entries(FEATURE_LABELS)) {
+      if(this.profile.disabled?.[key])continue;
       const rules = features[key];
       let val: boolean | number | string | null = null;
       if (rules) {
@@ -397,19 +399,21 @@ function fallbackBool(key: string, snap: SimSnapshot): boolean | null {
   }
 }
 
+const FEATURE_METRICS:Record<string,string>={APU:"apu_on",Autopilot:"autopilot_on",Battery:"battery_on",ExternalPower:"external_power_on",ParkingBrakes:"parking_brake",Seatbelts:"seatbelts_on",BeaconLights:"beacon_lights_on",LandingLights:"landing_lights_on",NavigationLights:"nav_lights_on",StrobeLights:"strobe_lights_on",TaxiLights:"taxi_lights_on",Packs:"packs_on",AntiIce:"anti_ice_on",WingAntiIce:"wing_anti_ice_on"};
+
 /** Rules, action log and traces consume this same normalized aircraft state. */
 export function normalizeAircraftSnapshot(snap: SimSnapshot, profile=matchAircraftProfile(snap.aircraft_title??"",snap.simulator.includes("xplane")?"xplane":"msfs")): SimSnapshot {
   const next={...snap,aircraft_profile_id:profile.meta.id,metric_availability:{...snap.metric_availability},metric_sources:{...snap.metric_sources}};
   const out=next as unknown as Record<string,unknown>;
-  const mapping:Record<string,string>={APU:"apu_on",Autopilot:"autopilot_on",Battery:"battery_on",ExternalPower:"external_power_on",ParkingBrakes:"parking_brake",Seatbelts:"seatbelts_on",BeaconLights:"beacon_lights_on",LandingLights:"landing_lights_on",NavigationLights:"nav_lights_on",StrobeLights:"strobe_lights_on",TaxiLights:"taxi_lights_on",Packs:"packs_on",AntiIce:"anti_ice_on",WingAntiIce:"wing_anti_ice_on"};
+
   for(const [key,val] of Object.entries(snap)) if(typeof val==="number"||typeof val==="boolean") {
     next.metric_availability[key]=typeof val==="boolean"||Number.isFinite(val);next.metric_sources[key]="simulator";
   }
-  for(const [feature,key] of Object.entries(mapping)) {
+  for(const [feature,key] of Object.entries(FEATURE_METRICS)) {
     const rules=profile.features?.[feature];if(!rules)continue;
     const needed=new Set<string>();rules.forEach(r=>collectLvars(r.if,needed));
     const actual=evalFeature(rules,snap);
-    if(actual==="ignore"||(needed.size>0&&actual===null)) {
+    if(profile.disabled?.[feature]||actual==="ignore"||(needed.size>0&&actual===null)) {
       next.metric_availability[key]=false;next.metric_sources[key]="unavailable";out[key]=undefined;
     } else if(typeof actual==="boolean") {out[key]=actual;next.metric_availability[key]=true;next.metric_sources[key]=needed.size?"aircraft_lvar":"simulator";}
   }
@@ -426,4 +430,50 @@ export function normalizeAircraftSnapshot(snap: SimSnapshot, profile=matchAircra
   if(profile.meta.id.includes("a32nx")||profile.meta.id.includes("fbw"))selected.add("A32NX_AIRLINER_VR_SPEED");
   next.lvars=Object.fromEntries(Object.entries(snap.lvars??{}).filter(([key,val])=>(selected.has(key)||key.startsWith("FSDT_GSX_"))&&Number.isFinite(val)));
   return next;
+}
+
+
+export interface AircraftCompatibilityReading {
+  id: string; label: string; available: boolean; disabled: boolean;
+  value: number | boolean | null; unit: string; source: string; reason: string;
+}
+
+/** A transport heartbeat never proves that an aircraft-specific switch is available. */
+export function describeAircraftCompatibility(snap: SimSnapshot, demo=false) {
+  const profile=BUNDLED_PROFILES.find(p=>p.meta.id===snap.aircraft_profile_id)
+    ??matchAircraftProfile(snap.aircraft_title??"",snap.simulator.includes("xplane")?"xplane":"msfs");
+  const isDemo=demo||snap.simulator.toLowerCase().includes("demo");
+  const live=snap.connected&&!isDemo;
+  const inactiveReason=isDemo?"Demo readings are not live":"Simulator not connected";
+  const expected=new Set<string>();
+  const rows:AircraftCompatibilityReading[]=[];
+  if(profile.meta.id.startsWith("fenix")) {expected.add("S_FC_CAPT_EFIS_BARO_STD");expected.add("S_PED_SPOILER_ARM");}
+  for(const [id,label,unit] of [["altitude_msl_ft","Altitude","ft"],["ias_kt","Airspeed","kt"],["fuel_kg","Fuel","kg"],["gs_kt","Groundspeed","kt"],
+    ["flaps_index","Flap position","index"],["gear_down","Gear down",""],["spoilers_armed","Spoilers armed",""],["baro_std","STD barometer mode",""]]) {
+    const value=(snap as unknown as Record<string,unknown>)[id];
+    const available=live&&(typeof value==="boolean"||typeof value==="number"&&Number.isFinite(value))&&snap.metric_availability?.[id]!==false;
+    rows.push({id,label,unit,available,disabled:false,value:available?value as number|boolean:null,source:snap.metric_sources?.[id]==="aircraft_lvar"?"Aircraft variable":"Simulator",reason:live?"Not received":inactiveReason});
+  }
+  function unsupported(c:AcarsFeatureCondition|undefined):boolean {
+    if(!c)return false;
+    if(c.all?.some(unsupported)||c.any?.some(unsupported)||c.not&&unsupported(c.not))return true;
+    return Boolean(c.address&&c.kind!=="lvar"&&readVar(c,snap)===undefined);
+  }
+  for(const [feature,rules] of Object.entries(profile.features??{})) {
+    const needed=new Set<string>();rules.forEach(r=>collectLvars(r.if,needed));
+    const disabled=profile.disabled?.[feature]===true||evalFeature(rules,snap)==="ignore";
+    if(!disabled)needed.forEach(n=>expected.add(n));
+    const value=evalFeature(rules,snap),metric=FEATURE_METRICS[feature];
+    const missing=[...needed].some(n=>!Number.isFinite(snap.lvars?.[n]));
+    const unsupportedInput=rules.some(r=>unsupported(r.if));
+    const available=live&&!disabled&&!missing&&!unsupportedInput&&(typeof value==="boolean"||typeof value==="number"&&Number.isFinite(value))&&(!metric||snap.metric_availability?.[metric]!==false);
+    rows.push({id:"feature:"+feature,label:FEATURE_LABELS[feature]??feature,unit:"",available,disabled,
+      value:available?value as number|boolean:null,source:needed.size?"Aircraft variable":"Simulator",
+      reason:disabled?"Disabled by aircraft profile":!live?inactiveReason:unsupportedInput?"Input not supported by this connection":missing?"Aircraft variable not received":"Reading unavailable"});
+  }
+  const received=[...expected].filter(n=>Number.isFinite(snap.lvars?.[n]));
+  const gsx=Object.keys(snap.lvars??{}).filter(n=>n.startsWith("FSDT_GSX_")&&Number.isFinite(snap.lvars?.[n]));
+  return {profile,live,demo:isDemo,rows,
+    available:rows.filter(r=>r.available).length,expectedLvars:expected.size,receivedLvars:live?received.length:0,gsxLvars:live?gsx.length:0,
+    generic:(profile.meta.priority??0)<=1,diagnostics:snap.lvar_diagnostics??null};
 }

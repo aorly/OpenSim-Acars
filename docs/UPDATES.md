@@ -1,0 +1,31 @@
+# Signed Windows updates
+
+## Pilot behavior
+
+Install v0.2.6 manually once from GitHub Releases. Earlier versions only offer a browser-based check. From v0.2.6 onward, ACARS checks at startup and every six hours and downloads a newer signed installer in the background. Downloads do not end flights. A verified package is retained in the app cache and installed on the next safe restart, or with Restart & install.
+
+An active or starting flight blocks installation in the native layer. Any nonempty current, previous, next or legacy recording also blocks it, including a corrupt recording that needs recovery. Finish and successfully submit, or deliberately cancel through the normal flight workflow. Do not delete recordings to bypass this safeguard. Installation may show a Windows permission prompt and then reopen ACARS.
+
+Preferences provides Check for updates. Download/service/signature failures remain visible and retryable; they are not reported as an up-to-date app. No GitHub token is stored in the app. The configured repository must be public, with published non-prerelease assets.
+
+## Release pipeline
+
+Use a new semantic app version in package.json/package-lock.json, brand.config.json, Cargo.toml/Cargo.lock and tauri.conf.json. Commit and tag vX.Y.Z. The Windows workflow tests recordings/profiles/native guards, builds installers, signs updater artifacts, publishes latest.json and attaches the MSFS companion. The feed prefers NSIS on Windows. Do not modify a published signed package or replace an existing version with different bytes.
+
+Local maintainer build: npm run build:signed. CI receives TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD through encrypted GitHub Actions secrets. Ordinary development uses npm run tauri dev. For a differently branded release, use that airline's repository, its own signing key and corresponding public key.
+
+The embedded public key and mandatory signed-version binding must remain consistent across releases. Update packages are restricted to HTTPS release-download URLs in the configured repository; downloaded and cached bytes are verified before installer launch. Direct JavaScript updater permissions are intentionally absent, keeping installation behind the native flight guard.
+
+## Key backup and recovery
+
+The owner-approved signing identity was generated on 6 December 2026. A password-encrypted private key and its public key are outside the repository at C:/Users/andre/.tauri/opensim-acars/. The password backup is protected with Windows DPAPI for the current Windows user. No private key or password belongs in Git, logs, release assets or chat.
+
+Preserve a secure, portable offline backup before reinstalling Windows or moving machines. Copying the DPAPI file alone is insufficient on a different Windows account/machine; the owner must arrange secure recovery of the password as well. Encrypted GitHub Actions secrets cannot be read back. Losing the signing identity means installed apps cannot trust a newly generated key: distribute a new manually installed bootstrap version rather than disabling verification.
+
+The local signer helper decrypts the password only into process memory. Repository visibility changes must never expose private keys; the public key and benign signed test fixture are intentionally safe to publish.
+
+These update signatures are not Windows Authenticode signing. Windows SmartScreen/reputation prompts remain possible.
+
+## Validation and limits
+
+Automated checks cover modified-byte rejection, trusted release sources, saved/corrupt journal blocking and the flight-start/install race. UI fixtures exercise downloading, ready, blocked, failed and browser-only states without executing an installer. A successful signed build and public release-feed check validate distribution; a later real-version upgrade remains an end-to-end acceptance check. Never simulate an upgrade by replacing production assets or interrupting a real flight.

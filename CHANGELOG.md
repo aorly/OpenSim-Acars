@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.6 — 2026-12-06
+
+- Added mandatory signature and signed-version verification for in-app Windows updates, background downloads, durable package recovery and installation on a safe restart.
+- Added native flight-start/install interlocking and conservative saved-recording checks. Pending flights and submissions defer installation; failed downloads can be retried.
+- Added update progress, restart and retry controls, plus automatic checks at startup and every six hours.
+- Added an aircraft compatibility panel showing the real companion/fallback source, profile versus GSX reception, missing readings and optional local cockpit observations. Profile availability is separate from completed real-flight validation.
+- Added signed release automation and an attached MSFS telemetry companion archive.
+
+Install this release manually once when upgrading from v0.2.5 or earlier. Updates are signed for ACARS verification; this is separate from a Windows Authenticode certificate, so Windows reputation prompts may still appear.
+
 ## 0.2.5 — 2026-12-03
 
 - Refined the tablet EFB, briefing weather, flight overview and map presentation, including clearer light/dark basemaps and more accurate weather decoding.

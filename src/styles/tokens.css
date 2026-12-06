@@ -484,3 +484,54 @@ summary { cursor:pointer;color:var(--pilot-ink-muted);font-size:12px; }
 .vprof-empty span { font-size:12px;color:var(--pilot-ink-muted); }
 .vprof-svg text { fill:var(--pilot-ink-muted); }
 @media(max-width:850px) { .brief-weather-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+
+/* Aircraft connection: shared by compact and EFB Preferences. */
+.aircraft-compatibility { padding:18px;background:var(--pilot-surface-subtle);border-radius:14px;min-width:0; }
+.compatibility-heading { display:flex;align-items:flex-start;justify-content:space-between;gap:14px; }
+.compatibility-heading h2 { display:flex;align-items:center;gap:8px;margin:0;font-size:17px;line-height:1.35; }
+.compatibility-heading p { color:var(--pilot-ink-muted);margin:5px 0 0;overflow-wrap:anywhere; }
+.compatibility-state { flex-shrink:0;font-size:12px;color:var(--pilot-ink-muted); }
+.compatibility-state.live { color:var(--pilot-success-ink); }
+.compatibility-facts { margin:20px 0 0;display:grid;grid-template-columns:1.2fr 1.2fr 1fr;gap:18px; }
+.compatibility-facts dt { font-size:12px;color:var(--pilot-ink-muted);margin-bottom:5px; }
+.compatibility-facts dd { margin:0;font-weight:600; }
+.compatibility-facts dd svg { vertical-align:middle;margin-right:5px; }
+.aircraft-compatibility small { display:block;font-size:12px;font-weight:400;line-height:1.45;color:var(--pilot-ink-muted);margin-top:4px; }
+.compatibility-note { display:flex;align-items:flex-start;gap:8px;margin:18px 0 0;max-width:76ch;color:var(--pilot-ink-muted);font-size:12px;line-height:1.6; }
+.compatibility-note svg { flex-shrink:0;margin-top:2px;color:var(--pilot-accent-ink); }
+.compatibility-details { margin-top:18px; }
+.compatibility-details summary { color:var(--pilot-selected-ink);font-weight:600;min-height:36px;padding:8px 0; }
+.compatibility-details>p { max-width:76ch;line-height:1.6; }
+.compatibility-table-wrap { max-width:100%;overflow-x:auto; }
+.compatibility-table { border-collapse:separate;border-spacing:0;width:100%;font-size:13px; }
+.compatibility-table th,.compatibility-table td { text-align:left;padding:12px 10px 12px 0;vertical-align:middle; }
+.compatibility-table thead th { font-size:12px;color:var(--pilot-ink-muted);font-weight:500; }
+.compatibility-table tbody th { font-weight:600;min-width:110px; }
+.compatibility-table td:last-child { padding-right:0;min-width:150px; }
+.compatibility-table select { width:100%;min-height:40px;padding:6px 9px;border:0;border-radius:8px;background:var(--pilot-surface);color:var(--pilot-ink); }
+.compatibility-table select:hover:not(:disabled) { background:var(--pilot-selected); }
+.compatibility-table select:disabled { color:var(--pilot-ink-muted);cursor:not-allowed; }
+.compatibility-save { display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:14px; }
+.compatibility-save .btn { flex:none;min-height:42px; }
+.compatibility-feedback { margin:12px 0 0;font-size:12px;color:var(--pilot-success-ink); }
+.compatibility-feedback.error { color:var(--pilot-danger-ink); }
+.compatibility-history { display:flex;align-items:flex-start;gap:8px;color:var(--pilot-ink-muted);margin-top:18px;font-size:12px; }
+.compatibility-history>svg { flex-shrink:0;margin-top:2px; }
+.compatibility-history[data-status="mismatch"]>svg { color:var(--pilot-danger-ink); }
+@media (max-width:650px) {
+  .compatibility-facts { grid-template-columns:1fr;gap:14px; }
+  .compatibility-facts>div { display:grid;grid-template-columns:minmax(115px,.8fr) minmax(0,1.2fr);gap:10px; }
+  .compatibility-heading { flex-wrap:wrap;gap:6px; }
+  .compatibility-table th,.compatibility-table td { padding-right:8px; }
+}
+
+.software-update { display:flex;align-items:center;gap:14px;padding:12px 18px;background:var(--pilot-surface-subtle);flex-shrink:0; }
+.software-update-copy { flex:1;min-width:0; }
+.software-update strong { font-size:13px;font-weight:600; }
+.software-update p { font-size:12px;color:var(--pilot-ink-muted);margin:3px 0 0;line-height:1.5;overflow-wrap:anywhere; }
+.software-update progress { width:100%;height:6px;accent-color:var(--pilot-primary);margin-top:8px; }
+.software-update>.btn { flex:none;min-height:40px; }
+.software-update-preferences h2 { display:flex;align-items:center;gap:8px;font-size:17px; }
+.software-update-preferences p { font-size:12px;color:var(--pilot-ink-muted);max-width:70ch; }
+.software-update-preferences>.muted { display:block;margin-top:8px; }
+@media (max-width:650px) {.software-update { flex-wrap:wrap; }.software-update-copy { flex-basis:100%; }}

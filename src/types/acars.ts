@@ -276,6 +276,12 @@ export interface SimSnapshot {
   reverser1_engaged?: boolean | null;
   reverser2_engaged?: boolean | null;
   lvar_status?: string;
+  lvar_diagnostics?: {
+    source: "opensim_read_only" | "mobiflight" | "none";
+    companion_status: string;
+    mobiflight_status: string;
+    configured_count: number;
+  } | null;
   aircraft_profile_id?: string;
   metric_availability?: Record<string, boolean>;
   metric_sources?: Record<string, string>;

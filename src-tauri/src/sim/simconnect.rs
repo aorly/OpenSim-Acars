@@ -1,4 +1,4 @@
-use super::{SimProvider, SimSnapshot};
+use super::{SimProvider, SimSnapshot, LvarDiagnostics};
 
 /// Canonical MSFS 2020 / 2024 SimConnect SimVars required by JGO ACARS.
 pub const REQUIRED_SIMVARS: &[(&str, &str)] = &[
@@ -121,7 +121,7 @@ struct AcarsSimData {
 
 #[cfg(target_os = "windows")]
 mod win_ffi {
-    use super::{AcarsSimData, REQUIRED_SIMVARS};
+    use super::{AcarsSimData, REQUIRED_SIMVARS, LvarDiagnostics};
     use libloading::{Library, Symbol};
     use std::collections::HashMap;
     use std::ffi::{c_char, c_void, CString};
@@ -381,6 +381,16 @@ mod win_ffi {
 
         pub fn lvar_status(&self)->String {if self.read_only.as_ref().is_some_and(|r|r.fresh()){return "ready".to_string();}self.bridge.as_ref().map(|b|b.status()).unwrap_or("unavailable").to_string()}
 
+        pub fn lvar_diagnostics(&self)->LvarDiagnostics {
+            let companion_ready=self.read_only.as_ref().is_some_and(|r|r.fresh());
+            let fallback=self.bridge.as_ref().map(|b|b.status()).unwrap_or("unavailable");
+            LvarDiagnostics {
+                source:if companion_ready {"opensim_read_only"}else if fallback=="ready" {"mobiflight"}else{"none"}.into(),
+                companion_status:if companion_ready {"ready"}else if self.read_only.as_ref().is_some_and(|r|r.stale()) {"stale"}else{"waiting_for_module"}.into(),
+                mobiflight_status:fallback.into(),configured_count:SUBSCRIBED_LVARS.len(),
+            }
+        }
+
         pub fn poll_latest(
             &mut self,
             lvars: &mut HashMap<String, f64>,
@@ -620,6 +630,7 @@ impl SimProvider for SimConnectProvider {
                         engine1_n1_pct: Some(d.eng1_n1),engine2_n1_pct: Some(d.eng2_n1),
                         reverser1_engaged: Some(d.rev1_engaged>0.5),reverser2_engaged: Some(d.rev2_engaged>0.5),
                         lvar_status: sess.lvar_status(),
+                        lvar_diagnostics: Some(sess.lvar_diagnostics()),
                         lvars: self.last.lvars.clone(),
                     };
                 }

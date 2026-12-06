@@ -38,11 +38,20 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
           releaseBody: |
-            Updated EFB, briefing weather and map presentation, with more reliable simulator telemetry and recording recovery.
+            Automatic signed updates and aircraft compatibility diagnostics.
+
+            - Signed updates download in ACARS and install on the next safe restart.
+            - Active, starting, interrupted and unsubmitted flights block installation natively.
+            - Preferences now shows the aircraft profile, actual companion/fallback source, available readings and local cockpit checks.
+            - Install this version manually once to enable future in-app updates.
+
+            Includes the EFB, weather and telemetry reliability improvements from v0.2.5.
 
             - Fixed a SimConnect library-unload crash during reconnection.
             - Added versioned departure, approach/rollout and whole-flight systems recordings, with truthful measured cadence and missing-data states.
@@ -56,3 +65,12 @@ jobs:
             Windows NSIS and MSI installers are attached below.
           releaseDraft: false
           prerelease: false
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+
+      - name: Attach MSFS telemetry companion
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Compress-Archive -Path msfs-bridge/package/opensim-acars-telemetry -DestinationPath OpenSim-ACARS-MSFS-Companion.zip
+          gh release upload "${{ github.ref_name }}" OpenSim-ACARS-MSFS-Companion.zip --repo "${{ github.repository }}"

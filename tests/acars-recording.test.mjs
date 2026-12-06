@@ -11,7 +11,7 @@ async function load(path,transform=s=>s){
 }
 const profiles={};
 for(const name of await readdir(new URL('src/data/aircraft-profiles/',root)))if(name.endsWith('.json'))profiles['../data/aircraft-profiles/'+name]=JSON.parse(await readFile(new URL('src/data/aircraft-profiles/'+name,root),'utf8'));
-const {normalizeAircraftSnapshot,AircraftActionMonitor}=await load('src/engine/aircraftProfiles.ts',source=>source
+const {normalizeAircraftSnapshot,AircraftActionMonitor,describeAircraftCompatibility}=await load('src/engine/aircraftProfiles.ts',source=>source
  .replace(/import defaultMsfs[^;]+;/,'const defaultMsfs='+JSON.stringify(profiles['../data/aircraft-profiles/_default_msfs.json'])+';')
  .replace(/const rawModules = import.meta.glob\([\s\S]+?as Record<string, unknown>;/,'const rawModules='+JSON.stringify(profiles)+';'));
 const {FlightEngine,TRACE_COLUMNS}=await load('src/engine/flightEngine.ts');
@@ -70,4 +70,39 @@ test('rollout includes the first sample below five knots, then ends without reco
  e.tick(normalizeAircraftSnapshot(known({on_ground:true,gs_kt:4,altitude_agl_ft:0,vs_fpm:0})),time+500);
  const count=e.approachTrace.samples.length;assert.equal(e.approachTrace.samples.at(-1)[TRACE_COLUMNS.indexOf('gs_kt')],4);
  e.tick(normalizeAircraftSnapshot(known({on_ground:true,gs_kt:12,altitude_agl_ft:0,vs_fpm:0})),time+750);assert.equal(e.approachTrace.samples.length,count);
+});
+
+
+test('compatibility separates GSX transport activity from missing aircraft switches',()=>{
+ const s=normalizeAircraftSnapshot(known({lvars:{FSDT_GSX_BOARDING_STATE:1}}));
+ const m=describeAircraftCompatibility(s);assert.equal(m.profile.meta.id,'fenix_a320');assert.equal(m.receivedLvars,0);assert.ok(m.expectedLvars>0);assert.equal(m.gsxLvars,1);
+ assert.equal(m.rows.find(r=>r.id==='feature:LandingLights').available,false);assert.equal(m.diagnostics,null);
+});
+test('compatibility retains measured OFF and excludes disconnected/demo readings',()=>{
+ const s=normalizeAircraftSnapshot(known({lvars:{S_OH_EXT_LT_LANDING_L:0,S_OH_EXT_LT_LANDING_R:0}}));
+ const row=describeAircraftCompatibility(s).rows.find(r=>r.id==='feature:LandingLights');assert.equal(row.available,true);assert.equal(row.value,false);
+ assert.equal(describeAircraftCompatibility({...s,connected:false}).available,0);assert.equal(describeAircraftCompatibility(s,true).available,0);
+});
+test('profile-disabled features are unavailable for scoring, events and compatibility',()=>{
+ const p=profiles['../data/aircraft-profiles/tbm930-msfs24.json'];
+ const s=normalizeAircraftSnapshot(known({beacon_lights_on:false}),p);assert.equal(s.metric_availability.beacon_lights_on,false);assert.equal(describeAircraftCompatibility(s).rows.find(r=>r.id==='feature:BeaconLights').disabled,true);
+ const monitor=new AircraftActionMonitor();monitor.profile=p;assert.equal(monitor.update(s,new Date(time).toISOString()).some(e=>e.feature==='BeaconLights'),false);
+});
+
+test('main MSFS add-on profiles match configured titles and expose missing inputs honestly',()=>{
+ for(const name of ['fenix-a320','pmdg-737-msfs','pmdg-777-msfs','ifly-b38m-msfs','inibuilds-a350','synaptic-a220','flybywire-a320n']) {
+  const p=profiles['../data/aircraft-profiles/'+name+'.json'];
+  const title=p.match[0].map(c=>c.keyword).join(' ');
+  const s=normalizeAircraftSnapshot(known({aircraft_title:title,lvars:{}}));const m=describeAircraftCompatibility(s);
+  assert.equal(m.profile.meta.id,p.meta.id,name+' title match');assert.equal(m.receivedLvars,0,name+' missing vars are not invented');
+  for(const row of m.rows.filter(r=>r.source==='Aircraft variable'))assert.equal(row.available,false,name+' unknown switch');
+ }
+});
+
+test('compatibility includes approach systems and does not hide a missing barometer L-Var',()=>{
+ const s=normalizeAircraftSnapshot(known({lvars:{}}));const m=describeAircraftCompatibility(s);
+ for(const id of ['flaps_index','gear_down','spoilers_armed','baro_std'])assert.ok(m.rows.some(r=>r.id===id));
+ assert.equal(m.rows.find(r=>r.id==='baro_std').available,false);
+ const received=describeAircraftCompatibility(normalizeAircraftSnapshot(known({lvars:{S_FC_CAPT_EFIS_BARO_STD:0,S_PED_SPOILER_ARM:0}})));
+ assert.equal(received.rows.find(r=>r.id==='baro_std').available,true);assert.equal(received.rows.find(r=>r.id==='baro_std').value,false);assert.equal(received.receivedLvars,2);
 });

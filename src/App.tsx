@@ -24,6 +24,7 @@ import {
 import brand from "../brand.config.json";
 import { WorkspaceTabs, type DeckTab } from "./components/WorkspaceTabs";
 import { FlightMap } from "./components/FlightMap";
+import { AircraftCompatibilityPanel } from "./components/AircraftCompatibilityPanel";
 import { TabletEfbView } from "./components/TabletEfbView";
 import { loadCachedAiracPack, syncAiracPackIfNeeded, type AiracAirport } from "./engine/airacCache";
 import { AircraftActionMonitor, normalizeAircraftSnapshot } from "./engine/aircraftProfiles";
@@ -44,7 +45,8 @@ import {
 } from "./services/hoppieService";
 import { fetchMetars, parseMetarQnhHpa, type MetarEntry } from "./services/metarService";
 import { detectOnlineNetwork, type OnlineNetwork } from "./services/networkService";
-import { checkForAppUpdate, type UpdateInfo } from "./services/updater";
+import {useSoftwareUpdates,SoftwareUpdateBanner,SoftwareUpdatePreferences} from "./components/SoftwareUpdates";
+import {nativeFlightStart,updateInstallBlocked} from "./services/softwareUpdates";
 import type {
   ActiveDispatch,
   AircraftActionEvent,
@@ -223,7 +225,7 @@ export function App() {
   const [sceneryStatus, setSceneryStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const softwareUpdater=useSoftwareUpdates();
   const [confirmClose, setConfirmClose] = useState(false);
   const [tabletMode, setTabletMode] = useState(true);
   const [tabletInfo, setTabletInfo] = useState<{
@@ -250,7 +252,6 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    void checkForAppUpdate(brand.githubRepo || "", brand.appVersion || "0.2.0").then(setUpdateInfo);
     try {
       const saved = JSON.parse(localStorage.getItem("jgo_acars_creds_v1") || "null");
       if (saved?.apiKey && saved?.apiBaseUrl) {
@@ -668,8 +669,11 @@ export function App() {
     if (!adapter || !dispatch || !bootstrap || !rules) return;
     setBusy(true);
     setError(null);
+    let flightStarted=false,reserved=false;
     try {
+      await nativeFlightStart("reserve_flight_start");reserved=true;
       const started = await adapter.startFlight(dispatch, bootstrap.rules.version);
+      flightStarted=true;
       const arrivalCoords =
         dispatch.arrival.lat !== null && dispatch.arrival.lon !== null
           ? { lat: dispatch.arrival.lat, lon: dispatch.arrival.lon }
@@ -727,13 +731,17 @@ export function App() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start flight.");
     } finally {
+      if(reserved)await nativeFlightStart("finish_flight_start",flightStarted).catch(()=>{});
       setBusy(false);
     }
   }
 
-  function handleResumeInterrupted() {
+  async function handleResumeInterrupted() {
     if (!interrupted || !rules) return;
     if(interrupted.api_base_url&&interrupted.api_base_url!==apiBaseUrl){setError("Use the same airline connection to recover this recording.");return;}
+    let reserved=false;
+    try {
+      await nativeFlightStart("reserve_flight_start");reserved=true;
     const arrival=interrupted.dispatch.arrival;
     const engine = new FlightEngine(interrupted.dispatch.simbrief.cruise_fl, rules,arrival.runways??[],arrival.lat!=null&&arrival.lon!=null?{lat:arrival.lat,lon:arrival.lon}:null);
     engine.restore({
@@ -761,6 +769,8 @@ export function App() {
     setRuleEvents([...engine.ruleEvents]);
     setInterrupted(null);
     setView("active");
+    } catch(error) {setError(error instanceof Error?error.message:String(error));}
+    finally {if(reserved)await nativeFlightStart("finish_flight_start",Boolean(engineRef.current)).catch(()=>{});}
   }
 
   function handleStepDemoFlight() {
@@ -768,6 +778,7 @@ export function App() {
     if (idx >= DEMO_STEPS.length) return;
     demoStepRef.current = idx + 1;
     applySnapshot(DEMO_STEPS[idx]);
+
   }
 
   async function handleFinishFlight() {
@@ -1036,23 +1047,7 @@ export function App() {
           </div>
         </section>
       )}
-      {updateInfo && (
-        <div className="card" style={{ padding: "11px 14px" }}>
-          <div className="status-row">
-            <span>
-              Update available: <strong>{updateInfo.latestVersion}</strong>
-            </span>
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ height: 30, padding: "0 12px", fontSize: 12 }}
-              onClick={() => void openExternalUrl(updateInfo.downloadUrl)}
-            >
-              Download
-            </button>
-          </div>
-        </div>
-      )}
+      <SoftwareUpdateBanner updater={softwareUpdater} blocked={updateInstallBlocked({active:view==="active",starting:busy,interrupted:Boolean(interrupted),submissionPending:submissionState!=="idle"||Boolean(pendingFinishRef.current)})}/>
 
       <div className="app-content">
       {!bootstrap ? (
@@ -1233,6 +1228,8 @@ export function App() {
                 <h1 id="settings-title">Preferences</h1>
                 <span className="muted tabular">AIRAC {bootstrap.airac.cycle}</span>
               </div>
+              <AircraftCompatibilityPanel snapshot={sim} demo={isDemoMode} appVersion={brand.appVersion}/>
+              <SoftwareUpdatePreferences updater={softwareUpdater} version={brand.appVersion}/>
               <div className="row">
                 <button
                   type="button"
@@ -1486,6 +1483,8 @@ export function App() {
                         airac_cycle: bootstrap.airac.cycle,
                         aircraft_profile: activeProfileName,
                         lvar_bridge_status: sim.lvar_status??"unavailable",
+                        lvar_diagnostics: sim.lvar_diagnostics??null,
+                        metric_availability: sim.metric_availability??{},
                         received_lvar_names: Object.keys(sim.lvars??{}),
                         recording_schema: 2,
                         submission_retained: Boolean(pendingFinishRef.current),

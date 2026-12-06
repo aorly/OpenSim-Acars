@@ -32,10 +32,16 @@ A bridge status of `ready` means the transport responds. It does not mean every 
 2. Preserve distinct approach/go-around/landing attempts and their runway references. Keep old schema compatibility and avoid stitching separate approaches into one misleading lateral profile.
 3. Add aircraft-verified VAPP/VREF, per-engine fuel flow/EGT and valid ILS/localizer/glideslope measurements. Each field needs a source, units and availability/validity; missing navigation signals must not become zero deviation. Do not add unsupported optional SimVars to the mandatory bulk packet without failure isolation.
 4. Extend the separate live-map position contract with COM1, squawk/transponder mode and pause/simulation rate. Detailed post-flight recording and low-rate live tracking are different contracts.
-5. Improve diagnostics to distinguish dedicated companion status from MobiFlight fallback, with configured versus received counts. Retain the current missing-data protections.
+The companion/fallback compatibility panel and aircraft-scoped local cockpit checks are implemented in the local development build after v0.2.5. See docs/AIRCRAFT_VALIDATION.md. They do not complete the outstanding real-aircraft test flights.
 
 ## Release guardrails
 
 Build the companion after changing `SUBSCRIBED_LVARS`, then run Node and native tests before packaging. The Windows release workflow now runs both suites before the Tauri release action. The SDK identifier check skips on machines without Microsoft SDK headers; do not describe that skip as SDK validation.
 
 Version 0.2.5 packages this work. The prior locally verified 0.2.4 crash-fix executable SHA256 is `d406348e7970312bec5f360eff33b20d2973dea25a9115b5cc4f1a4ed7e843ac`. Preserve unrelated working-tree UI/Navigraph changes. Do not close an active tracked flight or overwrite its executable to package a new build.
+
+## Local compatibility-panel development after v0.2.5
+
+Preferences → Aircraft connection now distinguishes dedicated companion freshness from MobiFlight fallback, shows expected/received profile variables separately from GSX and lists measured values or specific unavailable reasons. Optional cockpit observations are stored locally per aircraft title, simulator identifier, profile and app version. Demo/disconnected/missing inputs cannot be marked verified. No observation changes points or flight status; all profiles remain explicitly pending full-flight testing. Profile-disabled features are now excluded from scoring normalization and action monitoring.
+
+Validation: 28 Node tests, five Rust tests, TypeScript/Vite build, design detector and a browser fixture at EFB/560 px widths in both themes. Main MSFS profile matching and missing-input checks cover Fenix, PMDG 737/777, iFly MAX, iniBuilds A350, Synaptic A220 and FBW. These are configuration/fixture checks, not real simulator certification. GitHub v0.2.5 is unchanged; this follow-up has not been committed or published.

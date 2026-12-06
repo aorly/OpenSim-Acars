@@ -1,0 +1,1 @@
+OpenSim updater verification fixture. Not an installer.

@@ -3,6 +3,9 @@ pub mod flight;
 pub mod scenery;
 pub mod sim;
 pub mod tablet;
+pub mod update_guard;
+#[cfg(target_os="windows")]
+pub mod updates;
 
 use discord::DiscordRpcManager;
 use flight::FlightJournal;
@@ -11,10 +14,7 @@ use serde::{Deserialize, Serialize};
 use sim::{SimConnectProvider, SimProvider, SimSnapshot, XPlaneUdpProvider};
 use tablet::{TabletServerInfo, TabletServerManager};
 use std::collections::HashMap;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Mutex,
-};
+use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -63,7 +63,7 @@ struct AppState {
     xplane: Mutex<XPlaneUdpProvider>,
     discord: DiscordRpcManager,
     tablet: TabletServerManager,
-    flight_active: AtomicBool,
+    flight_gate: Mutex<update_guard::FlightUpdateGate>,
 }
 
 #[tauri::command]
@@ -87,9 +87,13 @@ fn tablet_push_state(state_json: String, state: State<AppState>) {
 }
 
 #[tauri::command]
-fn set_flight_active(active: bool, state: State<AppState>) {
-    state.flight_active.store(active, Ordering::Relaxed);
+fn set_flight_active(active: bool, state: State<AppState>) -> Result<(),String> {
+    state.flight_gate.lock().map_err(|e|e.to_string())?.set_active(active)
 }
+#[tauri::command]
+fn reserve_flight_start(state:State<AppState>)->Result<(),String> {state.flight_gate.lock().map_err(|e|e.to_string())?.reserve_flight()}
+#[tauri::command]
+fn finish_flight_start(active:bool,state:State<AppState>)->Result<(),String> {state.flight_gate.lock().map_err(|e|e.to_string())?.finish_start(active);Ok(())}
 
 #[tauri::command]
 fn hide_to_tray(window: tauri::WebviewWindow) -> Result<(), String> {
@@ -207,14 +211,16 @@ pub fn run() {
         xplane: Mutex::new(XPlaneUdpProvider::new("127.0.0.1:49003")),
         discord: DiscordRpcManager::new(&app_id),
         tablet: TabletServerManager::default(),
-        flight_active: AtomicBool::new(false),
+        flight_gate: Mutex::new(update_guard::FlightUpdateGate::default()),
     };
 
-    tauri::Builder::default()
-        .on_window_event(|window, event| {
+    let builder=tauri::Builder::default();
+    #[cfg(target_os="windows")]
+    let builder=builder.plugin(tauri_plugin_updater::Builder::new().build()).manage(updates::SoftwareUpdater::default());
+    builder.on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
-                if state.flight_active.load(Ordering::Relaxed) {
+                if state.flight_gate.lock().map(|g|g.active||g.starting).unwrap_or(true) {
                     api.prevent_close();
                     let _ = window.emit("close-requested-during-flight", ());
                 }
@@ -243,12 +249,22 @@ pub fn run() {
                 tray = tray.icon(icon);
             }
             let _ = tray.build(app)?;
+            #[cfg(target_os="windows")]
+            updates::restore_on_startup(app.handle());
             Ok(())
         })
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             native_http_request,
             set_flight_active,
+            reserve_flight_start,
+            finish_flight_start,
+            #[cfg(target_os="windows")]
+            updates::updater_status,
+            #[cfg(target_os="windows")]
+            updates::updater_check,
+            #[cfg(target_os="windows")]
+            updates::updater_install,
             hide_to_tray,
             force_close_app,
             set_always_on_top,

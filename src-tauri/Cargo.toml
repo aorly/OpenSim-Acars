@@ -1,6 +1,6 @@
 [package]
 name = "jgo-acars"
-version = "0.2.5"
+version = "0.2.6"
 description = "OpenSim ACARS — Minimalistic, site-first open-source flight tracking client for Virtual Airlines"
 authors = ["OpenSim ACARS Contributors", "JetsGo Portugal"]
 edition = "2021"
@@ -24,3 +24,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 
 [target.'cfg(windows)'.dependencies]
 libloading = "0.8"
+tauri-plugin-updater = "2"
+
+[dev-dependencies]
+minisign-verify = "0.3"
