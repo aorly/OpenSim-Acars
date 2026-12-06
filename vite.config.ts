@@ -12,6 +12,7 @@ export default defineConfig({
     strictPort: true,
     watch: { ignored: ["**/src-tauri/target/**"] },
     proxy: {
+      "/awc-weather": {target:"https://aviationweather.gov",changeOrigin:true,rewrite:path=>path.replace(/^\/awc-weather/,"")},
       "/jgo-live": {
         target: "https://www.jetsgoportugal.pt",
         changeOrigin: true,

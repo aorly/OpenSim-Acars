@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
+import {MapWeather} from "./MapWeather";
 import { aviationColors, buildAviationStyle, quietBasemapStyle } from "./mapStyle";
 import {
   fetchCompanyTraffic,
@@ -130,6 +131,8 @@ export function FlightMap({
 
   const [followPlane, setFollowPlane] = useState(!efbMode);
   const [mapDark, setMapDark] = useState(theme === "dark");
+  const [weatherMap,setWeatherMap]=useState<maplibregl.Map|null>(null);
+  const [showWeather,setShowWeather]=useState(false);
   const [showRadar, setShowRadar] = useState(false);
   const [showTraffic, setShowTraffic] = useState(efbMode);
   const [radarUrl, setRadarUrl] = useState<string | null>(null);
@@ -446,7 +449,7 @@ export function FlightMap({
       }
     });
 
-    mapRef.current = map;
+    mapRef.current = map;setWeatherMap(map);
     const resizeObserver = new ResizeObserver(() => {
       if (containerRef.current?.clientWidth && containerRef.current.clientHeight) map.resize();
     });
@@ -460,7 +463,7 @@ export function FlightMap({
       acMarker.remove();
       acMarkerRef.current = null;
       map.remove();
-      mapRef.current = null;
+      mapRef.current = null;setWeatherMap(null);
     };
   }, [mapDark, dispatch.departure.icao, dispatch.arrival.icao, pmtilesUrl, cartoKey, efbMode]);
 
@@ -595,7 +598,7 @@ export function FlightMap({
     <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
       <svg ref={svgOverlayRef} className="map-route-svg" aria-hidden="true" />
-      <div className="map-controls-left">
+      <div className="map-controls-left"><button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>SIGMET / SIGWX</button>
         <button
           type="button"
           className={`map-pill-btn ${followPlane ? "active" : ""}`}
@@ -633,7 +636,7 @@ export function FlightMap({
         >
           {mapDark ? "Dark" : "Light"}
         </button>
-      </div>
+      </div><MapWeather map={weatherMap} open={showWeather} onClose={()=>setShowWeather(false)}/>
     </div>
   );
 }

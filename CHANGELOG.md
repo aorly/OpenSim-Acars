@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.2.8 — Unreleased
+## 0.2.8 — 2026-12-06
+
+- Added optional map SIGMET, US/Alaska AIRMET and high-level SIGWX layers with forecast selection, validity/source details, cached retrieval times and visible partial/unavailable states.
+- Removed internal worklogs and generated Tauri schemas from Git tracking while retaining local copies, contributor/release documentation and license notices.
 
 - Persisted theme, flight automation, sound, simulator, Discord, scenery path, map/window preferences and remember-key choice across restarts/updates; retained the existing credential and Hoppie storage keys. Added verified URL/API-key changes in Settings, with active/recoverable-flight guards and explicit storage errors.
 

@@ -47,6 +47,7 @@ Start the built-in Rust HTTP server from **Preferences → Tablet EFB Browser (L
   - CARTO Dark/Voyager raster basemap (reusing the VA's CARTO key) or PMTiles vector basemap.
   - Guaranteed 60 FPS projected SVG **AIRAC / SimBrief route line**, waypoint dots, SID/STAR highlighting, and live green flown track.
   - **WX Radar** overlay — live global NEXRAD aviation precipitation radar (RainViewer color scheme 6).
+  - **Significant weather:** optional SIGMETs, US/Alaska AIRMETs and high-level SIGWX forecasts, with validity/source details and selectable forecast steps. See [coverage and limitations](docs/WEATHER.md).
   - **Company Traffic** overlay — live VA pilots currently flying (`/api/acars`), with directional aircraft markers and hover tooltips (callsign, aircraft, pilot, FL/alt, GS, route).
   - **Vertical Flight & Terrain Profile** — real **Copernicus 90m DEM terrain silhouette** (Open-Meteo Elevation API), SimBrief **MORA** clearance line, planned Climb/TOC/Cruise/TOD/Descent profile, waypoint ticks, and live aircraft position dot.
 - **Auto L-Var & SimVar Checklists:** 8 flight-phase checklists (*Preflight, Before Start, Before Taxi, Before Takeoff, Climb/Cruise, Approach, After Landing, Shutdown*) that auto-select your active phase, auto-verify items with a green `AUTO` pill from live aircraft telemetry, and support manual tap-to-toggle overrides.
@@ -84,7 +85,7 @@ Preferences → Aircraft connection shows the detected profile, actual companion
 
 ## Connection and saved settings
 
-In the upcoming v0.2.8 build, open **Settings → Aircraft & simulator → Airline connection** to change the airline URL or pilot API key. **Save & reconnect** verifies the connection first. Keep **Remember API key on this PC** enabled to reconnect automatically next time, or disable it to keep the key only for the session. Connection changes are blocked while a flight needs finishing or recovery.
+From v0.2.8, open **Settings → Aircraft & simulator → Airline connection** to change the airline URL or pilot API key. **Save & reconnect** verifies the connection first. Keep **Remember API key on this PC** enabled to reconnect automatically next time, or disable it to keep the key only for the session. Connection changes are blocked while a flight needs finishing or recovery.
 
 General preferences save on the device and survive normal restarts and updates. Existing saved credentials and Hoppie settings are retained. Preferences that older releases never saved cannot be restored retroactively.
 

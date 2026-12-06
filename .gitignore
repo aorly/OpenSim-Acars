@@ -1,5 +1,36 @@
-node_modules
-dist
-src-tauri/target
+# Dependencies and generated builds
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+coverage/
+*.tsbuildinfo
+*.log
+*.dmp
+*.pdb
+
+# Local configuration and signing material
 .env
+.env.*
+!.env.example
 *.local
+*.key
+*.p12
+*.pfx
+
+# OS/editor/agent state
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.codex/
+.claude/
+
+# Internal design worklogs and incident notes; keep local copies
+UI_REDESIGN.md
+UI_UX_PLAN.md
+docs/EFB_WORKSPACE_*.md
+docs/START_FLIGHT_REVIEW.md
+
+# Keep README, CHANGELOG, PRODUCT/DESIGN, telemetry/update/compatibility
+# documentation, simulator companion, tests and required license notices.

@@ -629,3 +629,22 @@ summary { cursor:pointer;color:var(--pilot-ink-muted);font-size:12px; }
 .settings-airline-connection .btn { align-self:flex-start; }
 .connection-feedback { margin:0;color:var(--pilot-success-ink);font-size:12px;overflow-wrap:anywhere; }
 .connection-feedback.error { color:var(--pilot-danger-ink); }
+
+.map-weather-panel { position:absolute;z-index:8;top:56px;left:12px;width:min(340px,calc(100% - 24px));max-height:calc(100% - 72px);overflow:auto;background:var(--map-surface,var(--pilot-surface));color:var(--map-ink,var(--pilot-ink));padding:16px;border-radius:12px;box-shadow:0 6px 24px #0002; }
+.map-weather-panel header { display:flex;align-items:center;justify-content:space-between;gap:12px; }
+.map-weather-panel h2 { font-size:16px;margin:0;font-weight:600; }
+.map-weather-panel p,.map-weather-panel small { font-size:11px;line-height:1.55; }
+.map-weather-panel>section { margin:14px 0;padding:12px;background:var(--map-selected,var(--pilot-surface-subtle));border-radius:9px; }
+.weather-layer-choice { display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:32px;font-size:13px;font-weight:600;cursor:pointer; }
+.weather-layer-choice input { width:20px;height:20px;accent-color:#230c93; }
+.weather-forecast { display:flex;align-items:center;justify-content:space-between;font-size:12px;gap:10px;margin:8px 0; }
+.weather-forecast select { border:0;border-radius:7px;padding:8px;background:var(--map-surface);color:var(--map-ink); }
+.weather-feed-state { display:flex;flex-direction:column;gap:5px;font-size:11px;margin-top:8px; }
+.weather-error { color:var(--pilot-danger-ink); }
+.weather-popup .maplibregl-popup-content { background:var(--map-surface);color:var(--map-ink);border-radius:10px;font:12px/1.5 "Segoe UI",sans-serif; }
+.weather-popup p { white-space:pre-wrap;overflow-wrap:anywhere; }
+.weather-popup .maplibregl-popup-close-button { color:inherit;min-width:28px;min-height:28px; }
+.weather-legend { display:flex;flex-wrap:wrap;gap:8px 12px;margin:12px 0; }
+.weather-legend span:before { content:"";display:inline-block;width:8px;height:8px;margin-right:5px;border-radius:50%;background:#e83151; }
+.weather-legend span:nth-child(2):before { background:#ffbf46; }.weather-legend span:nth-child(3):before { background:#84c959; }.weather-legend span:nth-child(4):before { background:#55b7ff; }
+.map-weather-panel a { color:var(--map-accent,var(--pilot-selected-ink));font-size:12px; }

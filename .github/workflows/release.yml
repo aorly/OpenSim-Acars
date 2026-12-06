@@ -44,25 +44,21 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
           releaseBody: |
-            Automatic signed updates and aircraft compatibility diagnostics.
+            EFB workspace, saved settings and significant weather.
 
-            - Signed updates download in ACARS and install on the next safe restart.
-            - Active, starting, interrupted and unsubmitted flights block installation natively.
-            - Preferences now shows the aircraft profile, actual companion/fallback source, available readings and local cockpit checks.
-            - Install this version manually once to enable future in-app updates.
+            - Reorganized Settings into six sections and matched supporting screens to the EFB design.
+            - Preferences survive normal restarts/updates. Existing credentials and Hoppie settings are retained.
+            - Airline URL and masked API key can be changed through verified Save & reconnect. Active/saved flights block connection changes.
+            - Map SIGMETs, US/Alaska AIRMETs and high-level SIGWX forecasts include source/validity details, selectable forecast time and explicit partial/unavailable states.
+            - Significant-weather overlays load only when selected. AIRMET coverage is not global; see docs/WEATHER.md.
+            - Internal worklogs/generated schemas are excluded from Git; licenses, public docs and the compiled simulator companion are retained.
 
-            Includes the EFB, weather and telemetry reliability improvements from v0.2.5.
+            Signed updates download in ACARS and install on a safe restart. Existing v0.2.7 installations can receive this release automatically; older v0.2.5 and earlier installations need a manual installer upgrade once.
+            For aircraft-specific switches, install the included read-only companion in your active MSFS Community folder and restart MSFS.
+            Windows update signatures are separate from Authenticode/SmartScreen reputation.
 
-            - Fixed a SimConnect library-unload crash during reconnection.
-            - Added versioned departure, approach/rollout and whole-flight systems recordings, with truthful measured cadence and missing-data states.
-            - Retained detailed recordings through restarts and failed submissions until the site acknowledges storage.
-            - Added a separate read-only aircraft/GSX telemetry companion and release compatibility checks.
-
-            For aircraft-specific switches, install the included opensim-acars-telemetry package into your active MSFS Community folder and restart MSFS. Existing MobiFlight remains a fallback. Only variables actually supplied by your aircraft are recorded; aircraft-specific live verification remains necessary.
-
-            Companion instructions: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/msfs-bridge/README.md
-
-            Windows NSIS and MSI installers are attached below.
+            Weather: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/WEATHER.md
+            Companion: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/msfs-bridge/README.md
           releaseDraft: false
           prerelease: false
           uploadUpdaterJson: true
