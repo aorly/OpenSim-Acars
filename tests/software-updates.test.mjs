@@ -17,7 +17,7 @@ test('download progress handles unknown size, clamps bounds and never reports fa
 test('release build requires signed/version-bound update artifacts without an unguarded frontend install capability',()=>{
  const config=JSON.parse(fs.readFileSync(new URL('../src-tauri/tauri.conf.json',import.meta.url),'utf8'));
  assert.equal(config.bundle.createUpdaterArtifacts,true);assert.equal(config.plugins.updater.requireSignedVersion,true);
- assert.ok(config.plugins.updater.pubkey.length>50);assert.equal(Buffer.from(config.plugins.updater.pubkey,'base64').toString('utf8'),fs.readFileSync(new URL('fixtures/updater-public.pub',import.meta.url),'utf8'));assert.ok(config.plugins.updater.endpoints.every(u=>u.startsWith('https://github.com/')));
+ assert.ok(config.plugins.updater.pubkey.length>50);assert.equal(Buffer.from(config.plugins.updater.pubkey,'base64').toString('utf8').replace(/\r\n/g,'\n'),fs.readFileSync(new URL('fixtures/updater-public.pub',import.meta.url),'utf8').replace(/\r\n/g,'\n'));assert.ok(config.plugins.updater.endpoints.every(u=>u.startsWith('https://github.com/')));
  const capability=JSON.parse(fs.readFileSync(new URL('../src-tauri/capabilities/default.json',import.meta.url),'utf8'));
  assert.ok(capability.permissions.every(p=>!String(p).startsWith('updater:')),'installation must go through the native flight guard');
 });

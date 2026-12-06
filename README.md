@@ -84,9 +84,9 @@ Preferences → Aircraft connection shows the detected profile, actual companion
 
 ## Automatic updates
 
-Starting with v0.2.6, the Windows app checks for updates at startup and every six hours. Signed packages download in the background and install on the next safe app restart, or through **Restart & install**. Active, starting, interrupted and unsubmitted recordings prevent installation. Preferences also provides a manual check and retry.
+Starting with v0.2.7, the Windows app checks for updates at startup and every six hours. Signed packages download in the background and install on the next safe app restart, or through **Restart & install**. Active, starting, interrupted and unsubmitted recordings prevent installation. Preferences also provides a manual check and retry.
 
-**Install v0.2.6 manually once if you currently use v0.2.5 or older.** Those versions cannot install this updater automatically. The configured GitHub release repository must be public for pilots to download without a GitHub account. Maintainers: see [release signing and recovery](docs/UPDATES.md).
+**Install v0.2.7 manually once if you currently use v0.2.5 or older.** Those versions cannot install this updater automatically. The configured GitHub release repository must be public for pilots to download without a GitHub account. Maintainers: see [release signing and recovery](docs/UPDATES.md).
 
 ---
 

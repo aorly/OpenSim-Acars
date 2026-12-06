@@ -2,7 +2,7 @@
 
 ## Pilot behavior
 
-Install v0.2.6 manually once from GitHub Releases. Earlier versions only offer a browser-based check. From v0.2.6 onward, ACARS checks at startup and every six hours and downloads a newer signed installer in the background. Downloads do not end flights. A verified package is retained in the app cache and installed on the next safe restart, or with Restart & install.
+Install v0.2.7 manually once from GitHub Releases. Earlier versions only offer a browser-based check. From v0.2.7 onward, ACARS checks at startup and every six hours and downloads a newer signed installer in the background. Downloads do not end flights. A verified package is retained in the app cache and installed on the next safe restart, or with Restart & install.
 
 An active or starting flight blocks installation in the native layer. Any nonempty current, previous, next or legacy recording also blocks it, including a corrupt recording that needs recovery. Finish and successfully submit, or deliberately cancel through the normal flight workflow. Do not delete recordings to bypass this safeguard. Installation may show a Windows permission prompt and then reopen ACARS.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.6 — 2026-12-06
+## 0.2.7 — 2026-12-06
 
 - Added mandatory signature and signed-version verification for in-app Windows updates, background downloads, durable package recovery and installation on a safe restart.
 - Added native flight-start/install interlocking and conservative saved-recording checks. Pending flights and submissions defer installation; failed downloads can be retried.
