@@ -872,13 +872,15 @@ export function TabletEfbView({
 
         {/* 4. AUTO L-VAR CHECKLIST STAGE */}
         {stage === "checklist" && (
-          <div className="efb-summary">
+          <div className="efb-summary efb-checklist-page">
+            <header className="workspace-page-heading"><h1>Checklists</h1><p>Follow each phase. Aircraft readings and manual checks stay distinct.</p></header>
             <div className="phase-pills">
               {CHECKLISTS.map((c) => (
                 <button
                   key={c.id}
                   type="button"
                   className={`phase-pill ${c.id === activeChecklist.id ? "active" : ""}`}
+                  aria-pressed={c.id === activeChecklist.id}
                   onClick={() => setSelectedChecklist(c.id)}
                 >
                   {c.label}
@@ -886,7 +888,7 @@ export function TabletEfbView({
               ))}
             </div>
             <div className="status-row">
-              <strong>{activeChecklist.label} Checklist · Auto L-Var &amp; SimVar Verified</strong>
+              <h2 className="checklist-phase-title">{activeChecklist.label}</h2>
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -901,7 +903,7 @@ export function TabletEfbView({
             </div>
             <div className="stack" style={{ gap: 8 }}>
               {activeChecklist.items.map((item) => {
-                const autoOk = item.check(sim, departureMetrics);
+                const autoOk = (sim.connected || isDemo) && item.check(sim, departureMetrics);
                 const hasManual = typeof manual[item.id] === "boolean";
                 const done = hasManual ? manual[item.id] : autoOk;
                 return (
@@ -909,6 +911,7 @@ export function TabletEfbView({
                     key={item.id}
                     type="button"
                     className={`cl-row ${done ? "done" : ""}`}
+                    aria-pressed={done}
                     onClick={() => setManual((prev) => ({ ...prev, [item.id]: !done }))}
                   >
                     <span className="cl-box">{done && <Check size={14} strokeWidth={3} />}</span>
@@ -918,12 +921,12 @@ export function TabletEfbView({
                         {hasManual
                           ? "Manual override (tap to toggle)"
                           : autoOk
-                            ? "Auto-verified from live aircraft telemetry"
+                            ? isDemo ? "Demo aircraft reading" : "Auto-verified from live aircraft telemetry"
                             : "Awaiting aircraft state or tap to check"}
                       </span>
                     </span>
                     <span className="row" style={{ flex: "0 0 auto", alignItems: "center", gap: 6 }}>
-                      {autoOk && !hasManual && <span className="badge ok">AUTO</span>}
+                      {autoOk && !hasManual && <span className="badge ok">{isDemo ? "DEMO" : "AUTO"}</span>}
                       <span className="muted tabular" style={{ fontWeight: 700 }}>{item.expected}</span>
                     </span>
                   </button>
@@ -935,7 +938,8 @@ export function TabletEfbView({
 
         {/* 5. LOG STAGE */}
         {stage === "log" && (
-          <div className="efb-summary">
+          <div className="efb-summary efb-log-page">
+            <header className="workspace-page-heading"><h1>Flight log</h1><p>Recorded milestones, scoring events and aircraft activity.</p></header><dl className="log-times">{([["Off blocks",oooi.out_utc],["Takeoff",oooi.off_utc],["Landing",oooi.on_utc],["On blocks",oooi.in_utc]] as const).map(([label,time])=><div key={label}><dt>{label}</dt><dd className="tabular">{time ? `${fmtUtc(time)} UTC` : "Not recorded"}</dd></div>)}</dl>
             <div className="efb-card">
               <div className="efb-card-head">
                 <span>Flight Milestones &amp; Rule Events</span>
@@ -971,7 +975,7 @@ export function TabletEfbView({
                 </div>
               ))}
               {actionEvents.length === 0 && ruleEvents.length === 0 ? (
-                <div className="muted">No rule flags or switch actions logged yet.</div>
+                <div className="log-empty"><ListChecks size={30} strokeWidth={1.4} aria-hidden="true"/><div><strong>No events recorded yet</strong><p>Milestones and aircraft activity appear as your flight progresses.</p></div></div>
               ) : (
                 actionEvents
                   .slice(-40)

@@ -1,6 +1,6 @@
 [package]
 name = "jgo-acars"
-version = "0.2.7"
+version = "0.2.8"
 description = "OpenSim ACARS — Minimalistic, site-first open-source flight tracking client for Virtual Airlines"
 authors = ["OpenSim ACARS Contributors", "JetsGo Portugal"]
 edition = "2021"

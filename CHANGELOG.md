@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8 — Unreleased
+
+- Unified Settings, checklists, flight log, sign-in, empty flight and submitted receipt with the borderless EFB design.
+- Split Settings into six task-based sections with a sidebar on the full EFB and all sections visible in compact mode. Existing actions, integrations and saved preferences are retained.
+- Added recorded OOOI times with explicit missing states to the log, clearer checklist selection, and distinct demo/live/disconnected verification labels. Simulator provider selection is disabled while tracking.
+
 ## 0.2.7 — 2026-12-06
 
 - Added mandatory signature and signed-version verification for in-app Windows updates, background downloads, durable package recovery and installation on a safe restart.

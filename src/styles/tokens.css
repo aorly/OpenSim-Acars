@@ -535,3 +535,84 @@ summary { cursor:pointer;color:var(--pilot-ink-muted);font-size:12px; }
 .software-update-preferences p { font-size:12px;color:var(--pilot-ink-muted);max-width:70ch; }
 .software-update-preferences>.muted { display:block;margin-top:8px; }
 @media (max-width:650px) {.software-update { flex-wrap:wrap; }.software-update-copy { flex-basis:100%; }}
+
+/* Shared EFB workspace language: quiet canvas, borderless working surfaces. */
+.app-shell { background:var(--pilot-canvas); }
+.app-shell :is(.card,.workspace-tabs,.topbar,.app-statusbar) { border:0;box-shadow:none; }
+.workspace-page-heading { margin:0 0 22px; }
+.workspace-page-heading :is(h1,h2) { margin:0;font-size:24px;line-height:1.25;font-weight:650;letter-spacing:-.025em; }
+.workspace-page-heading p { color:var(--pilot-ink-muted);margin:7px 0 0;max-width:65ch;font-size:13px; }
+.settings-workspace { flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding:0 24px 24px; }
+.settings-workspace-head { flex:none;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:24px 0; }
+.settings-workspace-head h1 { font-size:26px;letter-spacing:-.025em;margin:0;font-weight:650; }
+.settings-workspace-head p { margin:4px 0 0;color:var(--pilot-ink-muted);font-size:12px; }
+.settings-workspace-head .btn { flex:none;min-height:40px;height:auto;padding:10px 14px; }
+.settings-layout { flex:1;min-height:0;display:grid;grid-template-columns:205px minmax(0,1fr);gap:24px; }
+.settings-nav { display:flex;flex-direction:column;gap:5px;overflow:auto;align-self:start;max-height:100%;padding:4px; }
+.settings-nav button { display:flex;align-items:center;gap:11px;width:100%;min-height:46px;padding:11px 12px;border:0;border-radius:10px;background:transparent;color:var(--pilot-ink-muted);font:inherit;font-weight:550;cursor:pointer;text-align:left;white-space:nowrap; }
+.settings-nav button:hover { color:var(--pilot-ink);background:var(--pilot-surface-subtle); }
+.settings-nav button[aria-current] { color:var(--pilot-primary-ink);background:var(--pilot-primary); }
+.settings-nav svg { flex:none; }
+.settings-content { min-width:0;min-height:0;overflow:auto;background:var(--pilot-surface);border-radius:16px;padding:28px;scrollbar-gutter:stable; }
+.settings-content .workspace-page-heading h2 { font-size:22px; }
+.settings-section-body { display:flex;flex-direction:column;gap:22px;max-width:900px; }
+.settings-section-body .row { flex-wrap:wrap; }
+.settings-section-body .btn { flex:0 1 auto;min-height:42px;height:auto!important;padding:10px 16px; }
+.settings-provider .btn { flex:1; }
+.settings-section-body .field input { min-height:46px;border:0;background:var(--pilot-surface-subtle);border-radius:10px; }
+.settings-toggle-row { display:flex;justify-content:space-between;align-items:center;gap:20px;min-height:72px;background:var(--pilot-surface-subtle);padding:16px 18px;border-radius:12px;cursor:pointer; }
+.settings-toggle-row strong { display:block;font-weight:600; }
+.settings-toggle-row small { display:block;font-size:12px;color:var(--pilot-ink-muted);margin-top:4px; }
+.settings-toggle-row input { flex:none;width:22px;height:22px;accent-color:var(--pilot-primary);cursor:pointer; }
+.settings-content .aircraft-compatibility { background:transparent;padding:0;border-radius:0; }
+.settings-content .compatibility-facts { background:var(--pilot-surface-subtle);padding:18px;border-radius:12px; }
+.settings-content .software-update-preferences { padding:0; }
+.settings-tablet-server { gap:14px;background:var(--pilot-surface-subtle);padding:18px;border-radius:12px; }
+.settings-tablet-server .metar-line { overflow-wrap:anywhere; }
+.efb-checklist-page,.efb-log-page { padding:28px; }
+.efb-checklist-page .workspace-page-heading,.efb-log-page .workspace-page-heading { margin-bottom:2px; }
+.efb-checklist-page .phase-pills { gap:6px;flex-shrink:0;padding:4px;background:var(--pilot-surface);border-radius:12px; }
+.efb-checklist-page .phase-pill { min-height:40px;border:0;border-radius:9px;font-size:12px;text-transform:none; }
+.checklist-phase-title { margin:4px 0;font-size:18px;font-weight:600;letter-spacing:-.015em; }
+.efb-checklist-page .cl-row { min-height:68px;border:0;box-shadow:none;padding:15px 18px;border-radius:12px; }
+.efb-checklist-page .cl-row.done { opacity:1;background:var(--pilot-surface-subtle); }
+.efb-checklist-page .cl-box { border:0;background:var(--pilot-selected);color:var(--pilot-selected-ink); }
+.efb-checklist-page .cl-row.done .cl-box { background:var(--moss-green);color:#15250d; }
+.efb-log-page>.efb-card { padding:24px;gap:12px; }
+.efb-log-page .list-row { border:0;background:var(--pilot-surface-subtle);border-radius:10px;padding:12px 14px;min-height:46px; }
+.efb-log-page .log-empty { display:flex;align-items:center;gap:16px;padding:28px 0;color:var(--pilot-ink-muted); }
+.efb-log-page .log-empty strong { color:var(--pilot-ink);font-weight:550; }
+.efb-log-page .log-empty p { margin:5px 0 0;font-size:12px; }
+.efb-connect-screen { width:min(440px,calc(100% - 40px));padding:30px;background:var(--pilot-surface);border-radius:16px;gap:20px; }
+.efb-connect-screen .connection-symbol { background:var(--pilot-primary);color:var(--pilot-primary-ink);border-radius:14px;width:56px;height:56px; }
+.efb-connect-screen .connection-options { border:0;background:var(--pilot-surface-subtle);padding:12px 14px;border-radius:10px; }
+.app-content>.efb-receipt,.app-content>.efb-empty-flight { width:min(720px,calc(100% - 40px));align-self:center;margin:auto!important;padding:28px;border-radius:16px; }
+.efb-receipt .workspace-page-heading { margin-bottom:0; }
+.receipt-route { display:flex;align-items:center;justify-content:space-between;gap:24px;background:var(--pilot-primary);color:var(--pilot-primary-ink);padding:24px;border-radius:12px; }
+.receipt-route strong { font-size:30px;font-weight:600;letter-spacing:-.025em; }
+@media (max-width:740px) {
+ .settings-workspace { padding:0 16px 16px; }
+ .settings-workspace-head { padding:18px 0; }
+ .settings-workspace-head h1 { font-size:23px; }
+ .settings-layout { display:flex;flex-direction:column;gap:14px; }
+ .settings-nav { flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-self:stretch;max-height:none;overflow:visible;padding:0;gap:4px; }
+ .settings-nav button { width:100%;min-height:48px;font-size:12px;gap:7px;padding:9px;white-space:normal;line-height:1.35; }
+ .settings-nav svg { width:16px;height:16px; }
+ .settings-content { flex:1;padding:20px; }
+ .settings-workspace-head p { max-width:32ch; }
+ .settings-workspace-head .btn { padding:9px 10px;font-size:12px; }
+ .settings-content .compatibility-facts { padding:14px; }
+ .efb-checklist-page,.efb-log-page { padding:18px; }
+ .efb-checklist-page .cl-row { padding:14px 12px; }
+ .efb-log-page>.efb-card { padding:18px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+ .settings-content { animation:efb-detail-enter .16s ease-out; }
+ .settings-nav button { transition:background .14s,color .14s; }
+}
+
+.log-times { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0; }
+.log-times>div { background:var(--pilot-surface);border-radius:12px;padding:16px; }
+.log-times dt { font-size:12px;color:var(--pilot-ink-muted); }
+.log-times dd { margin:6px 0 0;font-size:15px;font-weight:600; }
+@media (max-width:740px) { .log-times { grid-template-columns:repeat(2,minmax(0,1fr)); } }

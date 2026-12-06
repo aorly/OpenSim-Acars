@@ -24,6 +24,7 @@ import {
 import brand from "../brand.config.json";
 import { WorkspaceTabs, type DeckTab } from "./components/WorkspaceTabs";
 import { FlightMap } from "./components/FlightMap";
+import { SettingsWorkspace } from "./components/SettingsWorkspace";
 import { AircraftCompatibilityPanel } from "./components/AircraftCompatibilityPanel";
 import { TabletEfbView } from "./components/TabletEfbView";
 import { loadCachedAiracPack, syncAiracPackIfNeeded, type AiracAirport } from "./engine/airacCache";
@@ -1051,7 +1052,7 @@ export function App() {
 
       <div className="app-content">
       {!bootstrap ? (
-        <form className="connection-screen" onSubmit={(event) => {
+        <form className="connection-screen efb-connect-screen" onSubmit={(event) => {
           event.preventDefault();
           if (!busy && apiKey.trim()) void connect(new JgoApiAdapter(apiBaseUrl, apiKey.trim()), false);
         }}>
@@ -1222,20 +1223,14 @@ export function App() {
             </div>
           )}
 
-          {showSettings && (
-            <section className="card settings-panel" aria-labelledby="settings-title">
-              <div className="settings-heading status-row">
-                <h1 id="settings-title">Preferences</h1>
-                <span className="muted tabular">AIRAC {bootstrap.airac.cycle}</span>
-              </div>
-              <AircraftCompatibilityPanel snapshot={sim} demo={isDemoMode} appVersion={brand.appVersion}/>
-              <SoftwareUpdatePreferences updater={softwareUpdater} version={brand.appVersion}/>
-              <div className="row">
+          {showSettings && <SettingsWorkspace context={`${brand.airlineName} · AIRAC ${bootstrap.airac.cycle}`} onClose={()=>setShowSettings(false)} sections={[
+ {id:"connection",label:"Aircraft & simulator",description:"Choose your simulator and review the readings ACARS is receiving.",content:<>
+              <div className="row settings-provider">
                 <button
                   type="button"
                   className={`btn ${simProvider === "msfs" ? "btn-primary" : "btn-secondary"}`}
                   style={{ height: 36 }}
-                  onClick={() => setSimProvider("msfs")}
+                  disabled={view === "active"} aria-pressed={simProvider === "msfs"} onClick={() => setSimProvider("msfs")}
                 >
                   MSFS (SimConnect)
                 </button>
@@ -1243,11 +1238,32 @@ export function App() {
                   type="button"
                   className={`btn ${simProvider === "xplane" ? "btn-primary" : "btn-secondary"}`}
                   style={{ height: 36 }}
-                  onClick={() => setSimProvider("xplane")}
+                  disabled={view === "active"} aria-pressed={simProvider === "xplane"} onClick={() => setSimProvider("xplane")}
                 >
                   X-Plane (UDP)
                 </button>
               </div>
+<AircraftCompatibilityPanel snapshot={sim} demo={isDemoMode} appVersion={brand.appVersion}/></>},
+ {id:"flight",label:"Flight preferences",description:"Choose when recording and submission begin.",content:<>
+              <label className="settings-toggle-row">
+                <span><strong>Start recording automatically</strong><small>Begin tracking on pushback or engine start.</small></span>
+                <input
+                  type="checkbox"
+                  checked={autoStart}
+                  onChange={(e) => setAutoStart(e.target.checked)}
+                />
+              </label>
+              <label className="settings-toggle-row">
+                <span><strong>Submit after shutdown</strong><small>File the report automatically at the end of the flight.</small></span>
+                <input
+                  type="checkbox"
+                  checked={autoFile}
+                  onChange={(e) => setAutoFile(e.target.checked)}
+                />
+              </label>
+
+</>},
+ {id:"appearance",label:"Display & sound",description:"Set the cabin audio and appearance for your workspace.",content:<>
               <div className="row">
                 <button
                   type="button"
@@ -1272,8 +1288,10 @@ export function App() {
                   {audioEnabled ? "PA Audio ON" : "PA Audio Muted"}
                 </button>
               </div>
-              <label className="status-row" style={{ cursor: "pointer" }}>
-                <span>Discord Rich Presence</span>
+</>},
+ {id:"integrations",label:"Connected services",description:"Manage communications, flight sharing and your tablet connection.",content:<>
+              <label className="settings-toggle-row">
+                <span><strong>Discord flight status</strong><small>Share your current flight through Rich Presence.</small></span>
                 <input
                   type="checkbox"
                   checked={discordRpcEnabled}
@@ -1288,23 +1306,6 @@ export function App() {
                   }}
                 />
               </label>
-              <label className="status-row" style={{ cursor: "pointer" }}>
-                <span>Auto-start on pushback / engine start</span>
-                <input
-                  type="checkbox"
-                  checked={autoStart}
-                  onChange={(e) => setAutoStart(e.target.checked)}
-                />
-              </label>
-              <label className="status-row" style={{ cursor: "pointer" }}>
-                <span>Auto-file PIREP on shutdown</span>
-                <input
-                  type="checkbox"
-                  checked={autoFile}
-                  onChange={(e) => setAutoFile(e.target.checked)}
-                />
-              </label>
-
               <div className="field">
                 <label htmlFor="hoppie-logon">Hoppie ACARS Logon Code</label>
                 <input
@@ -1324,51 +1325,7 @@ export function App() {
                 />
               </div>
 
-              <div className="field">
-                <label htmlFor="scenery-folder">Installed Airport Scanner (MSFS Community)</label>
-                <input
-                  id="scenery-folder"
-                  placeholder="C:\Users\...\Packages\Community"
-                  value={sceneryFolder}
-                  onChange={(e) => setSceneryFolder(e.target.value)}
-                />
-              </div>
-              <div className="row">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ height: 36 }}
-                  disabled={busy}
-                  onClick={async () => {
-                    if ("__TAURI_INTERNALS__" in window) {
-                      const { invoke } = await import("@tauri-apps/api/core");
-                      const detected = await invoke<string[]>("detect_scenery_folders");
-                      if (detected.length > 0) {
-                        setSceneryFolder(detected[0]);
-                        setSceneryStatus(`Auto-detected ${detected.length} MSFS folder(s).`);
-                      } else {
-                        setSceneryStatus("No MSFS UserCfg.opt found — paste folder manually.");
-                      }
-                    } else {
-                      setSceneryStatus("Auto-detect runs inside the Windows desktop app.");
-                    }
-                  }}
-                >
-                  Auto-Detect
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ height: 36 }}
-                  disabled={busy || !sceneryFolder.trim()}
-                  onClick={handleScanScenery}
-                >
-                  <FolderSearch size={14} /> Scan &amp; Sync
-                </button>
-              </div>
-              {sceneryStatus && <div className="muted">{sceneryStatus}</div>}
-
-              <div className="stack" style={{ gap: 8, paddingTop: 6, borderTop: "1px solid var(--pilot-divider)" }}>
+              <div className="stack settings-tablet-server">
                 <div className="status-row">
                   <strong style={{ fontSize: 12 }}>Tablet EFB Browser (LAN)</strong>
                   <span className={`badge ${tabletInfo?.running ? "ok" : ""}`}>
@@ -1467,6 +1424,54 @@ export function App() {
                 </button>
               )}
 
+</>},
+ {id:"airports",label:"Installed airports",description:"Sync your installed scenery with the airline's airport catalogue.",content:<>
+              <div className="field">
+                <label htmlFor="scenery-folder">Installed Airport Scanner (MSFS Community)</label>
+                <input
+                  id="scenery-folder"
+                  placeholder="C:\Users\...\Packages\Community"
+                  value={sceneryFolder}
+                  onChange={(e) => setSceneryFolder(e.target.value)}
+                />
+              </div>
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ height: 36 }}
+                  disabled={busy}
+                  onClick={async () => {
+                    if ("__TAURI_INTERNALS__" in window) {
+                      const { invoke } = await import("@tauri-apps/api/core");
+                      const detected = await invoke<string[]>("detect_scenery_folders");
+                      if (detected.length > 0) {
+                        setSceneryFolder(detected[0]);
+                        setSceneryStatus(`Auto-detected ${detected.length} MSFS folder(s).`);
+                      } else {
+                        setSceneryStatus("No MSFS UserCfg.opt found — paste folder manually.");
+                      }
+                    } else {
+                      setSceneryStatus("Auto-detect runs inside the Windows desktop app.");
+                    }
+                  }}
+                >
+                  Auto-Detect
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ height: 36 }}
+                  disabled={busy || !sceneryFolder.trim()}
+                  onClick={handleScanScenery}
+                >
+                  <FolderSearch size={14} /> Scan &amp; Sync
+                </button>
+              </div>
+              {sceneryStatus && <div className="muted">{sceneryStatus}</div>}
+
+</>},
+ {id:"support",label:"App & support",description:"Check your version, copy diagnostics or disconnect your account.",content:<><SoftwareUpdatePreferences updater={softwareUpdater} version={brand.appVersion}/>
               <div className="row">
                 <button
                   type="button"
@@ -1525,11 +1530,11 @@ export function App() {
                     setShowSettings(false);
                   }}
                 >
-                  <LogOut size={14} /> Sign Out
+                  <LogOut size={14} /> Sign out
                 </button>
               </div>
-            </section>
-          )}
+</>},
+ ]}/>}
 
           {!showSettings && <>
           {interrupted && view === "idle" && (
@@ -1563,10 +1568,12 @@ export function App() {
           )}
 
           {view === "finished" && finishResult ? (
-            <section className="card">
+            <section className="card efb-receipt">
+              <header className="workspace-page-heading"><h1>{isDemoMode ? "Demo flight complete." : "Flight recorded."}</h1><p>{isDemoMode ? "This was a simulation. No report was sent to the airline." : "Your report has been received by the airline."}</p></header>
+              {dispatch && <div className="receipt-route"><strong>{dispatch.departure.icao}</strong><Plane size={24} aria-hidden="true"/><strong>{dispatch.arrival.icao}</strong></div>}
               <div className="status-row">
                 <span className="badge ok">
-                  <CheckCircle2 size={14} /> PIREP Filed
+                  <CheckCircle2 size={14} /> {isDemoMode ? "Demo report" : "PIREP Filed"}
                 </span>
                 <span className="tabular" style={{ fontWeight: 700 }}>
                   Score {finishResult.score} pts
@@ -1594,7 +1601,7 @@ export function App() {
               </div>
             </section>
           ) : !dispatch ? (
-            <section className="card">
+            <section className="card efb-empty-flight">
               <strong>No active flight booked</strong>
               <p className="muted" style={{ margin: 0 }}>
                 Book any route, tour leg, or charter on JGO — ACARS checks automatically every 30s.
