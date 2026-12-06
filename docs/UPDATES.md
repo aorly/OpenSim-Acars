@@ -12,7 +12,7 @@ Preferences provides Check for updates. Download/service/signature failures rema
 
 Use a new semantic app version in package.json/package-lock.json, brand.config.json, Cargo.toml/Cargo.lock and tauri.conf.json. Commit and tag vX.Y.Z. The Windows workflow tests recordings/profiles/native guards, builds installers, signs updater artifacts, publishes latest.json and attaches the MSFS companion. The feed prefers NSIS on Windows. Do not modify a published signed package or replace an existing version with different bytes.
 
-Local maintainer build: npm run build:signed. CI receives TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD through encrypted GitHub Actions secrets. Ordinary development uses npm run tauri dev. For a differently branded release, use that airline's repository, its own signing key and corresponding public key.
+Local maintainer build: npm run build:signed. On current main, npm run tauri build routes through the same protected-key helper; dev and other Tauri commands still use the standard CLI. CI receives TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD through encrypted GitHub Actions secrets. Ordinary development uses npm run tauri dev. For a differently branded release, use that airline's repository, its own signing key and corresponding public key.
 
 The embedded public key and mandatory signed-version binding must remain consistent across releases. Update packages are restricted to HTTPS release-download URLs in the configured repository; downloaded and cached bytes are verified before installer launch. Direct JavaScript updater permissions are intentionally absent, keeping installation behind the native flight guard.
 

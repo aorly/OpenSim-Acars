@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {commandSpec} from '../scripts/tauri.mjs';
+test('normal Tauri build uses the signing helper and forwards flags once',()=>{const result=commandSpec(['build','--no-bundle','--target','x86_64-pc-windows-msvc']);assert.ok(result.script.endsWith('build-signed.mjs'));assert.deepEqual(result.args,['--no-bundle','--target','x86_64-pc-windows-msvc']);});
+test('dev/help commands remain on the unmodified Tauri CLI',()=>{for(const args of [[],['dev'],['--help'],['info']]){const result=commandSpec(args);assert.ok(result.script.endsWith('tauri.js'));assert.deepEqual(result.args,args);}});

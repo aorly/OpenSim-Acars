@@ -150,9 +150,14 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib
 # After changing SUBSCRIBED_LVARS, rebuild the companion with the installed MSFS SDK
 ./msfs-bridge/build.ps1 -Sdk "C:/MSFS 2024 SDK"
 
-# Build native Windows desktop app & NSIS/MSI installers
+# Build signed native Windows app & NSIS/MSI installers
+npm run build:signed
+
+# Equivalent: the build command also loads the protected local signing backup
 npm run tauri build
 ```
+
+The maintainer helper loads the protected local signing backup on its original Windows account, or uses TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD supplied by CI. Do not copy the private key into the repository or generate a replacement for an existing airline release. See [release signing](docs/UPDATES.md).
 
 Built installers are output to:
 - `src-tauri/target/release/bundle/nsis/OpenSim ACARS_<version>_x64-setup.exe`
