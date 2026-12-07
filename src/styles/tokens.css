@@ -747,3 +747,30 @@ summary { cursor:pointer;color:var(--pilot-ink-muted);font-size:12px; }
 .ground-map-caption strong,.ground-map-caption span{display:block}
 .ground-map-caption span{font-size:11px;line-height:1.45;margin-top:3px}
 @media(max-width:850px){.efb-dock .phase-suggestion{flex-basis:120px}.efb-dock-btn{font-size:11px}.map-workspace-toolbar{flex-wrap:wrap;height:auto;min-height:48px}.ground-map-caption{max-width:300px}}
+
+/* Local recorded-flight review and explicit briefing revisions. */
+.local-replay,.briefing-revision{flex:1;min-height:0;overflow:auto;padding:20px 24px;color:var(--pilot-ink);background:var(--pilot-canvas)}
+.local-replay>header{display:flex;align-items:center;gap:22px;margin-bottom:16px}
+.local-replay h1,.briefing-revision h2{font-size:23px;margin:0;display:flex;align-items:center;gap:10px}
+.local-replay header p,.briefing-revision p{margin:4px 0;color:var(--pilot-ink-muted);max-width:75ch}
+.replay-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.replay-controls label{display:flex;align-items:center;gap:8px}.replay-controls .replay-scrubber{flex:1;min-width:220px;display:block;font-size:12px}
+.replay-scrubber input{display:block;width:100%;accent-color:var(--pilot-primary)}
+.local-replay select{min-height:38px;border:0;border-radius:8px;padding:8px;background:var(--pilot-surface);color:var(--pilot-ink)}
+.replay-map{height:300px;min-height:240px;border-radius:12px;overflow:hidden}.replay-map .map-card{height:100%}
+.replay-profile{margin-top:14px}.replay-profile svg{width:100%;height:auto;max-height:180px;display:block}
+.replay-profile svg text{font:11px "Segoe UI",sans-serif;fill:var(--pilot-ink-muted)}
+.replay-profile path{fill:none;stroke-width:2;vector-effect:non-scaling-stroke}.replay-altitude{stroke:var(--pilot-primary)}.replay-speed{stroke:var(--pilot-danger-ink)}.replay-cursor{stroke:var(--pilot-ink-muted);stroke-width:1;stroke-dasharray:3 3}
+.replay-profile p,.local-replay>.brief-observation{font-size:12px;color:var(--pilot-ink-muted);margin:6px 0}
+.replay-readings{display:flex;gap:30px;flex-wrap:wrap;margin:18px 0}.replay-readings dt{font-size:12px;color:var(--pilot-ink-muted)}.replay-readings dd{margin:4px 0;font-weight:600;font-variant-numeric:tabular-nums}
+.replay-event-select{display:flex;gap:12px;align-items:center}.replay-event-select select{max-width:70%;flex:1}
+.replay-events{list-style:none;padding:0;display:flex;flex-direction:column;gap:6px}.replay-events button{width:100%;justify-content:flex-start;gap:16px;text-align:left}.replay-events button span{margin-left:auto}
+.revision-table{overflow:auto;background:var(--pilot-surface);border-radius:12px;margin:22px 0}.revision-table table{width:100%;border-collapse:collapse;text-align:left}.revision-table th,.revision-table td{padding:14px 18px;vertical-align:top;overflow-wrap:anywhere;max-width:35ch}.revision-table thead{background:var(--pilot-surface-subtle)}.revision-table tbody th{font-weight:600}.briefing-revision footer{display:flex;justify-content:flex-end;gap:12px}
+@media(max-width:700px){.local-replay,.briefing-revision{padding:16px}.local-replay>header{align-items:flex-start;gap:12px;flex-direction:column}.replay-events button{align-items:flex-start;flex-wrap:wrap}.replay-events button span{margin-left:0}.replay-map{height:260px}}
+
+.map-recorded-unoriented{width:12px;height:12px;background:var(--sunflower-gold);border-radius:50%}.map-recorded-unoriented svg{display:none}
+
+.replay-map .map-canvas{height:100%;min-height:0}.replay-profile svg{height:140px}
+.replay-altitude{stroke:#4121b5}:root[data-theme="dark"] .replay-altitude{stroke:#c7b9ff}
+.replay-profile-legend,.replay-profile-times{display:flex;justify-content:space-between;gap:16px;font-size:12px;line-height:1.5;color:var(--pilot-ink-muted)}
+.replay-profile-legend span:first-child{color:#4121b5}:root[data-theme="dark"] .replay-profile-legend span:first-child{color:#c7b9ff}.replay-profile-legend span:last-child{color:var(--pilot-danger-ink)}

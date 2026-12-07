@@ -76,3 +76,22 @@ Local, unpublished follow-up to the compact EFB frame:
 - Site, weather and map have separate retries. Simulator polling already retries automatically; the panel does not restart a bridge or alter an active recording. Weather observation timestamps remain in Briefing.
 
 Verification: 94 source tests pass, including phase selection, timestamp validation, missing/remote airport positions and dateline proximity. Production build passes, including the emitted MapLibre worker check. UI detector reports no findings. The synthetic fixture at `tests/preview/workspace-tools.html` is available for further visual checks. An isolated browser accessibility inspection confirmed the dock controls; complete screenshots/interactions could not be verified while the simulator occupied the foreground. The running ACARS executable was not replaced or stopped. No new installer, tag or release was published.
+
+
+## Local replay and briefing revisions — 7 December 2026
+
+### Recorded flight review
+
+Open the history icon, Flight Log → Replay recorded flight, or the successful filing receipt. A local replay snapshots existing recording checkpoints when opened; it never pauses, starts, cancels, files or rewinds the actual flight. Close and reopen to include newer samples while tracking. This is available for the current flight, including a resumed journal and the receipt until returning to dispatch; it is not a permanent local logbook.
+
+The viewer combines the 5-second whole-flight samples with denser departure/approach samples using each segment's UTC origin. Denser samples take precedence at matching times. Play/pause, 1×/10×/30×/60× speeds, a sample slider and event jumps synchronize recorded map position, true altitude, groundspeed, gear-handle selection, flap percentage and fuel. Unknown fields remain “Not recorded.” Missing heading uses a directionless position dot. No present simulator state is substituted for missing history. Event jumps use the sample at or before the event; only events inside the recording window are selectable.
+
+Profile lines break at missing values and gaps over 15 seconds. The altitude and speed scales are labelled separately. Recorded map links connect positions and are not proof of the track during gaps. The green line shows the complete recorded track; Fit recorded track frames those positions rather than the filed route. Base tiles need internet; profiles/events are local. Live weather and company traffic controls are omitted from replay. The source recording and upload format are unchanged.
+
+### SimBrief review
+
+Visible authenticated sessions check an incomplete briefing every 30 seconds and a complete dispatch every 60 seconds. Manual Refresh flight plan uses the same revision path. Changes to an existing selected OFP's ID, route, departure/arrival runway, SID/STAR, cruise, alternate, block/trip/reserve fuel, planned departure, resolved waypoint geometry/planning values or existing OFP text create a review notice. The comparison shows selected and incoming values. Weather-only updates and filling previously absent fields of the same OFP do not create false revision prompts.
+
+Keep selected plan leaves it unchanged for this app session and suppresses that exact incoming revision. Accept revision rechecks flight, bid, aircraft, route identity and selected snapshot. Active recordings and stale comparisons cannot accept replacements. The earlier active-recording hydration guard still only fills missing fields for the same OFP. Switching account clears pending reviews and replay; late manual responses from another account are ignored. No website mutation is performed by accepting the already-generated plan locally.
+
+Validation: 101 Node tests and the production TypeScript/Vite build pass, including the actual bundled-worker check. New regression coverage includes same-ID plan changes, units, missing-plan hydration, active/stale acceptance rejection, mixed trace clocks, dense samples, missing/invalid data and chart gaps. Synthetic in-app-browser checks verified event/sample/readings synchronization, play/pause progression, disabled acceptance during active recording, light/dark contrast, map sizing and the 560px compact layout. Fixture: `tests/preview/replay-revision.html`. UI detector found no issues. Native simulator-flight acceptance and a new installer build remain unperformed; the running ACARS executable was not replaced. No release or tag was published.

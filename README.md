@@ -26,6 +26,10 @@ OpenSim ACARS follows a **site-first, neutral-telemetry** architecture:
 
 ---
 
+## Local development additions (unreleased)
+
+Recorded-flight replay synchronizes the map, altitude/speed profile and configuration/rule events from existing checkpoints. SimBrief revision review compares changes before replacing a selected plan; active recordings retain their existing OFP. See [Flight workspace](docs/FLIGHT_WORKSPACE.md) for availability and data limits. These changes are local; published installers have not been updated.
+
 ## Key Features
 
 ### 1. Three Purpose-Built Display Modes
@@ -33,7 +37,7 @@ OpenSim ACARS follows a **site-first, neutral-telemetry** architecture:
 | --- | --- | --- |
 | **Compact Desktop** | `560 × 840` | Everyday flight tracking beside your simulator |
 | **Mini Bar** | `560 × 128` | Ultra-slim always-on-top telemetry strip during cruise |
-| **Tablet EFB Mode** | `1180 × 780` (in-app) & **LAN Browser** (`http://<LAN-IP>:17890`) | Full 5-stage EFB on a second monitor, iPad, or Android tablet (with one-tap **Mini App** fallback) |
+| **Tablet EFB Mode** | `1280 × 840` (in-app) & **LAN Browser** (`http://<LAN-IP>:17890`) | Full 5-stage EFB on a second monitor, iPad, or Android tablet (with one-tap **Mini App** fallback) |
 
 ### 2. Tablet Flight Workspace (In-App & Built-In LAN Server)
 Start the built-in Rust HTTP server from **Preferences → Tablet EFB Browser (LAN)** and open `http://<YOUR-PC-IP>:17890` in Safari or Chrome on any tablet on the same Wi-Fi — no cloud relay or external app required:

@@ -6,6 +6,7 @@ import {aircraftChecklists} from "../data/checklists/catalog";
 import {chooseChecklist,checklistReading,checklistScope} from "../services/checklists";
 import { useMemo, useState } from "react";
 import {
+  Play,
   Activity,
   Check,
   CheckSquare,
@@ -61,6 +62,8 @@ function fmtUtc(iso: string | null): string {
 }
 
 interface TabletEfbViewProps {
+  onOpenReplay:()=>void;
+  replaySamples:number;
   siteContact:SiteContact;
   lastSimSample:number|null;
   workspaceKey:string;
@@ -119,7 +122,7 @@ interface TabletEfbViewProps {
 }
 
 export function TabletEfbView({
-  siteContact,lastSimSample,
+  onOpenReplay,replaySamples,siteContact,lastSimSample,
   workspaceKey,
   ownPilotId,
   ownPirepId,
@@ -835,6 +838,7 @@ export function TabletEfbView({
         {/* 5. LOG STAGE */}
         {stage === "log" && (
           <div className="efb-summary efb-log-page">
+            <button type="button" className="btn btn-secondary" disabled={!replaySamples} onClick={onOpenReplay}><Play size={16}/>Replay recorded flight</button>
             <FlightCoaching input={{departure:departureMetrics,landing:landingMetrics,rules:ruleEvents,approachSamples}} demo={isDemo}/>
             <header className="workspace-page-heading"><h1>Flight log</h1><p>Recorded milestones, scoring events and aircraft activity.</p></header><dl className="log-times">{([["Off blocks",oooi.out_utc],["Takeoff",oooi.off_utc],["Landing",oooi.on_utc],["On blocks",oooi.in_utc]] as const).map(([label,time])=><div key={label}><dt>{label}</dt><dd className="tabular">{time ? `${fmtUtc(time)} UTC` : "Not recorded"}</dd></div>)}</dl>
             <div className="efb-card">

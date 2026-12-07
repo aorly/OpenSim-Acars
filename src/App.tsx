@@ -1,3 +1,6 @@
+import {LocalReplay} from "./components/LocalReplay";
+import {BriefingRevision} from "./components/BriefingRevision";
+import {briefingChanges,briefingSignature,canAcceptRevision,sameDispatch} from "./services/briefingRevision";
 import type {SiteContact} from "./components/ConnectionHealth";
 import {needsBriefingRefresh,refreshFlightDispatch} from "./services/dispatchRefresh";
 import {ApproachWorkspace} from "./components/ApproachWorkspace";
@@ -9,6 +12,7 @@ import {AtcClearanceCard} from "./components/AtcClearanceCard";
 import {accountScope,flightScope} from "./services/flightWorkspace";
 import { useEffect, useRef, useState } from "react";
 import {
+  History,
   X,
   Archive,
   NotebookPen,
@@ -190,6 +194,14 @@ export function App() {
   const [activePirepId, setActivePirepId] = useState<string | null>(null);
   const [submissionState, setSubmissionState] = useState<"idle" | "submitting" | "failed">("idle");
   const [finishResult, setFinishResult] = useState<FlightFinishResponse | null>(null);
+  const [showReplay,setShowReplay]=useState(false);
+  const [revision,setRevision]=useState<{base:ActiveDispatch;incoming:ActiveDispatch}|null>(null);
+  const [showRevision,setShowRevision]=useState(false);
+  const dismissedRevisionRef=useRef<string|null>(null);
+  useEffect(()=>{setRevision(null);setShowRevision(false);setShowReplay(false);dismissedRevisionRef.current=null;},[bootstrap?.pilot.id,apiBaseUrl,isDemoMode]);
+  const authIdentityRef=useRef("");authIdentityRef.current=JSON.stringify([apiBaseUrl,bootstrap?.pilot.id,isDemoMode]);
+  const dispatchRef=useRef(dispatch);dispatchRef.current=dispatch;
+  const viewRef=useRef(view);viewRef.current=view;
   const [briefingNotice,setBriefingNotice]=useState('');
   const [lastLandingSummary, setLastLandingSummary] = useState<string | null>(null);
   const [onlineNetwork, setOnlineNetwork] = useState<OnlineNetwork>(null);
@@ -246,6 +258,7 @@ export function App() {
   const [siteContact,setSiteContact]=useState<SiteContact>({success:null,failed:false});
   const [lastSimSample,setLastSimSample]=useState<number|null>(null);
   useEffect(()=>{if(sim.connected)setLastSimSample(Date.now());},[sim]);
+  useEffect(()=>{if(miniMode){setShowReplay(false);setShowRevision(false);}},[miniMode]);
   const diagnosticEventsRef=useRef<DiagnosticEvent[]>([]);
   useEffect(()=>{
     const add=(kind:string,value:string)=>{const previous=[...diagnosticEventsRef.current].reverse().find(e=>e.kind===kind);if(previous?.value===value)return;const event=diagnosticEvent(kind,value);if(event)diagnosticEventsRef.current=[...diagnosticEventsRef.current,event].slice(-100);};
@@ -502,12 +515,12 @@ export function App() {
     return () => window.clearInterval(id);
   }, [bootstrap, view, isDemoMode, activePirepId, simProvider, autoStart, busy]);
 
-  // Continue checking an incomplete briefing after booking; active recordings only hydrate the same flight.
+  // Check late documents and revisions while visible; active plans never get replaced.
   useEffect(() => {
-    if(!bootstrap || !adapter || isDemoMode || view==='finished' || (dispatch&&!needsBriefingRefresh(dispatch)))return;
+    if(!bootstrap || !adapter || isDemoMode || view==='finished')return;
     let stopped=false,inFlight=false;
-    const poll=async()=>{if(document.hidden||busy||inFlight)return;inFlight=true;try{const result=await adapter.getActiveDispatch();if(!stopped){setSiteContact({success:Date.now(),failed:false});setDispatch(current=>refreshFlightDispatch(current,result.dispatch,view==='active'));}}catch{if(!stopped)setSiteContact(current=>({...current,failed:true}));/* Keep the last flight/document through temporary network failures. */}finally{inFlight=false;}};
-    const id=window.setInterval(()=>void poll(),30000);
+    const poll=async()=>{if(document.hidden||busy||inFlight)return;inFlight=true;try{const result=await adapter.getActiveDispatch();if(!stopped){setSiteContact({success:Date.now(),failed:false});receiveDispatch(result.dispatch);}}catch{if(!stopped)setSiteContact(current=>({...current,failed:true}));/* Keep the last flight/document through temporary network failures. */}finally{inFlight=false;}};
+    const id=window.setInterval(()=>void poll(),needsBriefingRefresh(dispatch)?30000:60000);
     return()=>{stopped=true;window.clearInterval(id);};
   },[bootstrap,adapter,isDemoMode,view,dispatch,busy]);
 
@@ -621,6 +634,7 @@ export function App() {
   }, [view]);
 
   function resetToDispatch() {
+    setShowReplay(false);setRevision(null);setShowRevision(false);dismissedRevisionRef.current=null;
     engineRef.current = null;
     setView("idle");
     setDeckTab("flight");
@@ -631,17 +645,39 @@ export function App() {
     void refreshDispatch();
   }
 
+  function receiveDispatch(incoming:ActiveDispatch|null){
+    const current=dispatchRef.current;
+    if(current&&incoming&&briefingChanges(current,incoming).length){
+      const signature=JSON.stringify([incoming.flight_id,incoming.bid_id,incoming.aircraft?.id,briefingSignature(incoming)]);
+      if(dismissedRevisionRef.current!==signature)setRevision({base:current,incoming});
+      return;
+    }
+    if(!current||!incoming||!sameDispatch(current,incoming)){setRevision(null);setShowRevision(false);}
+    setDispatch(value=>refreshFlightDispatch(value,incoming,viewRef.current==='active'));
+  }
+  function keepSelectedBriefing(){
+    if(revision)dismissedRevisionRef.current=JSON.stringify([revision.incoming.flight_id,revision.incoming.bid_id,revision.incoming.aircraft?.id,briefingSignature(revision.incoming)]);
+    setRevision(null);setShowRevision(false);
+  }
+  function acceptBriefingRevision(){
+    if(!bootstrap||busy||!revision||!canAcceptRevision(dispatchRef.current,revision.base,revision.incoming,viewRef.current==='active'))return;
+    setDispatch(revision.incoming);setRevision(null);setShowRevision(false);setBriefingNotice('Revised briefing accepted.');
+  }
+
   async function refreshDispatch() {
     if (!adapter) return;
+    const identity=authIdentityRef.current;
     setBusy(true);
     setError(null);
     setDetectedStand(null);
     try {
       const disp = await adapter.getActiveDispatch();
+      if(identity!==authIdentityRef.current)return;
       setSiteContact({success:Date.now(),failed:false});
-      setDispatch(current=>refreshFlightDispatch(current,disp.dispatch,view==='active'));
+      receiveDispatch(disp.dispatch);
       if(view==='active')setBriefingNotice('Checked the saved briefing. Tracking is unchanged; only missing data for the same flight, bid and aircraft can be filled.');
     } catch (err) {
+      if(identity!==authIdentityRef.current)return;
       setSiteContact(current=>({...current,failed:true}));
       setError(err instanceof Error ? err.message : "Could not refresh dispatch.");
     } finally {
@@ -909,8 +945,9 @@ export function App() {
         </div>}
 
         <div className="icon-row">
-          {!miniMode&&<button type="button" className={`icon-btn ${showPacks?'active':''}`} aria-label="Offline flight packs" aria-pressed={showPacks} title="Offline flight packs" onClick={()=>{setShowPacks(v=>!v);setShowClearance(false);setShowSettings(false);setShowApproach(false);}}><Archive size={17}/></button>}
-          {bootstrap&&dispatch&&!miniMode&&<button type="button" className={`icon-btn ${showClearance?'active':''}`} aria-label="ATC clearance card" aria-pressed={showClearance} title="ATC clearance card" onClick={()=>{setShowClearance(v=>!v);setShowPacks(false);setShowSettings(false);setShowApproach(false);}}><NotebookPen size={17}/></button>}
+          {bootstrap&&dispatch&&!miniMode&&(engineRef.current?.wholeFlightTrace.samples.length??0)>0&&<button type="button" className={`icon-btn ${showReplay?'active':''}`} aria-label="Recorded flight replay" aria-pressed={showReplay} title="Recorded flight replay" onClick={()=>{setShowReplay(v=>!v);setShowRevision(false);}}><History size={17}/></button>}
+          {!miniMode&&<button type="button" className={`icon-btn ${showPacks?'active':''}`} aria-label="Offline flight packs" aria-pressed={showPacks} title="Offline flight packs" onClick={()=>{setShowPacks(v=>!v);setShowReplay(false);setShowRevision(false);setShowClearance(false);setShowSettings(false);setShowApproach(false);}}><Archive size={17}/></button>}
+          {bootstrap&&dispatch&&!miniMode&&<button type="button" className={`icon-btn ${showClearance?'active':''}`} aria-label="ATC clearance card" aria-pressed={showClearance} title="ATC clearance card" onClick={()=>{setShowClearance(v=>!v);setShowReplay(false);setShowRevision(false);setShowPacks(false);setShowSettings(false);setShowApproach(false);}}><NotebookPen size={17}/></button>}
 
           <button
             type="button"
@@ -986,7 +1023,7 @@ export function App() {
                 aria-label={showSettings ? "Back to flight" : "Settings"}
                 aria-pressed={showSettings}
                 title="Settings"
-                onClick={() => {setShowSettings((s) => !s);setShowPacks(false);setShowClearance(false);setShowApproach(false);}}
+                onClick={() => {setShowSettings((s) => !s);setShowReplay(false);setShowRevision(false);setShowPacks(false);setShowClearance(false);setShowApproach(false);}}
               >
                 {showSettings ? <ArrowLeft size={17} /> : <Settings size={17} />}
               </button>
@@ -996,6 +1033,7 @@ export function App() {
       </header>
 
       {error && <div className="error-banner">{error}</div>}
+      {revision&&!miniMode&&<div className="briefing-refresh-notice" role="status"><span>SimBrief revision received. The selected plan is unchanged.</span><button type="button" className="efb-pill-btn" onClick={()=>setShowRevision(true)}>Review changes</button><button type="button" className="efb-pill-btn" onClick={keepSelectedBriefing}>Keep selected plan</button></div>}
       {briefingNotice&&<div className="briefing-refresh-notice" role="status">{briefingNotice}<button type="button" className="icon-btn" aria-label="Dismiss briefing notice" onClick={()=>setBriefingNotice('')}><X size={15}/></button></div>}
       {confirmClose && (
         <section className="card" style={{ border: "1px solid var(--watermelon)" }}>
@@ -1049,7 +1087,7 @@ export function App() {
       <SoftwareUpdateBanner updater={softwareUpdater} blocked={updateInstallBlocked({active:view==="active",starting:busy,interrupted:Boolean(interrupted),submissionPending:submissionState!=="idle"||Boolean(pendingFinishRef.current)})}/>
 
       <div className="app-content">
-      {showApproach && dispatch ? <ApproachWorkspace key={workspaceFlight} dispatch={dispatch} sim={sim} reports={metars} demo={isDemoMode} onClose={()=>setShowApproach(false)}/> : showPacks ? <FlightPackPanel account={bootstrap?workspaceAccount:null} scope={workspaceFlight} dispatch={dispatch} metars={metars} airac={bootstrap?.airac.cycle??""} demo={isDemoMode} onClose={()=>setShowPacks(false)}/> : !bootstrap ? (
+      {bootstrap&&showRevision&&revision?<BriefingRevision base={revision.base} incoming={revision.incoming} blocked={busy||!canAcceptRevision(dispatch,revision.base,revision.incoming,view==='active')} onAccept={acceptBriefingRevision} onKeep={keepSelectedBriefing}/>:bootstrap&&showReplay&&dispatch?<LocalReplay recording={engineRef.current?.checkpointRecording()??interrupted?.recording??null} dispatch={dispatch} rules={ruleEvents} actions={actionEvents} theme={theme} demo={isDemoMode} onClose={()=>setShowReplay(false)}/>:showApproach && dispatch ? <ApproachWorkspace key={workspaceFlight} dispatch={dispatch} sim={sim} reports={metars} demo={isDemoMode} onClose={()=>setShowApproach(false)}/> : showPacks ? <FlightPackPanel account={bootstrap?workspaceAccount:null} scope={workspaceFlight} dispatch={dispatch} metars={metars} airac={bootstrap?.airac.cycle??""} demo={isDemoMode} onClose={()=>setShowPacks(false)}/> : !bootstrap ? (
         <form className="connection-screen efb-connect-screen" onSubmit={(event) => {
           event.preventDefault();
           if (!busy && apiKey.trim()) {try{const url=normalizeApiUrl(apiBaseUrl);void connect(new JgoApiAdapter(url,apiKey.trim()),false,{apiBaseUrl:url,apiKey:apiKey.trim(),rememberKey});}catch(error){setError(error instanceof Error?error.message:"Invalid airline URL.");}}
@@ -1127,6 +1165,8 @@ export function App() {
         <TabletEfbView
           siteContact={siteContact}
           lastSimSample={lastSimSample}
+          onOpenReplay={()=>setShowReplay(true)}
+          replaySamples={engineRef.current?.wholeFlightTrace.samples.length??0}
           approachSamples={appSamples}
           ownPilotId={bootstrap.pilot.id}
           ownPirepId={activePirepId}
@@ -1545,6 +1585,7 @@ export function App() {
                 </div>
               )}
               <FlightCoaching input={coachingInput} demo={isDemoMode}/>
+              <button type="button" className="btn btn-secondary" onClick={()=>setShowReplay(true)}><History size={17}/>Replay recorded flight</button>
               <div className="stack">
                 <button
                   type="button"

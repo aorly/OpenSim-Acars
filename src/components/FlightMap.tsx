@@ -20,6 +20,7 @@ import type { ActiveDispatch, SimSnapshot } from "../types/acars";
 import type { AiracAirport } from "../engine/airacCache";
 
 interface FlightMapProps {
+  recorded?:boolean;
   theme: "dark" | "light";
   dispatch: ActiveDispatch;
   sim: SimSnapshot;
@@ -81,6 +82,7 @@ function createTrafficEl(pilot: OnlineTrafficPilot): HTMLDivElement {
 }
 
 export function FlightMap({
+  recorded=false,
   theme,
   dispatch,
   sim,
@@ -111,7 +113,7 @@ export function FlightMap({
   const [weatherMap,setWeatherMap]=useState<maplibregl.Map|null>(null);
   const [showWeather,setShowWeather]=useState(false);
   const [showRadar, setShowRadar] = useState(false);
-  const [showTraffic, setShowTraffic] = useState(efbMode);
+  const [showTraffic, setShowTraffic] = useState(efbMode&&!recorded);
   const [radarUrl, setRadarUrl] = useState<string | null>(null);
   const [mapNotice,setMapNotice]=useState('');
   const [retryMap,setRetryMap]=useState(0);
@@ -125,7 +127,7 @@ export function FlightMap({
     const arrLon = dispatch.arrival.lon ?? sim.lon;
     const arrLat = dispatch.arrival.lat ?? sim.lat;
     const bounds = new maplibregl.LngLatBounds();
-    unwrapCoordinates(route.map(p=>[p.lon,p.lat])).forEach(p=>bounds.extend(p));
+    unwrapCoordinates(recorded?trackCoords:route.map(p=>[p.lon,p.lat])).forEach(p=>bounds.extend(p));
     if (bounds.isEmpty()) return;
     onGroundChange?.(null);
     setFollowPlane(false);
@@ -372,7 +374,7 @@ export function FlightMap({
           if (!containerRef.current || containerRef.current.clientHeight < 120) return;
           map.resize();
           const bounds = new maplibregl.LngLatBounds();
-          routeCoords.forEach(p=>bounds.extend(p));
+          (recorded?unwrapCoordinates(trackCoords):routeCoords).forEach(p=>bounds.extend(p));
           if (!bounds.isEmpty()) {
             map.fitBounds(bounds, { padding: 48, maxZoom: 7, duration: 0 });
           }
@@ -418,6 +420,7 @@ export function FlightMap({
     if (acMarkerRef.current) {
       acMarkerRef.current.getElement().style.display=sim.connected&&validPosition(sim.lat,sim.lon)&&(!groundAirport||nearAirport(sim.lat,sim.lon,dispatch[groundAirport]))?"":"none";
       acMarkerRef.current.setLngLat([sim.lon, sim.lat]);
+      acMarkerRef.current.getElement().classList.toggle("map-recorded-unoriented",recorded&&sim.metric_availability?.heading_true===false);
       acMarkerRef.current.setRotation(sim.heading_true);
     }
 
@@ -427,7 +430,7 @@ export function FlightMap({
     if (followPlane && sim.connected) {
       map.easeTo({
         center: [sim.lon, sim.lat],
-        zoom: zoomForAltitude(sim),
+        zoom: recorded?8:zoomForAltitude(sim),
         duration: 600,
       });
     }
@@ -546,21 +549,21 @@ export function FlightMap({
       {mapNotice&&<div className="map-load-notice" role="status"><span>{mapNotice}</span><button type="button" className="map-pill-btn" onClick={()=>setRetryMap(v=>v+1)}>Retry map</button></div>}
       {groundAirport&&<div className="ground-map-caption"><strong>{dispatch[groundAirport].icao} · Ground reference</strong><span>Runways: dispatch data. Taxiways: basemap where available. Stand geometry and cleared taxi routes are not supplied.</span>{(!sim.connected||!nearAirport(sim.lat,sim.lon,dispatch[groundAirport]))&&<span>Own position hidden: simulator disconnected or aircraft outside this airport area.</span>}</div>}
       <RouteLayers map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
-      <div className="map-controls-left"><button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>
+      <div className="map-controls-left">{!recorded&&<button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>}
         <button
           type="button"
           className={`map-pill-btn ${followPlane ? "active" : ""}`}
           aria-pressed={followPlane}
           onClick={() => setFollowPlane((f) => !f)}
         >
-          {followPlane ? "Following aircraft" : "Follow aircraft"}
+          {followPlane ? recorded?"Following recorded position":"Following aircraft" : recorded?"Follow recorded position":"Follow aircraft"}
         </button>
         {efbMode && (
           <button type="button" className="map-pill-btn" onClick={fitWholeRoute}>
-            Fit Route
+            {recorded?"Fit recorded track":"Fit Route"}
           </button>
         )}
-        <button
+        {!recorded&&<><button
           type="button"
           className={`map-pill-btn ${showRadar ? "active" : ""}`}
           aria-pressed={showRadar}
@@ -575,7 +578,7 @@ export function FlightMap({
           onClick={() => setShowTraffic((t) => !t)}
         >
           Company{showTraffic && traffic.length > 0 ? ` (${traffic.length})` : ""}
-        </button>
+        </button></>}
         <button
           type="button"
           className="map-pill-btn"
@@ -584,7 +587,7 @@ export function FlightMap({
         >
           {mapDark ? "Dark" : "Light"}
         </button>
-      </div><MapWeather dispatch={dispatch} airports={airacAirports} dark={mapDark} map={weatherMap} open={showWeather} onClose={()=>setShowWeather(false)}/>
+      </div>{!recorded&&<MapWeather dispatch={dispatch} airports={airacAirports} dark={mapDark} map={weatherMap} open={showWeather} onClose={()=>setShowWeather(false)}/>}
     </div>
   );
 }
