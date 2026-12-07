@@ -1,3 +1,12 @@
+export interface OwnTrafficIdentity {callsigns:string[];pilotId?:number;pirepId?:string|null}
+const normalizeCallsign=(v:unknown)=>typeof v==='string'?v.toUpperCase().replace(/[^A-Z0-9]/g,''):'';
+export function isOwnTraffic(row:{id?:unknown;user_id?:unknown;user?:{id?:unknown};pirep_id?:unknown;pirep?:{id?:unknown;user_id?:unknown;user?:{id?:unknown};callsign?:unknown;flight_number?:unknown};callsign?:unknown;ident?:unknown;flight_number?:unknown},own?:OwnTrafficIdentity) {
+  if(!own)return false;
+  if(own.pilotId!=null&&[row.user_id,row.user?.id,row.pirep?.user_id,row.pirep?.user?.id].some(id=>id!=null&&String(id)===String(own.pilotId)))return true;
+  if(own.pirepId&&[row.pirep_id,row.pirep?.id,row.id].some(id=>id!=null&&String(id)===own.pirepId))return true;
+  const callsigns=new Set(own.callsigns.map(normalizeCallsign).filter(Boolean));
+  return [row.callsign,row.ident,row.flight_number,row.pirep?.callsign,row.pirep?.flight_number].some(value=>callsigns.has(normalizeCallsign(value)));
+}
 export type OnlineNetwork = "vatsim" | null;
 
 export interface OnlineTrafficPilot {
@@ -49,7 +58,7 @@ export async function detectOnlineNetwork(callsign: string): Promise<OnlineNetwo
 export async function fetchCompanyTraffic(
   apiBaseUrl: string,
   apiKey: string,
-  excludeCallsign?: string,
+  excludeCallsign?: string | OwnTrafficIdentity,
 ): Promise<OnlineTrafficPilot[]> {
   const base = apiBaseUrl.trim().replace(/\/+$/, "");
   if (!base) return [];
@@ -66,11 +75,16 @@ export async function fetchCompanyTraffic(
   try {
     const json = JSON.parse(text) as {
       data?: Array<{
+        id?:string;
+        user_id?:number;
+        pirep_id?:string;
+        pirep?:{id?:string;user_id?:number;user?:{id?:number};callsign?:string;flight_number?:string};
+        callsign?:string;
         ident?: string;
         flight_number?: string;
         dpt_airport_id?: string;
         arr_airport_id?: string;
-        user?: { name?: string };
+        user?: { id?:number;name?: string };
         aircraft?: { icao?: string; registration?: string };
         position?: {
           lat?: number;
@@ -81,7 +95,7 @@ export async function fetchCompanyTraffic(
         } | null;
       }>;
     };
-    const skip = (excludeCallsign ?? "").trim().toUpperCase();
+    const identity=typeof excludeCallsign==='string'?{callsigns:[excludeCallsign]}:excludeCallsign;
     const out: OnlineTrafficPilot[] = [];
 
     for (const p of json.data ?? []) {
@@ -91,7 +105,7 @@ export async function fetchCompanyTraffic(
       const lon = Number(pos.lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) continue;
       const cs = String(p.ident || p.flight_number || "VA").trim().toUpperCase();
-      if (skip && cs === skip) continue;
+      if (isOwnTraffic(p,identity)) continue;
       out.push({
         callsign: cs,
         pilotName: p.user?.name,

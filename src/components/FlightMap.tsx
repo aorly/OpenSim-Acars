@@ -5,7 +5,7 @@ import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
 import {MapWeather} from "./MapWeather";
-import { aviationColors, buildAviationStyle, quietBasemapStyle } from "./mapStyle";
+import { aviationColors, buildAviationStyle } from "./mapStyle";
 import {
   fetchCompanyTraffic,
   fetchRainViewerTileUrl,
@@ -25,6 +25,8 @@ interface FlightMapProps {
   apiBaseUrl?: string;
   apiKey?: string;
   efbMode?: boolean;
+  ownPilotId?:number;
+  ownPirepId?:string|null;
 }
 
 let pmtilesProtocolRegistered = false;
@@ -65,7 +67,8 @@ function createTrafficEl(pilot: OnlineTrafficPilot): HTMLDivElement {
   const route = pilot.dep && pilot.arr ? ` · ${pilot.dep}→${pilot.arr}` : "";
   const who = pilot.pilotName ? ` · ${pilot.pilotName}` : "";
   el.title = `${pilot.callsign}${pilot.aircraft ? ` (${pilot.aircraft})` : ""}${who} · ${fl} · ${pilot.gsKt} kt${route}`;
-  el.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="transform:rotate(${pilot.heading}deg)"><path d="M12 2L14.5 9.5L21 12.5V14.5L14.5 13L14 18.5L17 20.5V22L12 20.5L7 22V20.5L10 18.5L9.5 13L3 14.5V12.5L9.5 9.5L12 2Z"/></svg><span>${pilot.callsign}</span>`;
+  el.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="transform:rotate(${pilot.heading}deg)"><path d="M12 2L14.5 9.5L21 12.5V14.5L14.5 13L14 18.5L17 20.5V22L12 20.5L7 22V20.5L10 18.5L9.5 13L3 14.5V12.5L9.5 9.5L12 2Z"/></svg>`;
+  const label=document.createElement("span");label.textContent=pilot.callsign;el.appendChild(label);
   return el;
 }
 
@@ -80,6 +83,8 @@ export function FlightMap({
   apiBaseUrl = "",
   apiKey = "",
   efbMode = false,
+  ownPilotId,
+  ownPirepId,
 }: FlightMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const route=useMemo(()=>routePoints(dispatch),[dispatch]);
@@ -95,6 +100,8 @@ export function FlightMap({
   const [showRadar, setShowRadar] = useState(false);
   const [showTraffic, setShowTraffic] = useState(efbMode);
   const [radarUrl, setRadarUrl] = useState<string | null>(null);
+  const [mapNotice,setMapNotice]=useState('');
+  const [retryMap,setRetryMap]=useState(0);
   const [traffic, setTraffic] = useState<OnlineTrafficPilot[]>([]);
 
   function fitWholeRoute() {
@@ -128,7 +135,6 @@ export function FlightMap({
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: buildAviationStyle(mapDark, pmtilesUrl, cartoKey),
-      transformStyle: (_previous, next) => pmtilesUrl ? next : quietBasemapStyle(next, mapDark),
       center: !efbMode && sim.connected ? [sim.lon, sim.lat] : [(dptLon + arrLon) / 2, (dptLat + arrLat) / 2],
       zoom: !efbMode && sim.connected ? zoomForAltitude(sim) : 6,
       attributionControl: { compact: true },
@@ -169,7 +175,11 @@ export function FlightMap({
     const waypoints = (dispatch.simbrief.waypoints ?? []).filter(w=>Number.isFinite(w.lat)&&Math.abs(w.lat)<=90&&Number.isFinite(w.lon)&&Math.abs(w.lon)<=180);
     const routeCoords=unwrapCoordinates(route.map(p=>[p.lon,p.lat]));
 
-    map.on("load", () => {
+    const onMapError=()=>setMapNotice('Some map tiles could not load. The flight route remains available; check your connection or retry.');
+    map.on('error',onMapError);
+    map.on('webglcontextlost',()=>setMapNotice('Map graphics were interrupted. Retry the map without restarting your flight.'));
+    setMapNotice('');
+    map.on("style.load", () => {
       const colors = aviationColors(mapDark);
       const routeColor = colors.route;
 
@@ -365,7 +375,7 @@ export function FlightMap({
       map.remove();
       mapRef.current = null;setWeatherMap(null);
     };
-  }, [mapDark, dispatch.departure.icao, dispatch.arrival.icao, pmtilesUrl, cartoKey, efbMode,routeKey]);
+  }, [mapDark, dispatch.departure.icao, dispatch.arrival.icao, pmtilesUrl, cartoKey, efbMode,routeKey,retryMap]);
 
   // Live aircraft update + altitude-based auto-follow & auto-zoom
   useEffect(() => {
@@ -454,7 +464,7 @@ export function FlightMap({
     } else {
       map.once("load", syncRadar);
     }
-  }, [showRadar, radarUrl, mapDark, cartoKey, efbMode]);
+  }, [showRadar, radarUrl, mapDark, cartoKey, efbMode,weatherMap]);
 
   // Poll live company (VA) traffic every 30s when Company Traffic is enabled
   useEffect(() => {
@@ -464,7 +474,7 @@ export function FlightMap({
     }
     let cancelled = false;
     const load = () => {
-      void fetchCompanyTraffic(apiBaseUrl, apiKey, dispatch.callsign).then((list) => {
+      void fetchCompanyTraffic(apiBaseUrl, apiKey, {callsigns:[dispatch.callsign,dispatch.flight_number],pilotId:ownPilotId,pirepId:ownPirepId}).then((list) => {
         if (!cancelled) setTraffic(list);
       });
     };
@@ -474,7 +484,7 @@ export function FlightMap({
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [showTraffic, apiBaseUrl, apiKey, dispatch.callsign]);
+  }, [showTraffic, apiBaseUrl, apiKey, dispatch.callsign,dispatch.flight_number,ownPilotId,ownPirepId]);
 
   // Render online traffic markers on map
   useEffect(() => {
@@ -492,11 +502,12 @@ export function FlightMap({
       trafficMarkersRef.current.forEach((m) => m.remove());
       trafficMarkersRef.current = [];
     };
-  }, [traffic, showTraffic, mapDark]);
+  }, [traffic, showTraffic, mapDark,weatherMap]);
 
   return (
     <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
+      {mapNotice&&<div className="map-load-notice" role="status"><span>{mapNotice}</span><button type="button" className="map-pill-btn" onClick={()=>setRetryMap(v=>v+1)}>Retry map</button></div>}
       <RouteLayers map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
       <div className="map-controls-left"><button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>
         <button

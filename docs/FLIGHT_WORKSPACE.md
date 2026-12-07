@@ -37,3 +37,13 @@ Available through Landing review after touchdown, in Flight Log and on the succe
 Settings → App & support → Export support package writes one JSON file to the platform Downloads folder (browser preview uses a standard download). It includes app version, profile ID, simulator/connection health, selected availability flags, bounded sample counts and up to 100 structured session events / 50 rule summaries. Error text is classified into a small category, never copied. Timestamps are canonical UTC. Rule names/context, raw L-Vars, URLs, credentials, pilot identity, locations, cockpit messages, raw flight journals and local paths are excluded through an explicit allowlist. It is not a raw console log or crash dump. Nothing is uploaded automatically.
 
 The native export uses a fixed generated filename, a 512 KB limit, JSON schema check and exclusive create. It cannot accept a caller-selected file path or overwrite an existing file. Update and recording guards are unchanged.
+
+## 0.2.10 regression fixes — unreleased
+
+The owner's ENZV → EGNX saved recording contained no OFP/route/loadsheet, while the read-only authenticated airline API returned the same flight with a complete OFP, loadsheet and 15 waypoints. The client had loaded dispatch before plan generation, stopped polling once any booking existed and disallowed document refresh during tracking. No server data or current recording was changed during diagnosis.
+
+Incomplete dispatched plans now recheck every 30 seconds while visible. An active refresh requires the same flight ID, bid ID, aircraft ID and departure/arrival. It never replaces an existing OFP with another ID, changes tracking identity, restarts the engine or files/cancels a report. A newly supplied OFP can fill a previously empty snapshot; same-OFP partial records only gain missing fields. Existing runtime tracking/scoring state remains unchanged. Explicit Refresh flight plan is available during tracking under those guards.
+
+Map construction now uses an inline key-free vector style and installs route overlays on style readiness rather than waiting for every external tile. Source/graphics errors surface a retry action. Own company markers are filtered using authenticated pilot/report identity plus both ATC and scheduled callsigns; other pilots at the same coordinates are retained.
+
+Tests cover late-plan refresh, rejected flight/tail/OFP switches, transient empty responses, own-flight traffic and actual MapLibre style validation. Native/user flight was not restarted. Browser visual verification was unavailable during this regression pass because the browser connection timed out.

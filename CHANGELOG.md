@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed an empty SimBrief snapshot staying frozen after the website generated the OFP. Incomplete bookings now refresh every 30 seconds; active tracking can load missing data only for the exact same bid, route, aircraft and selected OFP. Existing active plans and recording state are preserved.
+- Decoupled planned-route initialization from external basemap loading. The key-free vector style is local, overlays initialize on style readiness, and map errors have an explicit retry action.
+- Excluded own company traffic by authenticated pilot/report identity as well as normalized ATC and scheduled callsigns.
+
 - Added a runway-relative approach workspace with supplied-runway selection, true-bearing wind components, measured configuration and explicit missing/off-screen states. Demo runway geometry is synthetic.
 - Added immediate landing review in the flight log and successful filing receipt, distinguishing recorded checks from missing data. Receipts stay open until the pilot leaves.
 - Added a one-click local JSON support export from Settings, using a strict field allowlist and bounded diagnostic history. Native exports save to Downloads without taking arbitrary paths or overwriting files. No credentials, identity, locations or cockpit messages are included.

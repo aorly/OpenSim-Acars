@@ -1,3 +1,4 @@
+import {needsBriefingRefresh,refreshFlightDispatch} from "./services/dispatchRefresh";
 import {ApproachWorkspace} from "./components/ApproachWorkspace";
 import {FlightCoaching} from "./components/FlightCoaching";
 import {SupportExport} from "./components/SupportExport";
@@ -7,6 +8,7 @@ import {AtcClearanceCard} from "./components/AtcClearanceCard";
 import {accountScope,flightScope} from "./services/flightWorkspace";
 import { useEffect, useRef, useState } from "react";
 import {
+  X,
   Archive,
   NotebookPen,
   ArrowLeft,
@@ -187,6 +189,7 @@ export function App() {
   const [activePirepId, setActivePirepId] = useState<string | null>(null);
   const [submissionState, setSubmissionState] = useState<"idle" | "submitting" | "failed">("idle");
   const [finishResult, setFinishResult] = useState<FlightFinishResponse | null>(null);
+  const [briefingNotice,setBriefingNotice]=useState('');
   const [lastLandingSummary, setLastLandingSummary] = useState<string | null>(null);
   const [onlineNetwork, setOnlineNetwork] = useState<OnlineNetwork>(null);
   const [detectedStand, setDetectedStand] = useState<string | null>(null);
@@ -494,20 +497,14 @@ export function App() {
     return () => window.clearInterval(id);
   }, [bootstrap, view, isDemoMode, activePirepId, simProvider, autoStart, busy]);
 
-  // Auto-check JGO every 30s when idle with no booked flight
+  // Continue checking an incomplete briefing after booking; active recordings only hydrate the same flight.
   useEffect(() => {
-    if (!bootstrap || !adapter || isDemoMode || view !== "idle" || dispatch) return;
-    const id = window.setInterval(async () => {
-      if (document.hidden) return;
-      try {
-        const res = await adapter.getActiveDispatch();
-        if (res.dispatch) setDispatch(res.dispatch);
-      } catch {
-        // silent
-      }
-    }, 30000);
-    return () => window.clearInterval(id);
-  }, [bootstrap, adapter, isDemoMode, view, dispatch]);
+    if(!bootstrap || !adapter || isDemoMode || view==='finished' || (dispatch&&!needsBriefingRefresh(dispatch)))return;
+    let stopped=false,inFlight=false;
+    const poll=async()=>{if(document.hidden||busy||inFlight)return;inFlight=true;try{const result=await adapter.getActiveDispatch();if(!stopped)setDispatch(current=>refreshFlightDispatch(current,result.dispatch,view==='active'));}catch{/* Keep the last flight/document through temporary network failures. */}finally{inFlight=false;}};
+    const id=window.setInterval(()=>void poll(),30000);
+    return()=>{stopped=true;window.clearInterval(id);};
+  },[bootstrap,adapter,isDemoMode,view,dispatch,busy]);
 
   // Auto-detect departure stand when connected on ground
   useEffect(() => {
@@ -636,7 +633,8 @@ export function App() {
     setDetectedStand(null);
     try {
       const disp = await adapter.getActiveDispatch();
-      setDispatch(disp.dispatch);
+      setDispatch(current=>refreshFlightDispatch(current,disp.dispatch,view==='active'));
+      if(view==='active')setBriefingNotice('Checked the saved briefing. Tracking is unchanged; only missing data for the same flight, bid and aircraft can be filled.');
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not refresh dispatch.");
     } finally {
@@ -986,6 +984,7 @@ export function App() {
       </header>
 
       {error && <div className="error-banner">{error}</div>}
+      {briefingNotice&&<div className="briefing-refresh-notice" role="status">{briefingNotice}<button type="button" className="icon-btn" aria-label="Dismiss briefing notice" onClick={()=>setBriefingNotice('')}><X size={15}/></button></div>}
       {confirmClose && (
         <section className="card" style={{ border: "1px solid var(--watermelon)" }}>
           <div className="status-row">
@@ -1115,6 +1114,8 @@ export function App() {
       ) : tabletMode && !showSettings && view !== "finished" ? (
         <TabletEfbView
           approachSamples={appSamples}
+          ownPilotId={bootstrap.pilot.id}
+          ownPirepId={activePirepId}
           workspaceKey={workspaceFlight}
           onOpenApproach={()=>{setShowApproach(true);setShowClearance(false);}}
           theme={theme}
@@ -1672,6 +1673,8 @@ export function App() {
               {/* Integrated Map */}
               {showMap && (
                 <FlightMap
+                  ownPilotId={bootstrap.pilot.id}
+                  ownPirepId={activePirepId}
                   theme={theme}
                   dispatch={dispatch}
                   sim={sim}

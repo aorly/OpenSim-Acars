@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import ts from "typescript";
+import {validateStyleMin} from "@maplibre/maplibre-gl-style-spec";
 
 const source = await readFile(new URL("../src/components/mapStyle.ts", import.meta.url), "utf8");
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
@@ -24,8 +25,14 @@ const style = {
   ],
 };
 test("clean vector default does not depend on a CARTO key or an OSM raster fallback", () => {
-  assert.equal(buildAviationStyle(false, null), OPEN_MAP_STYLE);
-  assert.equal(buildAviationStyle(true, null), OPEN_MAP_STYLE);
+  for(const dark of [false,true]) {
+    const result=buildAviationStyle(dark,null);
+    assert.equal(result.version,8);
+    assert.equal(result.sources.openmaptiles.url,'https://tiles.openfreemap.org/planet');
+    assert.equal(result.layers[0].paint['background-color'],aviationColors(dark).land);
+    assert.ok(!result.sprite && !result.glyphs);
+    assert.deepEqual(validateStyleMin(result),[]);
+  }
   assert.match(OPEN_MAP_STYLE, /^https:\/\/tiles\.openfreemap\.org\//);
 });
 test("both themes remove clutter while retaining geographic filters, metadata and airport context", () => {

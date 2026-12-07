@@ -19,7 +19,18 @@ export function quietBasemapStyle(style: StyleSpecification, dark: boolean): Sty
   return {...rest,sources:Object.fromEntries(Object.entries(style.sources).filter(([id])=>used.has(id))),layers};
 }
 export function buildAviationStyle(dark: boolean, pmtilesUrl: string|null, _cartoKey: string|null=null): StyleSpecification|string {
-  if(!pmtilesUrl) return OPEN_MAP_STYLE;
+  if(!pmtilesUrl) {
+    const c=aviationColors(dark);
+    // Inline style loads before remote TileJSON/tiles; route overlays must not wait on a provider.
+    return {version:8,sources:{openmaptiles:{type:'vector',url:'https://tiles.openfreemap.org/planet',attribution:'OpenFreeMap © OpenMapTiles Data from OpenStreetMap'}},layers:[
+      {id:'background',type:'background',paint:{'background-color':c.land}},
+      {id:'water',type:'fill',source:'openmaptiles','source-layer':'water',filter:['==','$type','Polygon'],paint:{'fill-color':c.water}},
+      {id:'waterway',type:'line',source:'openmaptiles','source-layer':'waterway',paint:{'line-color':c.water,'line-width':1}},
+      {id:'boundary_2',type:'line',source:'openmaptiles','source-layer':'boundary',filter:['==','admin_level',2],paint:{'line-color':c.border,'line-width':1}},
+      {id:'aeroway-area',type:'fill',source:'openmaptiles','source-layer':'aeroway',filter:['==','$type','Polygon'],paint:{'fill-color':c.airport}},
+      {id:'aeroway-line',type:'line',source:'openmaptiles','source-layer':'aeroway',filter:['==','$type','LineString'],paint:{'line-color':c.runway,'line-width':2}}
+    ]};
+  }
   const c=aviationColors(dark);
   return {version:8,sources:{basemap:{type:"vector",url:`pmtiles://${pmtilesUrl}`}},layers:[
     {id:"background",type:"background",paint:{"background-color":c.water}},
