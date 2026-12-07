@@ -1,3 +1,5 @@
+import {FlightRecovery} from "./components/FlightRecovery";
+import {recoveryIdentity,submissionReceipts,submitSavedRecording,type SubmissionReceipt} from "./services/flightRecovery";
 import {LocalReplay} from "./components/LocalReplay";
 import {BriefingRevision} from "./components/BriefingRevision";
 import {briefingChanges,briefingSignature,canAcceptRevision,sameDispatch} from "./services/briefingRevision";
@@ -13,6 +15,7 @@ import {accountScope,flightScope} from "./services/flightWorkspace";
 import { useEffect, useRef, useState } from "react";
 import {
   History,
+  UploadCloud,
   X,
   Archive,
   NotebookPen,
@@ -178,6 +181,11 @@ export function App() {
   const [dispatch, setDispatch] = useState<ActiveDispatch | null>(null);
   const [siteDispatchUrl, setSiteDispatchUrl] = useState(brand.defaultSiteUrl);
   const [interrupted, setInterrupted] = useState<PersistedFlightSession | null>(null);
+  const [recoverySession,setRecoverySession]=useState<PersistedFlightSession|null>(null);
+  const [completedSession,setCompletedSession]=useState<PersistedFlightSession|null>(null);
+  const [showRecovery,setShowRecovery]=useState(false);
+  const [receipts,setReceipts]=useState<SubmissionReceipt[]>([]);
+  const submissionBusyRef=useRef(false);
 
   const [sim, setSim] = useState<SimSnapshot>(DEFAULT_SNAPSHOT);
   const [view, setView] = useState<ViewState>("idle");
@@ -302,12 +310,15 @@ export function App() {
         const boot=await nextAdapter.bootstrap();
         const [ruleManifest,disp,saved]=await Promise.all([nextAdapter.getRules(),nextAdapter.getActiveDispatch(),loadInterruptedFlight()]);
         setSiteContact({success:Date.now(),failed:false});
+        if(demo&&saved&&!saved.demo)throw new Error("Recover the saved flight before starting a demo.");
+        if(!demo&&saved?.demo)throw new Error("Resume and finish the saved demo before connecting to the airline.");
+        if(saved&&!demo){const mismatch=recoveryIdentity(saved,connection.apiBaseUrl,boot.pilot.id);if(mismatch)throw new Error(mismatch);}
         if(!demo&&saved?.api_base_url&&normalizeApiUrl(saved.api_base_url)!==normalizeApiUrl(connection.apiBaseUrl))throw new Error("Recover the saved flight using its original airline connection first.");
         return {boot,ruleManifest,disp,saved};
       };
       const {boot,ruleManifest,disp,saved}=demo?await verify():await verifyAndSaveConnection(localStorage,connection,verify);
       if(!demo){setApiBaseUrl(connection.apiBaseUrl);setApiKey(connection.apiKey);setRememberKey(connection.rememberKey);}
-      setAdapter(nextAdapter);setIsDemoMode(demo);setBootstrap(boot);setRules(ruleManifest);setDispatch(disp.dispatch);setInterrupted(saved);
+      setAdapter(nextAdapter);setIsDemoMode(demo);setBootstrap(boot);setRules(ruleManifest);setDispatch(disp.dispatch);setInterrupted(saved);setRecoverySession(saved);setShowRecovery(Boolean(saved));
       setSiteDispatchUrl(disp.site_dispatch_url||(!demo?connection.apiBaseUrl.replace(/\/api(\/v1\/acars)?\/?$/i,""):brand.defaultSiteUrl));
       if(!demo&&boot.airac.pack_url){void syncAiracPackIfNeeded(boot.airac.cycle,boot.airac.pack_url,connection.apiKey.trim()).then(pack=>{if(pack)setAiracAirports(pack.airports);});}
       return true;
@@ -320,12 +331,13 @@ export function App() {
     return connect(new JgoApiAdapter(normalized.apiBaseUrl,normalized.apiKey),false,normalized);
   }
 
-  function flightCheckpoint(): PersistedFlightSession|null {
-    const engine=engineRef.current;if(!engine||!dispatch||!activePirepId)return null;
-    return {pirep_id:activePirepId,dispatch,phase:engine.phase,oooi:engine.oooi,
+  function flightCheckpoint(engine=engineRef.current,selectedDispatch=dispatch,pirepId=activePirepId): PersistedFlightSession|null {
+    if(!engine||!selectedDispatch||!pirepId)return null;
+    return {pirep_id:pirepId,dispatch:selectedDispatch,phase:engine.phase,oooi:engine.oooi,
       started_at:engine.oooi.out_utc??new Date().toISOString(),initial_fuel_kg:engine.initialFuelKg??sim.fuel_kg,
       distance_flown_nm:engine.distanceFlownNm,rule_events:engine.ruleEvents,departure_metrics:engine.departureMetrics,landing_metrics:engine.landingMetrics,
       recording:engine.checkpointRecording(),monitor:actionMonitorRef.current?.checkpoint(),api_base_url:apiBaseUrl,
+      pilot_id:bootstrap?.pilot.id,demo:isDemoMode,saved_at:new Date().toISOString(),submission:recoverySession?.pirep_id===activePirepId?recoverySession.submission:undefined,
       ...(pendingFinishRef.current?{pending_finish_payload:pendingFinishRef.current}:{})};
   }
 
@@ -335,6 +347,7 @@ export function App() {
     const engine = engineRef.current;
     if (!engine || !adapter || !activePirepId || !dispatch) return;
 
+    if(viewRef.current!=="active")return;
     if(!nextSnap.connected||pendingFinishRef.current){setSim(nextSnap);return;}
     nextSnap=normalizeAircraftSnapshot(nextSnap);
     const nowMs = Date.now();
@@ -430,7 +443,7 @@ export function App() {
     if(phaseChanged||nowMs-lastCheckpointMsRef.current>=5000) {
       lastCheckpointMsRef.current=nowMs;
       const checkpoint=flightCheckpoint();
-      if(checkpoint)void saveFlightSnapshot(checkpoint).catch(err=>setError("Recording could not be saved locally: "+String(err)));
+      if(checkpoint)void saveFlightSnapshot(checkpoint).then(()=>setRecoverySession(checkpoint)).catch(err=>setError("Recording could not be saved locally: "+String(err)));
     }
 
     const intervalMs = (bootstrap?.features.position_interval_sec ?? 15) * 1000;
@@ -634,7 +647,7 @@ export function App() {
   }, [view]);
 
   function resetToDispatch() {
-    setShowReplay(false);setRevision(null);setShowRevision(false);dismissedRevisionRef.current=null;
+    setCompletedSession(null);setShowRecovery(false);setShowReplay(false);setRevision(null);setShowRevision(false);dismissedRevisionRef.current=null;
     engineRef.current = null;
     setView("idle");
     setDeckTab("flight");
@@ -687,11 +700,13 @@ export function App() {
 
   async function handleStartFlight() {
     if (busy || !adapter || !dispatch || !bootstrap || !rules) return;
+    if(interrupted||pendingFinishRef.current){setShowRecovery(true);return;}
     setBusy(true);
     setError(null);
     let flightStarted=false,reserved=false;
     try {
       await nativeFlightStart("reserve_flight_start");reserved=true;
+      if(await loadInterruptedFlight())throw new Error("A saved flight needs recovery before starting another flight.");
       const started = await adapter.startFlight(dispatch, bootstrap.rules.version);
       flightStarted=true;
       const arrivalCoords =
@@ -748,6 +763,9 @@ export function App() {
       setInterrupted(null);
       setDeckTab("flight");
       setView("active");
+      setCompletedSession(null);
+      const firstCheckpoint=flightCheckpoint(engine,dispatch,started.pirep_id);
+      if(firstCheckpoint){await saveFlightSnapshot(firstCheckpoint);setRecoverySession(firstCheckpoint);}
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start flight.");
     } finally {
@@ -757,8 +775,11 @@ export function App() {
   }
 
   async function handleResumeInterrupted() {
-    if (!interrupted || !rules) return;
-    if(interrupted.api_base_url&&interrupted.api_base_url!==apiBaseUrl){setError("Use the same airline connection to recover this recording.");return;}
+    if (!interrupted || !rules || busy) return;
+    const mismatch=bootstrap?recoveryIdentity(interrupted,apiBaseUrl,bootstrap.pilot.id):"Sign in to recover this flight.";
+    if(mismatch){setError(mismatch);return;}
+    if(interrupted.pending_finish_payload){await retryRecoveryUpload();return;}
+    setBusy(true);
     let reserved=false;
     try {
       await nativeFlightStart("reserve_flight_start");reserved=true;
@@ -788,9 +809,9 @@ export function App() {
     setLiveScore(engine.getLiveScore());
     setRuleEvents([...engine.ruleEvents]);
     setInterrupted(null);
-    setView("active");
+    setView("active");setShowRecovery(false);
     } catch(error) {setError(error instanceof Error?error.message:String(error));}
-    finally {if(reserved)await nativeFlightStart("finish_flight_start",Boolean(engineRef.current)).catch(()=>{});}
+    finally {if(reserved)await nativeFlightStart("finish_flight_start",Boolean(engineRef.current)).catch(()=>{});setBusy(false);}
   }
 
   function handleStepDemoFlight() {
@@ -802,7 +823,8 @@ export function App() {
   }
 
   async function handleFinishFlight() {
-    if (!adapter || !activePirepId || !engineRef.current) return;
+    if (busy || submissionBusyRef.current || !adapter || !activePirepId || !engineRef.current) return;
+    submissionBusyRef.current=true;
     setBusy(true);
     setSubmissionState("submitting");
     setError(null);
@@ -825,20 +847,32 @@ export function App() {
       pendingFinishRef.current=payload;
       const checkpoint=flightCheckpoint();if(!checkpoint)throw new Error("Recording checkpoint unavailable.");
       await saveFlightSnapshot(checkpoint);
-      const result = await adapter.finishFlight(activePirepId, payload);
-      if(!result.trace_stored)throw new Error("The site has not confirmed the detailed recording. Your saved submission is retained for retry.");
-      pendingFinishRef.current=null;
-      await clearFlightJournal();
-      setPilotComment("");
-      setFinishResult(result);
-      setSubmissionState("idle");
-      setView("finished");
+      await completeSavedSubmission(checkpoint);
     } catch (err) {
       setSubmissionState("failed");
       setError(err instanceof Error ? err.message : "Could not file PIREP.");
     } finally {
-      setBusy(false);
+      submissionBusyRef.current=false;setBusy(false);
     }
+  }
+
+  async function completeSavedSubmission(session:PersistedFlightSession){
+    if(!adapter||!bootstrap)throw new Error("Connect to the airline first.");
+    const mismatch=recoveryIdentity(session,apiBaseUrl,bootstrap.pilot.id);if(mismatch)throw new Error(mismatch);
+    const {result,receipts:nextReceipts}=await submitSavedRecording({session,account:accountScope(apiBaseUrl,bootstrap.pilot.id,isDemoMode),storage:localStorage,
+      save:async saved=>{await saveFlightSnapshot(saved);setRecoverySession(saved);if(interrupted)setInterrupted(saved);},
+      send:(id,payload)=>adapter.finishFlight(id,payload),clear:clearFlightJournal}).finally(()=>{
+        try{setReceipts(submissionReceipts(localStorage,accountScope(apiBaseUrl,bootstrap.pilot.id,isDemoMode)));}catch{/* Keep the saved recording and original submission error. */}
+      });
+    pendingFinishRef.current=null;setRecoverySession(null);setInterrupted(null);setCompletedSession(session);setReceipts(nextReceipts);
+    setDispatch(session.dispatch);setRuleEvents(session.rule_events);setActionEvents(session.monitor?.events??[]);
+    setPilotComment("");setFinishResult(result);setSubmissionState("idle");setView("finished");setShowRecovery(false);
+  }
+  async function retryRecoveryUpload(){
+    const session=interrupted??recoverySession;if(!session||busy||submissionBusyRef.current)return;
+    submissionBusyRef.current=true;setBusy(true);setSubmissionState("submitting");setError(null);
+    try{await completeSavedSubmission(session);}catch(err){setSubmissionState("failed");setError(err instanceof Error?err.message:"Upload retry failed. The saved recording is retained.");}
+    finally{submissionBusyRef.current=false;setBusy(false);}
   }
 
   async function handleCancelFlight() {
@@ -849,6 +883,7 @@ export function App() {
       await adapter.cancelFlight(activePirepId);
       pendingFinishRef.current=null;
       await clearFlightJournal();
+      setRecoverySession(null);setInterrupted(null);
       engineRef.current = null;
       setActivePirepId(null);
       setView("idle");
@@ -915,6 +950,7 @@ export function App() {
   function getSupportReport(){return supportPackage({version:brand.appVersion,provider:simProvider,sim,profileId:actionMonitorRef.current?.profile.meta.id??sim.aircraft_profile_id??'unknown',authenticated:!!bootstrap,connectionConfigured:!!apiBaseUrl,phase,pendingSubmission:!!pendingFinishRef.current,interrupted:!!interrupted,departureSamples:depSamples,approachSamples:appSamples,events:diagnosticEventsRef.current,rules:ruleEvents,error,demo:isDemoMode});}
   const workspaceAccount=accountScope(apiBaseUrl,bootstrap?.pilot.id,isDemoMode);
   const workspaceFlight=flightScope(workspaceAccount,dispatch);
+  useEffect(()=>{setReceipts([]);if(bootstrap)try{setReceipts(submissionReceipts(localStorage,workspaceAccount));}catch(err){setError(err instanceof Error?err.message:"Saved receipts could not be loaded.");}},[workspaceAccount,Boolean(bootstrap)]);
   const preflight = dispatch ? evaluatePreflightChecks(dispatch, sim, detectedStand, isDemoMode) : null;
 
   return (
@@ -945,9 +981,10 @@ export function App() {
         </div>}
 
         <div className="icon-row">
-          {bootstrap&&dispatch&&!miniMode&&(engineRef.current?.wholeFlightTrace.samples.length??0)>0&&<button type="button" className={`icon-btn ${showReplay?'active':''}`} aria-label="Recorded flight replay" aria-pressed={showReplay} title="Recorded flight replay" onClick={()=>{setShowReplay(v=>!v);setShowRevision(false);}}><History size={17}/></button>}
-          {!miniMode&&<button type="button" className={`icon-btn ${showPacks?'active':''}`} aria-label="Offline flight packs" aria-pressed={showPacks} title="Offline flight packs" onClick={()=>{setShowPacks(v=>!v);setShowReplay(false);setShowRevision(false);setShowClearance(false);setShowSettings(false);setShowApproach(false);}}><Archive size={17}/></button>}
-          {bootstrap&&dispatch&&!miniMode&&<button type="button" className={`icon-btn ${showClearance?'active':''}`} aria-label="ATC clearance card" aria-pressed={showClearance} title="ATC clearance card" onClick={()=>{setShowClearance(v=>!v);setShowReplay(false);setShowRevision(false);setShowPacks(false);setShowSettings(false);setShowApproach(false);}}><NotebookPen size={17}/></button>}
+          {bootstrap&&!miniMode&&<button type="button" className={`icon-btn ${showRecovery?'active':''}`} aria-label="Flight recovery and upload receipts" aria-pressed={showRecovery} title="Flight recovery & receipts" onClick={()=>{setShowRecovery(v=>!v);setShowReplay(false);setShowRevision(false);setShowPacks(false);setShowClearance(false);setShowSettings(false);setShowApproach(false);}}><UploadCloud size={17}/></button>}
+          {bootstrap&&dispatch&&!miniMode&&(engineRef.current?.wholeFlightTrace.samples.length??0)>0&&<button type="button" className={`icon-btn ${showReplay?'active':''}`} aria-label="Recorded flight replay" aria-pressed={showReplay} title="Recorded flight replay" onClick={()=>{setShowRecovery(false);setShowReplay(v=>!v);setShowRevision(false);}}><History size={17}/></button>}
+          {!miniMode&&<button type="button" className={`icon-btn ${showPacks?'active':''}`} aria-label="Offline flight packs" aria-pressed={showPacks} title="Offline flight packs" onClick={()=>{setShowRecovery(false);setShowPacks(v=>!v);setShowReplay(false);setShowRevision(false);setShowClearance(false);setShowSettings(false);setShowApproach(false);}}><Archive size={17}/></button>}
+          {bootstrap&&dispatch&&!miniMode&&<button type="button" className={`icon-btn ${showClearance?'active':''}`} aria-label="ATC clearance card" aria-pressed={showClearance} title="ATC clearance card" onClick={()=>{setShowRecovery(false);setShowClearance(v=>!v);setShowReplay(false);setShowRevision(false);setShowPacks(false);setShowSettings(false);setShowApproach(false);}}><NotebookPen size={17}/></button>}
 
           <button
             type="button"
@@ -1023,7 +1060,7 @@ export function App() {
                 aria-label={showSettings ? "Back to flight" : "Settings"}
                 aria-pressed={showSettings}
                 title="Settings"
-                onClick={() => {setShowSettings((s) => !s);setShowReplay(false);setShowRevision(false);setShowPacks(false);setShowClearance(false);setShowApproach(false);}}
+                onClick={() => {setShowRecovery(false);setShowSettings((s) => !s);setShowReplay(false);setShowRevision(false);setShowPacks(false);setShowClearance(false);setShowApproach(false);}}
               >
                 {showSettings ? <ArrowLeft size={17} /> : <Settings size={17} />}
               </button>
@@ -1032,7 +1069,7 @@ export function App() {
         </div>
       </header>
 
-      {error && <div className="error-banner">{error}</div>}
+      {error && <div className="error-banner" role="alert">{error}{bootstrap&&submissionState==='failed'&&<button type="button" className="efb-pill-btn" onClick={()=>setShowRecovery(true)}>Open recovery</button>}</div>}
       {revision&&!miniMode&&<div className="briefing-refresh-notice" role="status"><span>SimBrief revision received. The selected plan is unchanged.</span><button type="button" className="efb-pill-btn" onClick={()=>setShowRevision(true)}>Review changes</button><button type="button" className="efb-pill-btn" onClick={keepSelectedBriefing}>Keep selected plan</button></div>}
       {briefingNotice&&<div className="briefing-refresh-notice" role="status">{briefingNotice}<button type="button" className="icon-btn" aria-label="Dismiss briefing notice" onClick={()=>setBriefingNotice('')}><X size={15}/></button></div>}
       {confirmClose && (
@@ -1087,7 +1124,7 @@ export function App() {
       <SoftwareUpdateBanner updater={softwareUpdater} blocked={updateInstallBlocked({active:view==="active",starting:busy,interrupted:Boolean(interrupted),submissionPending:submissionState!=="idle"||Boolean(pendingFinishRef.current)})}/>
 
       <div className="app-content">
-      {bootstrap&&showRevision&&revision?<BriefingRevision base={revision.base} incoming={revision.incoming} blocked={busy||!canAcceptRevision(dispatch,revision.base,revision.incoming,view==='active')} onAccept={acceptBriefingRevision} onKeep={keepSelectedBriefing}/>:bootstrap&&showReplay&&dispatch?<LocalReplay recording={engineRef.current?.checkpointRecording()??interrupted?.recording??null} dispatch={dispatch} rules={ruleEvents} actions={actionEvents} theme={theme} demo={isDemoMode} onClose={()=>setShowReplay(false)}/>:showApproach && dispatch ? <ApproachWorkspace key={workspaceFlight} dispatch={dispatch} sim={sim} reports={metars} demo={isDemoMode} onClose={()=>setShowApproach(false)}/> : showPacks ? <FlightPackPanel account={bootstrap?workspaceAccount:null} scope={workspaceFlight} dispatch={dispatch} metars={metars} airac={bootstrap?.airac.cycle??""} demo={isDemoMode} onClose={()=>setShowPacks(false)}/> : !bootstrap ? (
+      {bootstrap&&showRecovery?<FlightRecovery demo={isDemoMode} session={interrupted??recoverySession} receipts={receipts} tracking={view==='active'} busy={busy} error={error} onResume={()=>void handleResumeInterrupted()} onRetry={()=>void retryRecoveryUpload()} onOpenReceipt={receipt=>void openExternalUrl(receipt.result.debrief_url)} onClose={()=>setShowRecovery(false)}/>:bootstrap&&showRevision&&revision?<BriefingRevision base={revision.base} incoming={revision.incoming} blocked={busy||!canAcceptRevision(dispatch,revision.base,revision.incoming,view==='active')} onAccept={acceptBriefingRevision} onKeep={keepSelectedBriefing}/>:bootstrap&&showReplay&&dispatch?<LocalReplay recording={engineRef.current?.checkpointRecording()??completedSession?.recording??interrupted?.recording??null} dispatch={dispatch} rules={ruleEvents} actions={actionEvents} theme={theme} demo={isDemoMode} onClose={()=>setShowReplay(false)}/>:showApproach && dispatch ? <ApproachWorkspace key={workspaceFlight} dispatch={dispatch} sim={sim} reports={metars} demo={isDemoMode} onClose={()=>setShowApproach(false)}/> : showPacks ? <FlightPackPanel account={bootstrap?workspaceAccount:null} scope={workspaceFlight} dispatch={dispatch} metars={metars} airac={bootstrap?.airac.cycle??""} demo={isDemoMode} onClose={()=>setShowPacks(false)}/> : !bootstrap ? (
         <form className="connection-screen efb-connect-screen" onSubmit={(event) => {
           event.preventDefault();
           if (!busy && apiKey.trim()) {try{const url=normalizeApiUrl(apiBaseUrl);void connect(new JgoApiAdapter(url,apiKey.trim()),false,{apiBaseUrl:url,apiKey:apiKey.trim(),rememberKey});}catch(error){setError(error instanceof Error?error.message:"Invalid airline URL.");}}
@@ -1517,7 +1554,10 @@ export function App() {
                   type="button"
                   className="btn btn-danger"
                   style={{ height: 36 }}
+                  disabled={view==='active'||Boolean(interrupted)||submissionState!=="idle"||busy}
+                  title={view==='active'||interrupted?'Finish or recover this flight before signing out':undefined}
                   onClick={() => {
+                    if(view==='active'||interrupted||submissionState!=="idle"||busy)return;
                     try {
                       localStorage.removeItem("jgo_acars_creds_v1");
                     } catch {
@@ -1537,35 +1577,7 @@ export function App() {
  ]}/>}
 
           {!showSettings && <>
-          {interrupted && view === "idle" && (
-            <section className="card">
-              <div className="status-row">
-                <span className="badge warn">
-                  <RotateCcw size={13} /> Interrupted Flight
-                </span>
-                <span className="muted">{interrupted.dispatch.callsign}</span>
-              </div>
-              <p className="muted" style={{ margin: 0 }}>
-                {interrupted.dispatch.departure.icao} → {interrupted.dispatch.arrival.icao} (last phase:{" "}
-                <strong>{interrupted.phase}</strong>).
-              </p>
-              <div className="row">
-                <button type="button" className="btn btn-primary" onClick={handleResumeInterrupted}>
-                  Resume Flight
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={async () => {
-                    await clearFlightJournal();
-                    setInterrupted(null);
-                  }}
-                >
-                  Discard
-                </button>
-              </div>
-            </section>
-          )}
+          {interrupted && view === "idle" && <section className="card"><strong>Saved flight needs attention</strong><p>{interrupted.dispatch.departure.icao} → {interrupted.dispatch.arrival.icao} · {interrupted.pending_finish_payload?'Upload pending':'Interrupted recording'}</p><button type="button" className="btn btn-primary" onClick={()=>setShowRecovery(true)}>Open flight recovery</button></section>}
 
           {view === "finished" && finishResult ? (
             <section className="card efb-receipt">

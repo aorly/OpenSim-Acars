@@ -33,3 +33,19 @@ export function replayPath(points:ReplayPoint[],key:"altitude"|"speed",max:numbe
 export function replaySnapshot(point:ReplayPoint):SimSnapshot{
  return {metric_availability:{heading_true:point.heading!==null},sim_rate:1,is_paused:false,connected:point.lat!==null&&point.lon!==null,simulator:"Recorded sample",lat:point.lat??0,lon:point.lon??0,altitude_msl_ft:point.altitude??0,altitude_agl_ft:0,ias_kt:0,gs_kt:point.speed??0,vs_fpm:0,heading_true:point.heading??0,pitch_deg:0,bank_deg:0,g_force:1,fuel_kg:point.fuel??0,on_ground:false,parking_brake:false,engines_running:false,landing_lights_on:false};
 }
+
+export function ruleReplaySeries(recording:RecordingCheckpoint|null,event:RuleEvent){
+ const aliases:Record<string,string>={altitude_agl_ft:"alt_agl_ft",pitch_deg:"pitch",bank_deg:"bank",abs_bank_deg:"bank"};
+ const clauses=event.evidence?.condition.all?.length?event.evidence.condition.all:event.evidence?.condition.any??[];
+ const clause=clauses.find(c=>columns[aliases[c.metric]??c.metric]!==undefined&&typeof c.value==='number');
+ const eventTime=Date.parse(event.triggered_at);if(!recording||!clause||!Number.isFinite(eventTime))return null;
+ const column=columns[aliases[clause.metric]??clause.metric],values=new Map<number,number|null>();
+ for(const segment of [recording.whole_flight,recording.departure,recording.approach_landing]){
+  const start=Date.parse(segment?.started_at??'');if(!segment||!Number.isFinite(start))continue;
+  for(const sample of segment.samples){if(!Array.isArray(sample))continue;const elapsed=number(sample[columns.t_ms]);if(elapsed===null||elapsed<0)continue;const time=start+elapsed;if(Math.abs(time-eventTime)>60000)continue;
+   const value=number(sample[column]);values.set(time,value!==null&&clause.metric==='abs_bank_deg'?Math.abs(value):value);
+  }
+ }
+ const points=[...values].sort((a,b)=>a[0]-b[0]).map(([time,value])=>({time,value}));
+ return {metric:clause.metric,threshold:Number(clause.value),points,eventTime};
+}

@@ -218,6 +218,9 @@ impl FlightJournal {
             if let Ok(bytes)=fs::read(path) {if let Ok(value)=serde_json::from_slice::<serde_json::Value>(&bytes){return Ok(vec![value]);}}
         }
         if !self.path.exists() {
+            if [self.path.with_extension("checkpoint.json"),self.path.with_extension("previous.json"),self.path.with_extension("next.json")].iter().any(|path|path.exists()) {
+                return Err("Saved flight checkpoints are unreadable. Files were preserved for recovery.".into());
+            }
             return Ok(Vec::new());
         }
         let content = fs::read_to_string(&self.path).map_err(|e| e.to_string())?;
@@ -226,6 +229,9 @@ impl FlightJournal {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(line) {
                 entries.push(val);
             }
+        }
+        if entries.is_empty() && !content.trim().is_empty() {
+            return Err("Saved flight journal is unreadable. File was preserved for recovery.".into());
         }
         Ok(entries)
     }
@@ -240,6 +246,18 @@ impl FlightJournal {
 }
 
 #[cfg(test)] mod journal_tests {
+    #[test]
+    fn corrupt_checkpoint_is_preserved_and_not_reported_as_no_flight() {
+        let root=std::env::temp_dir().join(format!("opensim-corrupt-checkpoint-{}",std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let journal=FlightJournal::new(root.join("flight.jsonl"));
+        let checkpoint=journal.path.with_extension("checkpoint.json");
+        fs::write(&checkpoint,b"broken JSON").unwrap();
+        assert!(journal.read_all().is_err());
+        assert_eq!(fs::read(&checkpoint).unwrap(),b"broken JSON");
+        fs::remove_dir_all(root).unwrap();
+    }
+
     use super::*;
     #[test] fn checkpoint_recovers_previous_complete_recording() {
         let id=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();

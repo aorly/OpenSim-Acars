@@ -18,44 +18,40 @@ async function writeFlightSnapshot(session: PersistedFlightSession): Promise<voi
   }
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-  } catch {
-    // ignore quota errors
+  } catch (error) {
+    if(!isTauri())throw error;
+    // Native journal is already durable; browser storage is only a fallback.
   }
 }
 
+function validateSession(value:unknown):PersistedFlightSession{
+  const saved=value as PersistedFlightSession;
+  if(!saved||typeof saved.pirep_id!=="string"||!saved.pirep_id||!saved.dispatch?.departure?.icao||!saved.dispatch?.arrival?.icao||typeof saved.phase!=="string"||!saved.oooi||!Array.isArray(saved.rule_events)||!saved.departure_metrics||!saved.landing_metrics)
+    throw new Error("The saved flight is unreadable. It has been preserved; export diagnostics before attempting recovery.");
+  return saved;
+}
 export async function loadInterruptedFlight(): Promise<PersistedFlightSession | null> {
+  let nativeError:unknown=null;
   if (isTauri()) {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       const entries = await invoke<PersistedFlightSession[]>("journal_load");
-      if (entries.length > 0) {
-        return entries[entries.length - 1];
-      }
-    } catch {
-      // fall through to localStorage
-    }
+      if (entries.length > 0) return validateSession(entries[entries.length - 1]);
+    } catch (error) {nativeError=error;}
   }
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as PersistedFlightSession) : null;
-  } catch {
-    return null;
-  }
+  const raw=localStorage.getItem(STORAGE_KEY);
+  if(raw){try{return validateSession(JSON.parse(raw));}catch{throw new Error("The saved flight is unreadable. It has been preserved; do not start a replacement flight.");}}
+  if(nativeError)throw new Error("The flight recovery journal could not be read: "+String(nativeError));
+  return null;
 }
 
 export async function clearFlightJournal(): Promise<void> {
   await journalQueue.catch(()=>{});
   if (isTauri()) {
-    try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("journal_clear");
-    } catch {
-      // ignore
-    }
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("journal_clear");
   }
   try {
     localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // ignore
-  }
+  } catch (error) { throw new Error("Could not clear the local recovery copy: "+String(error)); }
 }

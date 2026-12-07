@@ -1,0 +1,6 @@
+import type {RuleEvent} from "../types/acars";
+import {ruleExplanation} from "../services/ruleExplanation";
+export function RuleExplanation({event}:{event:RuleEvent}){
+ const explanation=ruleExplanation(event);
+ return <section className="rule-explanation" aria-label={`${event.rule_name} evidence`}><header><h3>{event.rule_name}</h3><strong>{explanation.impact}</strong></header><p>{event.phase.replaceAll("_"," ")} · {Number.isFinite(Date.parse(event.triggered_at))?new Date(event.triggered_at).toLocaleString("en-GB",{timeZone:"UTC"})+" UTC":"Time not recorded"} · {event.severity}</p><p>{explanation.condition}</p><div className="rule-evidence-table"><table><caption className="sr-only">Recorded values and original rule thresholds</caption><thead><tr><th>Metric</th><th>Recorded value</th><th>Rule condition</th><th>Source</th></tr></thead><tbody>{explanation.rows.map((row,i)=><tr key={i}><th scope="row">{row.metric}</th><td>{row.actual}</td><td>{row.expected}</td><td>{row.source}</td></tr>)}</tbody></table></div><p>{explanation.duration} · {explanation.version}</p><small>Observed by the ACARS rule evaluator at sampled intervals. This does not establish a continuous measurement between samples.</small></section>;
+}

@@ -49,3 +49,10 @@ Main EFB default is 1280 × 840 logical pixels. Compact stays 560 × 840 and min
 ### Ground context and source health — 7 December 2026
 
 Keep the 48px EFB frame. Use a single phase-aware shortcut in the existing dock rather than a new status band. All navigation remains manual. Ground views reuse the map and theme, with a quiet caption identifying geometry sources and missing stand/taxi guidance. Connections is an on-demand panel using the existing surface/ink tokens; each source has its own freshness and retry, without an ambiguous global green badge.
+
+
+## Recovery and evidence — 7 December 2026
+
+Use one on-demand recovery workspace from the shared toolbar; do not add another permanent status strip. Distinguish tracking checkpoints, interrupted flights, frozen uploads and confirmed receipts. Show checkpoint UTC, attempts, cause and one relevant next action. Receipt confirmation is separate from report approval. Keep demo receipts explicitly synthetic, scoped separately from real pilots. Do not silently discard a journal or reset an active flight.
+
+Debrief events seek replay and explain original rule conditions, actual available values, source, observed timing and score impact. New events freeze the rule-set identity and predicates; historical events display missing thresholds honestly. Use a short recorded metric plot around supported numeric events, including the original threshold and event time. Missing columns and recording gaps remain visible limitations. This does not change scoring policy or infer continuous measurement between samples.

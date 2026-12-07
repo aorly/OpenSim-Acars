@@ -691,6 +691,26 @@ export class FlightEngine {
           altitude_msl_ft: Math.round(snap.altitude_msl_ft),
           ias_kt: Math.round(snap.ias_kt),
         },
+        evidence: {
+          manifest_version: this.rulesManifest.version,
+          manifest_hash: this.rulesManifest.hash,
+          condition: JSON.parse(JSON.stringify(rule.condition)),
+          required_duration_sec: rule.min_duration_sec ?? 0,
+          observed_duration_sec: Math.max(0, (nowMs - firstSeen) / 1000),
+          observed_since: new Date(firstSeen).toISOString(),
+          metrics: Object.fromEntries((rule.condition.all?.length ? rule.condition.all : rule.condition.any ?? []).map(clause => {
+            const key=clause.metric;
+            const derived:Record<string,number|boolean|null>={abs_bank_deg:Math.abs(snap.bank_deg),turbulence_active:this.turbulenceActive,tailstrike:snap.on_ground&&snap.pitch_deg>11,
+              fuel_delta_kg:this.phase==="boarding"?0:fuelDelta,unexpected_fuel_added_kg:this.unexpectedFuelAddedKg,
+              arrival_distance_nm:this.landingMetrics.arrival_distance_nm??null,landed_at_destination:this.landingMetrics.landed_at_destination??null,
+              touchdown_vs_fpm:this.landingMetrics.touchdown_vs_fpm,touchdown_g_force:this.landingMetrics.touchdown_g_force,
+              bounce_count:this.landingMetrics.bounce_count,go_around_count:this.landingMetrics.go_around_count};
+            const derivedKey=key in derived;
+            const recorded=derivedKey?derived[key]:(snap as unknown as Record<string,unknown>)[key];
+            const known=snap.metric_availability?.[key]!==false&&(typeof recorded==="number"&&Number.isFinite(recorded)||typeof recorded==="boolean");
+            return [key,{value:known?recorded:null,source:known?(snap.metric_sources?.[key]??(derivedKey?"Derived by ACARS":"Simulator reading")):"Not recorded; evaluator fallback"}];
+          })),
+        },
       };
       this.ruleEvents.push(ev);
       emitted.push(ev);

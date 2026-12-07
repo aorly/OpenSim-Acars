@@ -778,3 +778,42 @@ summary { cursor:pointer;color:var(--pilot-ink-muted);font-size:12px; }
 .ground-data-panel{pointer-events:auto;font-size:12px;max-height:210px;overflow:auto;box-shadow:0 6px 24px #0002}
 .ground-data-panel summary{cursor:pointer;min-height:32px;display:list-item;padding-top:6px}.ground-layer-switches{display:flex;flex-wrap:wrap;gap:8px 16px}.ground-layer-switches label{display:flex;align-items:center;gap:5px;text-transform:capitalize;min-height:32px}
 .ground-feature-label{font:600 10px/1.3 "Segoe UI",sans-serif;padding:2px 4px;border-radius:4px;pointer-events:none;white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}.ground-feature-label.dark{color:#edf2fa;background:#19152de6}.ground-feature-label.light{color:#192438;background:#ffffffe8}
+
+/* Recovery and recorded rule evidence share the borderless EFB workspace. */
+.flight-recovery {flex:1;min-height:0;overflow:auto;padding:24px;color:var(--pilot-ink);background:var(--pilot-canvas);}
+.flight-recovery>.workspace-page-heading {display:flex;justify-content:space-between;gap:20px;align-items:flex-start;}
+.recovery-record {background:var(--pilot-surface);padding:24px;border-radius:14px;display:grid;gap:18px;}
+.recovery-record-title {display:flex;align-items:center;gap:14px;}
+.recovery-record-title h2,.recovery-receipts h2,.debrief-rule-review h2 {margin:0;font-size:20px;}
+.recovery-record p,.recovery-receipts p,.debrief-rule-review header p {margin:4px 0;color:var(--pilot-ink-muted);overflow-wrap:anywhere;}
+.recovery-record dl {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;margin:0;}
+.recovery-record dt {color:var(--pilot-ink-muted);font-size:12px;}
+.recovery-record dd {margin:5px 0 0;font-variant-numeric:tabular-nums;}
+.recovery-record>.btn {justify-self:start;min-height:44px;}
+.recovery-error {color:var(--pilot-danger-ink);overflow-wrap:anywhere;}
+.recovery-receipts {margin-top:32px;}
+.recovery-receipts ol {list-style:none;padding:0;display:grid;gap:10px;}
+.recovery-receipts li {display:flex;gap:14px;align-items:center;background:var(--pilot-surface);border-radius:12px;padding:18px;}
+.recovery-receipts li>svg {flex-shrink:0;color:var(--pilot-success-ink);}
+.recovery-receipts li>div {flex:1;min-width:0;}
+.debrief-rule-review {margin:26px 0;}
+.debrief-rule-buttons {display:grid;gap:8px;margin:16px 0;}
+.debrief-rule-buttons button {display:flex;gap:12px;justify-content:flex-start;min-height:44px;white-space:normal;text-align:start;}
+.debrief-rule-buttons button[aria-pressed=true] {background:var(--pilot-selected);color:var(--pilot-selected-ink);}
+.debrief-rule-buttons button span {margin-inline-start:auto;white-space:nowrap;}
+.rule-explanation {background:var(--pilot-surface);border-radius:14px;padding:20px;margin-block:12px;}
+.rule-explanation header {display:flex;align-items:baseline;justify-content:space-between;gap:16px;}
+.rule-explanation h3 {margin:0;font-size:17px;}
+.rule-explanation p,.rule-explanation small {color:var(--pilot-ink-muted);}
+.rule-evidence-table {overflow:auto;}
+.rule-evidence-table table {width:100%;border-collapse:collapse;text-align:start;font-variant-numeric:tabular-nums;}
+.rule-evidence-table :is(th,td) {padding:10px 12px;vertical-align:top;text-align:start;}
+.rule-evidence-table thead {background:var(--pilot-surface-subtle);}
+.rule-evidence-table tbody th {font-weight:500;}
+@media(max-width:700px){.flight-recovery {padding:16px;}.flight-recovery>.workspace-page-heading {flex-direction:column;}.recovery-record {padding:18px;}.recovery-record dl {grid-template-columns:1fr 1fr;}.recovery-receipts li {flex-wrap:wrap;}.recovery-receipts li>div {flex-basis:75%;}.rule-explanation header {flex-direction:column;gap:6px;}.debrief-rule-buttons button {flex-wrap:wrap;}}
+
+.rule-metric-plot {margin:16px 0;padding:16px;background:var(--pilot-surface);border-radius:14px;}
+.rule-metric-plot figcaption {font-weight:600;}
+.rule-metric-plot svg {display:block;width:100%;height:160px;margin-top:12px;}
+.rule-plot-threshold {stroke:var(--pilot-accent-ink);stroke-dasharray:6 5;stroke-width:1.5;}
+.rule-metric-plot p {color:var(--pilot-ink-muted);font-size:12px;}

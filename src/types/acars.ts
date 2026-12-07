@@ -93,6 +93,15 @@ export interface RuleEvent {
   severity: RuleDefinition["severity"];
   points: number;
   context: Record<string, number | string | boolean>;
+  evidence?: {
+    manifest_version: string;
+    manifest_hash?: string;
+    condition: RuleDefinition["condition"];
+    required_duration_sec: number;
+    observed_duration_sec: number;
+    observed_since: string;
+    metrics: Record<string, {value: number | boolean | null; source: string}>;
+  };
 }
 
 export interface RunwayEnd {
@@ -420,4 +429,8 @@ export interface PersistedFlightSession {
   monitor?: {events: AircraftActionEvent[]; previous: Array<[string,string]>};
   pending_finish_payload?: Record<string, unknown>;
   api_base_url?: string;
+  pilot_id?: string | number;
+  demo?: boolean;
+  saved_at?: string;
+  submission?: {attempts: number; last_attempt_at: string; last_error?: string};
 }
