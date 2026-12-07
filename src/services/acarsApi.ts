@@ -481,9 +481,19 @@ export class DemoApiAdapter implements BackendAdapter {
           elevation_ft: 228,
         },
         alternate_icao: "LPFR",
+        alternate: {icao:"LPFR",lat:37.0144,lon:-7.9659},
         simbrief: {
           ofp_id: "demo-ofp",
-          route: "BUSEN1N BUSEN UZ11 MANIK MANIK1A",
+          route: "Demo route — synthetic waypoints, not published navigation",
+          sid: "DEMO-SID",
+          star: "DEMO-STAR",
+          waypoints: [
+            {ident:"DEMO-D1",lat:38.82,lon:-9.12,altitude_ft:1500,via:"DEMO-SID",is_sid_star:true},
+            {ident:"DEMO-D2",lat:39.25,lon:-9.02,altitude_ft:6500,via:"DEMO-SID",is_sid_star:true},
+            {ident:"DEMO-E1",lat:39.95,lon:-8.88,altitude_ft:28000,via:"DEMO"},
+            {ident:"DEMO-A1",lat:40.75,lon:-8.76,altitude_ft:11000,via:"DEMO-STAR",is_sid_star:true},
+            {ident:"DEMO-A2",lat:41.18,lon:-8.69,altitude_ft:1100,via:"DEMO-STAR",is_sid_star:true}
+          ],
           cruise_fl: 280,
           planned_flight_time_min: 48,
         },

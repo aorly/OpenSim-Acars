@@ -1,0 +1,13 @@
+# Map routes and profile (unreleased)
+
+The main route and vertical profile share sanitized, ordered departure → SimBrief fixes → arrival geometry. Valid zero coordinates are retained; malformed coordinates and consecutive duplicate points do not create zero-length legs. Route edits with the same airport pair refresh the map. Longitude sequences and route-fit bounds unwrap the dateline; terrain sample coordinates follow great-circle segments.
+
+The aircraft's profile X position is a spherical closest-segment projection onto cumulative route distance, with previous-position tie-breaking at crossings. The panel reports along-route distance and actual cross-track offset. This is projection, not a reconstruction of ATC intent or a certified active-leg tracker. The Y position is simulator MSL altitude; the planned line is supplied SimBrief altitude data, not a generated climb/descent. Missing altitudes break the line. No supplied altitude profile is explicitly identified. Terrain is a coarse 40-sample route silhouette and remains unavailable when data is missing; a changed route clears the previous terrain, including equal-length waypoint arrays. It is not a terrain-clearance assurance.
+
+Route layers exposes SID/STAR overlays (cyan/rose) from inbound procedure-name tags or unambiguous supplied SID/STAR waypoint flags. An untagged enroute or final-airport connection is not falsely classified. Geometry absent from dispatch is not fabricated from a procedure name. The local AIRAC cache currently carries airport locations, not the complete ARINC procedure-leg database; these overlays are not full procedure charts and do not synthesize RF arcs, holds or altitude constraints.
+
+The alternate is looked up in optional dispatch `alternate: {icao,lat,lon}` or the local AIRAC airport pack. Optional `simbrief.alternate_waypoints` renders the supplied alternate route. Otherwise the destination → alternate geodesic is dashed amber and explicitly labelled a **direct reference, route not supplied**. An alternate without coordinates has an unavailable explanation. No external API receives the airline API key for this feature.
+
+The bundled demo includes explicitly synthetic DEMO-SID/DEMO-STAR waypoints and an alternate location so these cases can be inspected without reserving or starting a real flight. They are never presented as published procedures. Checklists auto-complete only supported, available simulator boolean readings. Manual procedural checks and missing data remain distinct.
+
+Do not publish a version, tag or release asset until the owner's explicit instruction. See AGENTS.md.

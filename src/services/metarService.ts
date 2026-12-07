@@ -69,7 +69,8 @@ async function fetchTextDirect(url: string): Promise<string | null> {
       }
       return null;
     }
-    const res = await fetch(url);
+    const target=import.meta.env?.DEV&&url.startsWith("https://aviationweather.gov/")?"/awc-weather"+new URL(url).pathname+new URL(url).search:url;
+    const res = await fetch(target,{signal:AbortSignal.timeout(20000)});
     if (!res.ok) return null;
     return (await res.text()).trim();
   } catch {

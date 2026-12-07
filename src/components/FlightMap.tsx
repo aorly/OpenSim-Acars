@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import {routePoints,unwrapCoordinates} from "../services/routeGeometry";
+import {RouteLayers} from "./RouteLayers";
+import { useEffect, useRef, useState, useMemo } from "react";
 import * as maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
@@ -42,48 +44,6 @@ function zoomForAltitude(sim: SimSnapshot): number {
   return 5.8;
 }
 
-function greatCircleArc(
-  lon1: number,
-  lat1: number,
-  lon2: number,
-  lat2: number,
-  steps = 64,
-): Array<[number, number]> {
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const toDeg = (r: number) => (r * 180) / Math.PI;
-  const φ1 = toRad(lat1);
-  const λ1 = toRad(lon1);
-  const φ2 = toRad(lat2);
-  const λ2 = toRad(lon2);
-
-  const d =
-    2 *
-    Math.asin(
-      Math.sqrt(
-        Math.sin((φ2 - φ1) / 2) ** 2 +
-          Math.cos(φ1) * Math.cos(φ2) * Math.sin((λ2 - λ1) / 2) ** 2,
-      ),
-    );
-  if (d < 1e-6) {
-    return [
-      [lon1, lat1],
-      [lon2, lat2],
-    ];
-  }
-
-  const pts: Array<[number, number]> = [];
-  for (let i = 0; i <= steps; i++) {
-    const f = i / steps;
-    const A = Math.sin((1 - f) * d) / Math.sin(d);
-    const B = Math.sin(f * d) / Math.sin(d);
-    const x = A * Math.cos(φ1) * Math.cos(λ1) + B * Math.cos(φ2) * Math.cos(λ2);
-    const y = A * Math.cos(φ1) * Math.sin(λ1) + B * Math.cos(φ2) * Math.sin(λ2);
-    const z = A * Math.sin(φ1) + B * Math.sin(φ2);
-    pts.push([toDeg(Math.atan2(y, x)), toDeg(Math.atan2(z, Math.sqrt(x * x + y * y)))]);
-  }
-  return pts;
-}
-
 function createIcaoBadge(icao: string, role: "dep" | "arr"): HTMLDivElement {
   const el = document.createElement("div");
   el.className = `map-icao-pin map-icao-${role}`;
@@ -122,12 +82,11 @@ export function FlightMap({
   efbMode = false,
 }: FlightMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const svgOverlayRef = useRef<SVGSVGElement | null>(null);
+  const route=useMemo(()=>routePoints(dispatch),[dispatch]);
+  const routeKey=JSON.stringify(route);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const acMarkerRef = useRef<maplibregl.Marker | null>(null);
   const trafficMarkersRef = useRef<maplibregl.Marker[]>([]);
-  const routeCoordsRef = useRef<Array<[number, number]>>([]);
-  const trackCoordsRef = useRef<Array<[number, number]>>([]);
 
   const [followPlane, setFollowPlane] = useState(!efbMode);
   const [mapDark, setMapDark] = useState(theme === "dark");
@@ -146,13 +105,7 @@ export function FlightMap({
     const arrLon = dispatch.arrival.lon ?? sim.lon;
     const arrLat = dispatch.arrival.lat ?? sim.lat;
     const bounds = new maplibregl.LngLatBounds();
-    if (Number.isFinite(dptLon) && Number.isFinite(dptLat)) bounds.extend([dptLon, dptLat]);
-    if (Number.isFinite(arrLon) && Number.isFinite(arrLat)) bounds.extend([arrLon, arrLat]);
-    (dispatch.simbrief.waypoints ?? []).forEach((w) => {
-      if (Number.isFinite(w.lon) && Number.isFinite(w.lat) && (w.lon !== 0 || w.lat !== 0)) {
-        bounds.extend([w.lon, w.lat]);
-      }
-    });
+    unwrapCoordinates(route.map(p=>[p.lon,p.lat])).forEach(p=>bounds.extend(p));
     if (bounds.isEmpty()) return;
     setFollowPlane(false);
     map.resize();
@@ -208,64 +161,17 @@ export function FlightMap({
       .setLngLat([sim.lon, sim.lat])
       .addTo(map);
 
+    acMarker.getElement().style.display=sim.connected?"":"none";
     acMarkerRef.current = acMarker;
 
     const wptMarkers: maplibregl.Marker[] = [];
 
-    const waypoints = dispatch.simbrief.waypoints ?? [];
-    const routeCoords: Array<[number, number]> =
-      waypoints.length >= 2
-        ? [
-            [dptLon, dptLat],
-            ...waypoints
-              .filter((w) => Number.isFinite(w.lon) && Number.isFinite(w.lat) && (w.lon !== 0 || w.lat !== 0))
-              .map((w): [number, number] => [Number(w.lon), Number(w.lat)]),
-            [arrLon, arrLat],
-          ]
-        : greatCircleArc(dptLon, dptLat, arrLon, arrLat);
-    routeCoordsRef.current = routeCoords;
-
-    const drawSvgOverlay = () => {
-      const svg = svgOverlayRef.current;
-      if (!svg) return;
-      const colors = aviationColors(mapDark);
-      const projectPts = (coords: Array<[number, number]>) =>
-        coords
-          .map(([lon, lat]) => {
-            const p = map.project([lon, lat]);
-            return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-          })
-          .join(" ");
-
-      const plannedStr = routeCoordsRef.current.length >= 2 ? projectPts(routeCoordsRef.current) : "";
-      const flownStr = trackCoordsRef.current.length >= 2 ? projectPts(trackCoordsRef.current) : "";
-      const wptDots = waypoints
-        .filter((w) => Number.isFinite(w.lon) && Number.isFinite(w.lat) && (w.lon !== 0 || w.lat !== 0))
-        .map((w) => {
-          const p = map.project([w.lon, w.lat]);
-          return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${w.is_sid_star ? 3.5 : 2.8}" fill="${w.is_sid_star ? colors.waypoint : colors.route}" stroke="${colors.land}" stroke-width="1.2" />`;
-        })
-        .join("");
-
-      svg.innerHTML =
-        (plannedStr
-          ? `<polyline points="${plannedStr}" fill="none" stroke="${colors.land}" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.85" />` +
-            `<polyline points="${plannedStr}" fill="none" stroke="${colors.route}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0.95" />`
-          : "") +
-        (flownStr
-          ? `<polyline points="${flownStr}" fill="none" stroke="${colors.track}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />`
-          : "") +
-        wptDots;
-    };
-
-    map.on("render", drawSvgOverlay);
-    map.on("move", drawSvgOverlay);
-    map.on("resize", drawSvgOverlay);
+    const waypoints = (dispatch.simbrief.waypoints ?? []).filter(w=>Number.isFinite(w.lat)&&Math.abs(w.lat)<=90&&Number.isFinite(w.lon)&&Math.abs(w.lon)<=180);
+    const routeCoords=unwrapCoordinates(route.map(p=>[p.lon,p.lat]));
 
     map.on("load", () => {
       const colors = aviationColors(mapDark);
       const routeColor = colors.route;
-      drawSvgOverlay();
 
       map.addSource("planned-route", {
         type: "geojson",
@@ -389,7 +295,7 @@ export function FlightMap({
         data: {
           type: "Feature",
           properties: {},
-          geometry: { type: "LineString", coordinates: trackCoords },
+          geometry: { type: "LineString", coordinates: unwrapCoordinates(trackCoords) },
         },
       });
 
@@ -435,13 +341,7 @@ export function FlightMap({
           if (!containerRef.current || containerRef.current.clientHeight < 120) return;
           map.resize();
           const bounds = new maplibregl.LngLatBounds();
-          if (Number.isFinite(dptLon) && Number.isFinite(dptLat)) bounds.extend([dptLon, dptLat]);
-          if (Number.isFinite(arrLon) && Number.isFinite(arrLat)) bounds.extend([arrLon, arrLat]);
-          waypoints.forEach((w) => {
-            if (Number.isFinite(w.lon) && Number.isFinite(w.lat) && (w.lon !== 0 || w.lat !== 0)) {
-              bounds.extend([w.lon, w.lat]);
-            }
-          });
+          routeCoords.forEach(p=>bounds.extend(p));
           if (!bounds.isEmpty()) {
             map.fitBounds(bounds, { padding: 48, maxZoom: 7, duration: 0 });
           }
@@ -465,12 +365,12 @@ export function FlightMap({
       map.remove();
       mapRef.current = null;setWeatherMap(null);
     };
-  }, [mapDark, dispatch.departure.icao, dispatch.arrival.icao, pmtilesUrl, cartoKey, efbMode]);
+  }, [mapDark, dispatch.departure.icao, dispatch.arrival.icao, pmtilesUrl, cartoKey, efbMode,routeKey]);
 
   // Live aircraft update + altitude-based auto-follow & auto-zoom
   useEffect(() => {
-    trackCoordsRef.current = trackCoords;
     if (acMarkerRef.current) {
+      acMarkerRef.current.getElement().style.display=sim.connected?"":"none";
       acMarkerRef.current.setLngLat([sim.lon, sim.lat]);
       acMarkerRef.current.setRotation(sim.heading_true);
     }
@@ -492,7 +392,7 @@ export function FlightMap({
       trackSource.setData({
         type: "Feature",
         properties: {},
-        geometry: { type: "LineString", coordinates: trackCoords },
+        geometry: { type: "LineString", coordinates: unwrapCoordinates(trackCoords) },
       });
     }
   }, [sim.lat, sim.lon, sim.heading_true, sim.altitude_msl_ft, sim.altitude_agl_ft, sim.on_ground, sim.connected, followPlane, trackCoords]);
@@ -597,7 +497,7 @@ export function FlightMap({
   return (
     <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
-      <svg ref={svgOverlayRef} className="map-route-svg" aria-hidden="true" />
+      <RouteLayers map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
       <div className="map-controls-left"><button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>
         <button
           type="button"
@@ -636,7 +536,7 @@ export function FlightMap({
         >
           {mapDark ? "Dark" : "Light"}
         </button>
-      </div><MapWeather dark={mapDark} map={weatherMap} open={showWeather} onClose={()=>setShowWeather(false)}/>
+      </div><MapWeather dispatch={dispatch} airports={airacAirports} dark={mapDark} map={weatherMap} open={showWeather} onClose={()=>setShowWeather(false)}/>
     </div>
   );
 }

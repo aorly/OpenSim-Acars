@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expanded map weather with airport TAF/METAR markers, published FAA TFR geometry, individual high-level SIGWX hazard controls and GFS forecast sample fields (cloud cover, visibility, MSL pressure, ISA deviation and vertical air motion). Unsupported cloud-top grids are identified explicitly. Public development proxies do not forward browser credentials and use an app-identifying User-Agent.
+- Unified map/profile geometry and corrected spherical aircraft projection, dateline handling, duplicate fixes, route refresh and stale terrain. Added clear off-route distance and responsive profile labels; missing altitude profiles are not synthesized.
+- Added distinct SID/STAR overlays from supplied procedure fixes and a dashed alternate route, explicitly marking direct-reference fallback when an alternate routing is unavailable. Checklist autofill now has clearer explanatory text.
+
 - Added JSON checklist definitions for 63 aircraft types with shared normal-flow templates, type-specific overrides, automatic/live-title selection, a manual selector and a generic fallback.
 - Replaced one-size-fits-all Airbus assumptions with family-appropriate simulation flows. Unsupported/unknown telemetry cannot verify OFF, and procedural checks remain manual. Manual confirmations are isolated by flight, aircraft and simulator.
 - Release publication is on hold until the owner explicitly requests it.

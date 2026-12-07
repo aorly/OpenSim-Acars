@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
-import { haversineNm } from "../engine/flightEngine";
+import { useEffect, useMemo, useState, useRef, useId } from "react";
+import {routePoints,projectRoute,interpolate} from "../services/routeGeometry";
 import type { ActiveDispatch, SimSnapshot } from "../types/acars";
 
 interface VerticalProfileProps {
   dispatch: ActiveDispatch;
   sim: SimSnapshot;
+  isDemo?:boolean;
 }
 
 interface ProfilePoint {
   distNm: number;
   lat: number;
   lon: number;
-  altFt: number;
+  altFt: number | null;
   moraFt: number | null;
   ident?: string;
 }
@@ -31,80 +32,30 @@ async function fetchTerrainElevationsFt(points: Array<{ lat: number; lon: number
       if (res.status < 200 || res.status >= 300) return [];
       text = res.body;
     } else {
-      const res = await fetch(url);
+      const res = await fetch(url,{signal:AbortSignal.timeout(20000)});
       if (!res.ok) return [];
       text = await res.text();
     }
     const json = JSON.parse(text) as { elevation?: number[] };
-    return (json.elevation ?? []).map((m) => Math.max(0, Math.round(Number(m || 0) * 3.28084)));
+    if(!Array.isArray(json.elevation)||json.elevation.length!==points.length||json.elevation.some(m=>typeof m!=="number"||!Number.isFinite(m)))return [];
+    return json.elevation.map(m=>Math.round(m*3.28084));
   } catch {
     return [];
   }
 }
 
-export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
+export function VerticalProfile({ dispatch, sim,isDemo=false }: VerticalProfileProps) {
+  const containerRef=useRef<HTMLDivElement>(null);
+  const [width,setWidth]=useState(900);
   const [terrainFt, setTerrainFt] = useState<number[]>([]);
 
-  const profile = useMemo(() => {
-    const depLat = dispatch.departure.lat;
-    const depLon = dispatch.departure.lon;
-    const arrLat = dispatch.arrival.lat;
-    const arrLon = dispatch.arrival.lon;
-    if (depLat == null || depLon == null || arrLat == null || arrLon == null) {
-      return { pts: [] as ProfilePoint[], totalNm: 0, maxAltFt: 40000 };
-    }
-
-    const cruiseFt = (dispatch.simbrief.cruise_fl ?? 320) * 100;
-    const rawPts: Array<{ lat: number; lon: number; altFt: number | null; moraFt: number | null; ident?: string }> = [
-      { lat: depLat, lon: depLon, altFt: dispatch.departure.elevation_ft ?? 0, moraFt: null, ident: dispatch.departure.icao },
-      ...(dispatch.simbrief.waypoints ?? []).map((w) => ({
-        lat: w.lat,
-        lon: w.lon,
-        altFt: w.altitude_ft ?? null,
-        moraFt: w.mora_ft ?? null,
-        ident: w.ident,
-      })),
-      { lat: arrLat, lon: arrLon, altFt: dispatch.arrival.elevation_ft ?? 0, moraFt: null, ident: dispatch.arrival.icao },
-    ];
-
-    let cumNm = 0;
-    const pts: ProfilePoint[] = [];
-    for (let i = 0; i < rawPts.length; i++) {
-      const cur = rawPts[i];
-      if (i > 0) {
-        cumNm += haversineNm(rawPts[i - 1].lat, rawPts[i - 1].lon, cur.lat, cur.lon);
-      }
-      pts.push({
-        distNm: cumNm,
-        lat: cur.lat,
-        lon: cur.lon,
-        altFt: cur.altFt ?? cruiseFt,
-        moraFt: cur.moraFt,
-        ident: cur.ident,
-      });
-    }
-
-    const totalNm = Math.max(1, cumNm);
-    // If waypoints lacked SimBrief altitude_ft, synthesize a clean climb/cruise/descent profile
-    const hasRealAlts = (dispatch.simbrief.waypoints ?? []).some((w) => typeof w.altitude_ft === "number" && w.altitude_ft > 0);
-    if (!hasRealAlts && pts.length >= 2) {
-      for (let i = 1; i < pts.length - 1; i++) {
-        const frac = pts[i].distNm / totalNm;
-        if (frac < 0.18) {
-          pts[i].altFt = Math.round((dispatch.departure.elevation_ft ?? 0) + (cruiseFt - (dispatch.departure.elevation_ft ?? 0)) * (frac / 0.18));
-        } else if (frac > 0.78) {
-          pts[i].altFt = Math.round((dispatch.arrival.elevation_ft ?? 0) + (cruiseFt - (dispatch.arrival.elevation_ft ?? 0)) * ((1 - frac) / 0.22));
-        } else {
-          pts[i].altFt = cruiseFt;
-        }
-      }
-    }
-
-    const maxPlanned = Math.max(cruiseFt, ...pts.map((p) => p.altFt), sim.altitude_msl_ft);
-    const maxAltFt = Math.max(10000, Math.ceil(maxPlanned / 5000) * 5000 + 2000);
-    return { pts, totalNm, maxAltFt };
-  }, [dispatch, sim.altitude_msl_ft]);
-
+  const liveAltitude=sim.connected&&Number.isFinite(sim.altitude_msl_ft)?sim.altitude_msl_ft:null;
+  const gradientId=useId().replaceAll(':','');
+  const previous=useRef<{route:string;distance:number}|null>(null);
+  const points=useMemo(()=>routePoints(dispatch),[dispatch]);
+  useEffect(()=>{const el=containerRef.current;if(!el)return;const observer=new ResizeObserver(()=>setWidth(Math.max(300,el.clientWidth)));observer.observe(el);return()=>observer.disconnect();},[points.length]);
+  const routeKey=useMemo(()=>JSON.stringify(points.map(p=>[p.lat,p.lon,p.altFt])),[points]);
+  const profile={pts:points,totalNm:Math.max(.001,points.at(-1)?.distNm??0),maxAltFt:Math.max(10000,Math.ceil(Math.max((dispatch.simbrief.cruise_fl??0)*100,...points.map(p=>p.altFt??0),liveAltitude??0)/5000)*5000+2000)};
   // Sample 40 evenly spaced coordinates along the route for real Copernicus 90m terrain elevation
   const terrainSamples = useMemo(() => {
     const { pts, totalNm } = profile;
@@ -121,14 +72,14 @@ export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
       const t = Math.max(0, Math.min(1, (targetNm - a.distNm) / span));
       out.push({
         distNm: targetNm,
-        lat: a.lat + (b.lat - a.lat) * t,
-        lon: a.lon + (b.lon - a.lon) * t,
+        ...interpolate(a,b,t),
       });
     }
     return out;
-  }, [profile]);
+  }, [points]);
 
   useEffect(() => {
+    setTerrainFt([]);
     if (terrainSamples.length === 0) return;
     let cancelled = false;
     void fetchTerrainElevationsFt(terrainSamples).then((elevs) => {
@@ -139,12 +90,12 @@ export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
     return () => {
       cancelled = true;
     };
-  }, [dispatch.departure.icao, dispatch.arrival.icao, dispatch.simbrief.waypoints?.length]);
+  }, [terrainSamples]);
 
   if (profile.pts.length < 2) return null;
-  if (!(dispatch.simbrief.waypoints ?? []).some(w => w.altitude_ft != null && w.altitude_ft > 0)) return <div className="vprof-empty"><strong>Vertical profile unavailable</strong><span>Resolved waypoint altitudes were not received with this flight plan.</span></div>;
 
-  const W = 900;
+
+  const W = width;
   const H = 148;
   const padL = 44;
   const padR = 18;
@@ -156,10 +107,9 @@ export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
   const xOf = (nm: number) => padL + (nm / profile.totalNm) * plotW;
   const yOf = (ft: number) => padT + plotH - (Math.max(0, Math.min(profile.maxAltFt, ft)) / profile.maxAltFt) * plotH;
 
-  const planPath = profile.pts
-    .map((p, i) => `${i === 0 ? "M" : "L"}${xOf(p.distNm).toFixed(1)},${yOf(p.altFt).toFixed(1)}`)
-    .join(" ");
-
+  let planPath='',drawing=false;
+  const hasPlan=(dispatch.simbrief.waypoints??[]).some(w=>typeof w.altitude_ft==='number'&&Number.isFinite(w.altitude_ft));
+  for(const p of profile.pts){if(!hasPlan||p.altFt===null){drawing=false;continue;}planPath+=`${drawing?'L':'M'}${xOf(p.distNm).toFixed(1)},${yOf(p.altFt).toFixed(1)} `;drawing=true;}
   const moraPts = profile.pts.filter((p) => typeof p.moraFt === "number" && p.moraFt > 0);
   const moraPath =
     moraPts.length >= 2
@@ -175,52 +125,30 @@ export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
         ` L${xOf(profile.totalNm).toFixed(1)},${(padT + plotH).toFixed(1)} Z`
       : "";
 
-  // Live aircraft exact along-track projection onto the closest route segment
-  let flownNm = 0;
-  let bestCrossTrackSq = Infinity;
-  const cosLat = Math.cos((sim.lat * Math.PI) / 180);
-  for (let i = 0; i < profile.pts.length - 1; i++) {
-    const a = profile.pts[i];
-    const b = profile.pts[i + 1];
-    const ax = (a.lon - sim.lon) * 60 * cosLat;
-    const ay = (a.lat - sim.lat) * 60;
-    const bx = (b.lon - sim.lon) * 60 * cosLat;
-    const by = (b.lat - sim.lat) * 60;
-    const dx = bx - ax;
-    const dy = by - ay;
-    const lenSq = dx * dx + dy * dy;
-    const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq)) : 0;
-    const px = ax + t * dx;
-    const py = ay + t * dy;
-    const distSq = px * px + py * py;
-    if (distSq < bestCrossTrackSq) {
-      bestCrossTrackSq = distSq;
-      flownNm = a.distNm + t * (b.distNm - a.distNm);
-    }
-  }
-  const acX = xOf(Math.max(0, Math.min(profile.totalNm, flownNm)));
-  const acY = yOf(sim.altitude_msl_ft);
-
-  const labelStep = Math.max(1, Math.ceil(profile.pts.length / 8));
+  const projection=liveAltitude!==null?projectRoute(profile.pts,sim,previous.current?.route===routeKey?previous.current.distance:undefined):null;
+  if(projection)previous.current={route:routeKey,distance:projection.distNm};
+  const acX=xOf(projection?.distNm??0),acY=yOf(sim.altitude_msl_ft);
+  const labelStep = Math.max(1, Math.ceil(profile.pts.length / Math.max(2,width/100)));
   const flTicks = [10000, 20000, 30000, 40000].filter((f) => f <= profile.maxAltFt);
 
+  let previousLabelX=-Infinity;
   return (
-    <div className="vprof-wrap tabular">
+    <div ref={containerRef} className="vprof-wrap tabular">
       <div className="vprof-head">
         <span>
           <strong>Vertical &amp; Terrain Profile</strong> · {Math.round(profile.totalNm)} NM
         </span>
         <span className="muted">
-          {terrainArea ? "Terrain: Copernicus 90m DEM" : "Terrain not received"}{moraPath ? " · SimBrief MORA" : ""} · {sim.connected ? `Live FL${Math.round(sim.altitude_msl_ft / 100)}` : "Simulator disconnected"}
+          {terrainArea ? "Terrain: Copernicus 90m DEM" : "Terrain not received"}{moraPath ? " · SimBrief MORA" : ""} · {sim.connected ? `${isDemo?"Demo":"Live"} ${Math.round(sim.altitude_msl_ft).toLocaleString()} ft MSL` : "Simulator disconnected"}{projection?` · ${projection.distNm.toFixed(1)} / ${profile.totalNm.toFixed(1)} NM · ${projection.crossTrackNm.toFixed(1)} NM off route`:""}{!hasPlan?" · Waypoint altitude profile not supplied":""}
         </span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} className="vprof-svg" preserveAspectRatio="none">
         <defs>
-          <linearGradient id="vprof-terr" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={`${gradientId}-terr`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#8f6b47" stopOpacity="0.85" />
             <stop offset="100%" stopColor="#3c2b1d" stopOpacity="0.95" />
           </linearGradient>
-          <linearGradient id="vprof-plan-fill" x1="0" y1="0" x2="0" y2="1">
+          <linearGradient id={`${gradientId}-plan-fill`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#7056e8" stopOpacity="0.22" />
             <stop offset="100%" stopColor="#7056e8" stopOpacity="0.02" />
           </linearGradient>
@@ -230,33 +158,30 @@ export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
         {flTicks.map((ft) => (
           <g key={ft}>
             <line x1={padL} y1={yOf(ft)} x2={W - padR} y2={yOf(ft)} stroke="rgba(167,179,199,0.16)" strokeDasharray="3 4" />
-            <text x={padL - 6} y={yOf(ft) + 3} textAnchor="end" fontSize="9" fill="#98a4bc">
-              FL{ft / 100}
+            <text x={padL - 6} y={yOf(ft) + 3} textAnchor="end" fontSize="11" fill="#98a4bc">
+              {ft / 1000}k ft
             </text>
           </g>
         ))}
 
-        {/* Planned profile area + line */}
-        <path
-          d={`${planPath} L${xOf(profile.totalNm).toFixed(1)},${(padT + plotH).toFixed(1)} L${xOf(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`}
-          fill="url(#vprof-plan-fill)"
-        />
-        <path d={planPath} fill="none" stroke="var(--pilot-selected-ink)" strokeWidth="2.2" />
+        {planPath&&<path d={planPath} fill="none" stroke="var(--pilot-selected-ink)" strokeWidth="2.2" />}
 
         {/* SimBrief MORA clearance line */}
         {moraPath && <path d={moraPath} fill="none" stroke="#ffbf46" strokeWidth="1.2" strokeDasharray="4 4" opacity="0.7" />}
 
         {/* Real terrain silhouette */}
-        {terrainArea && <path d={terrainArea} fill="url(#vprof-terr)" stroke="#c79a6b" strokeWidth="1" />}
+        {terrainArea && <path d={terrainArea} fill={`url(#${gradientId}-terr)`} stroke="#c79a6b" strokeWidth="1" />}
 
         {/* Waypoint vertical ticks & labels */}
         {profile.pts.map((p, idx) => {
           if (idx !== 0 && idx !== profile.pts.length - 1 && idx % labelStep !== 0) return null;
-          const x = xOf(p.distNm);
+          const x = xOf(p.distNm),last=idx===profile.pts.length-1;
+          if(!last&&(x-previousLabelX<75||x>W-padR-75))return null;
+          previousLabelX=x;
           return (
             <g key={`${p.ident}-${idx}`}>
               <line x1={x} y1={padT} x2={x} y2={padT + plotH} stroke="rgba(167,179,199,0.12)" />
-              <text x={x} y={13} textAnchor="middle" fontSize="9" fontWeight="700" fill="#c4b8ff">
+              <text x={x} y={13} textAnchor={idx===0?"start":last?"end":"middle"} fontSize="11" fontWeight="700" fill="var(--pilot-ink-muted)">
                 {p.ident}
               </text>
             </g>
@@ -264,7 +189,7 @@ export function VerticalProfile({ dispatch, sim }: VerticalProfileProps) {
         })}
 
         {/* Live aircraft position */}
-        {sim.connected && <circle cx={acX} cy={acY} r="4.5" fill="#84c959" stroke="#0d131d" strokeWidth="1.8" />}
+        {projection&&<g><line x1={acX} x2={acX} y1={padT} y2={padT+plotH} stroke="var(--pilot-ink-muted)" strokeDasharray="3 3"/><circle cx={acX} cy={acY} r="5" fill="#84c959" stroke="#0d131d" strokeWidth="1.8"><title>{`${projection.distNm.toFixed(1)} NM along route; ${projection.crossTrackNm.toFixed(1)} NM off route; ${Math.round(sim.altitude_msl_ft)} ft MSL`}</title></circle></g>}
       </svg>
     </div>
   );

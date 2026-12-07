@@ -190,6 +190,7 @@ export interface ActiveDispatch {
     runways?: RunwayEnd[];
   };
   alternate_icao: string | null;
+  alternate?: {icao:string;lat:number;lon:number} | null;
   simbrief: {
     ofp_id: string | null;
     route: string | null;
@@ -203,6 +204,7 @@ export interface ActiveDispatch {
     vr_kt?: number | null;
     v2_kt?: number | null;
     waypoints?: RouteWaypoint[];
+    alternate_waypoints?: RouteWaypoint[];
     loadsheet?: SimBriefLoadsheet | null;
     weather?: SimBriefWeather | null;
     ofp_text?: string | null;

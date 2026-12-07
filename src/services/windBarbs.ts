@@ -5,7 +5,7 @@ export const windLevels = [
   {value:200,label:"200 hPa · ~39,000 ft"},
 ];
 export interface WindPoint {longitude:number;latitude:number;speed:number;direction:number}
-export interface WindField {points:WindPoint[];valid:number;retrieved:string;missing:number}
+export interface WindField {level:number;points:WindPoint[];valid:number;retrieved:string;missing:number}
 export function windGrid(west:number,south:number,east:number,north:number):[number,number][] {
   if(![west,south,east,north].every(Number.isFinite)||north<=south)throw new Error("Invalid map area.");
   while(east<west)east+=360;
@@ -53,7 +53,7 @@ export function fetchWindField(grid:[number,number][],level:number,valid:number)
       points.push({longitude:row.longitude,latitude:row.latitude,speed,direction});
     }
     if(!points.length)throw new Error("No usable winds at this level and time (including below-terrain levels).");
-    return {points,valid,retrieved:new Date().toISOString(),missing:grid.length-points.length};
+    return {level,points,valid,retrieved:new Date().toISOString(),missing:grid.length-points.length};
   })();cache.set(key,{time:Date.now(),value});if(cache.size>12)cache.delete(cache.keys().next().value!);
   void value.catch(()=>cache.delete(key));return value;
 }
