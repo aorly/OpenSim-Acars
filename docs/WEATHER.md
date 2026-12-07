@@ -32,7 +32,7 @@ Source: NOAA GFS global forecasts via https://open-meteo.com/en/docs (CC BY 4.0)
 
 Standard symbols use 5-knot half barbs, 10-knot full barbs and 50-knot pennants, rounded to the nearest 5 kt; under 2.5 kt is a calm circle. The shaft points toward the true direction the wind comes from, rotates with map bearing, and southern-hemisphere feathers are mirrored. Select a barb to read the unrounded-to-5 speed, true direction, level and validity. This layer has no simulator control or flight-scoring effects.
 
-## Expanded weather controls (unreleased, 7 December 2026)
+## Expanded weather controls (v0.2.10, 7 December 2026)
 
 - Airport forecasts: optional departure/arrival/located-alternate markers with original METAR/TAF, explicit source, retrieval and the original issue/validity text. Saved SimBrief fallback is labelled; no report is presented as current just because it was retrieved now.
 - High-level SIGWX now has separate switches for jets, turbulence, icing, tropopause, convective clouds/tops and other supplied hazards. These are published forecast features, not altitude-resolved WAFS grid products. Convective top values are in feature details.
@@ -41,6 +41,6 @@ Standard symbols use 5-knot half barbs, 10-knot full barbs and 50-knot pennants,
 - WX Radar is the existing precipitation/reflectivity mosaic. No duplicate reflectivity overlay or aircraft-weather-radar equivalence is claimed.
 - Separate high/middle/low cloud-top forecast grids are unavailable in these feeds; cloud-cover percentages are never relabelled as cloud-top altitude. Navigraph's proprietary layer collection is not bundled or accessed without a supported integration.
 
-Provider fields were probed live, including FAA WGS84 geometry and the GFS vertical-velocity unit. Browser checks use demo flight data; real simulator use remains unvalidated. Publication is on hold per AGENTS.md.
+Provider fields were probed live, including FAA WGS84 geometry and the GFS vertical-velocity unit. Browser checks use demo flight data; real simulator use remains unvalidated. The owner authorized v0.2.10 publication; future release authorization remains governed by AGENTS.md.
 
 Browser verification found AWC rejecting forwarded browser headers with HTTP 403 while the same public products loaded through the native-style request. The fixed-host development proxy now uses an honest OpenSim-ACARS User-Agent and a public-feed header allowlist; cookies, Authorization and browser-only request metadata are not forwarded. The final browser check loaded 272 SIGWX features from all eight requested families with the chosen forecast cycle/validity shown. Application caching remains bounded, and HTTP failure responses are not reused by browser cache. This proxy change is development-only; packaged desktop uses its existing native HTTP reader.

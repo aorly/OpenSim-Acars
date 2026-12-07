@@ -1,4 +1,4 @@
-# Map routes and profile (unreleased)
+# Map routes and profile
 
 The main route and vertical profile share sanitized, ordered departure → SimBrief fixes → arrival geometry. Valid zero coordinates are retained; malformed coordinates and consecutive duplicate points do not create zero-length legs. Route edits with the same airport pair refresh the map. Longitude sequences and route-fit bounds unwrap the dateline; terrain sample coordinates follow great-circle segments.
 
@@ -10,4 +10,4 @@ The alternate is looked up in optional dispatch `alternate: {icao,lat,lon}` or t
 
 The bundled demo includes explicitly synthetic DEMO-SID/DEMO-STAR waypoints and an alternate location so these cases can be inspected without reserving or starting a real flight. They are never presented as published procedures. Checklists auto-complete only supported, available simulator boolean readings. Manual procedural checks and missing data remain distinct.
 
-Do not publish a version, tag or release asset until the owner's explicit instruction. See AGENTS.md.
+The owner authorized v0.2.10 publication on 7 December 2026. Future publication requires an explicit instruction; see AGENTS.md.

@@ -1,4 +1,4 @@
-> Release hold — 7 December 2026: the owner asked not to publish any new version until explicitly instructed. Wind-barb v0.2.9 completed just before that message and was returned to draft. Keep checklist changes local/unreleased; do not create or push release tags, publish drafts or upload new release assets without the owner's instruction. Ordinary validation/local builds are allowed.
+> Release authorization — 7 December 2026: the owner explicitly requested uploading the completed changes as v0.2.10. This supersedes the earlier hold for this release only. Keep the withdrawn v0.2.9 release as a draft and do not overwrite its tag or assets. Future publication requires the owner's instruction.
 
 # Signed Windows updates
 

@@ -44,20 +44,23 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
           releaseBody: |
-            Wind barbs for the flight map.
+            Aircraft-specific checklists, expanded map weather and corrected route profiles.
 
-            - Enable Weather layers → Wind barbs for standard 5/10/50-knot symbols.
-            - Choose surface 10 m AGL or 850/700/500/300/250/200 hPa and nearest/+3/+6/+12/+24-hour forecast.
-            - Pan then Update area; closing the panel keeps the overlay visible. Symbols adapt to light/dark maps.
-            - Select a barb for true wind direction, speed, level and UTC validity. Missing/below-terrain samples are omitted.
-            - NOAA GFS model forecasts via Open-Meteo, not simulator weather. Public API is for non-commercial use and has usage limits; attribution and details are in docs/WEATHER.md.
-            - Local standard Tauri builds now use the protected signing backup automatically when available.
+            - JSON normal-flow checklists for 63 aircraft types, automatic/manual type selection and a generic fallback. Supported, available simulator readings auto-check; procedures and unknown readings stay manual. Initial simulation flows still need aircraft-specific pilot review.
+            - Wind barbs with surface/upper-air levels, true wind direction, standard 5/10/50-knot symbols and UTC forecast selection.
+            - Airport METAR/TAF markers, published US FAA TFR geometry and separate high-level SIGWX hazard switches (jets, turbulence, icing, tropopause and convective clouds/tops).
+            - GFS forecast sample layers for cloud cover, visibility, MSL pressure, ISA deviation and vertical air motion. Separate high/middle/low cloud-top grids are not supplied.
+            - Shared map/profile route geometry, great-circle aircraft projection, off-route distance, dateline handling and readable compact labels. Missing planned altitudes are not synthesized.
+            - Distinct SID/STAR overlays use supplied procedure fixes; these are not full procedure charts. Dashed amber alternate routes explicitly identify direct-reference fallback when filed routing is unavailable.
+            - Development weather proxies use app-identifying headers and do not forward browser credentials. Packaged Windows keeps the existing native HTTP reader.
 
-            Signed updates download in ACARS and install on a safe restart. Existing v0.2.7/v0.2.8 installations can receive this release automatically; older v0.2.5 and earlier installations need a manual installer upgrade once.
-            For aircraft-specific switches, install the included read-only companion in your active MSFS Community folder and restart MSFS.
-            Windows update signatures are separate from Authenticode/SmartScreen reputation.
+            Signed updates install on a safe restart. Existing v0.2.7/v0.2.8 and local v0.2.9 installations can update to this release; v0.2.5 and earlier need a manual installer upgrade once. Saved preferences and application/signing identity are retained.
+            Weather is external forecast/advisory data, not simulator weather. AIRMETs cover US/Alaska only. FAA geometry alone does not establish active NOTAM validity. Open-Meteo's public API is for non-commercial use and has usage limits. These tools are for simulation.
+            Windows updater signatures are separate from Authenticode/SmartScreen reputation.
 
             Weather: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/WEATHER.md
+            Checklists: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/CHECKLISTS.md
+            Routes: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/MAP_ROUTES.md
             Companion: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/msfs-bridge/README.md
           releaseDraft: false
           prerelease: false

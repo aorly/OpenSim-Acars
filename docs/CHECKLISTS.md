@@ -1,4 +1,4 @@
-# Aircraft checklists (unreleased)
+# Aircraft checklists
 
 JSON is the source of truth. No website/backend change is required, and bundled checklists work offline. Definitions are simulation flow aids, not approved manufacturer checklists or emergency procedures. Confirm against the installed add-on documentation and your airline's procedures; the initial definitions still need aircraft-by-aircraft pilot review. No performance settings, flap angles, transition altitudes or engine limits are invented.
 
@@ -19,11 +19,11 @@ Groups contain `id`, `label`, `phases` and ordered `items`. Items contain `id`, 
 
 A live reading checks a row only when it is available and matches. Missing/disabled telemetry remains unknown, including OFF checks; disconnected readings never auto-verify. Demo readings are visibly marked. Manual confirmations are isolated by flight/bid, registration, chosen checklist, simulator aircraft title and simulator. Reset Manual affects only that scope. Manual confirmations are in memory, not persisted as completed flight records.
 
-## Validation and release hold
+## Validation and release policy
 
 Run `node --test tests/*.test.mjs` then `npm run build`. Tests resolve every type and override, exercise aircraft selection, ensure piston/TBM flows do not acquire Airbus items, and cover missing telemetry and cross-flight isolation. Check both themes and compact/EFB widths in demo. Do not start a real flight for UI validation.
 
-The owner requested **no new release until explicitly instructed** on 7 December 2026. Keep these changes local/unreleased; do not publish a version, publish the v0.2.9 draft, push a release tag, or upload release assets. No version bump is part of this work.
+The owner subsequently authorized publication of v0.2.10 on 7 December 2026. The earlier v0.2.9 draft remains withdrawn. Future releases require an explicit owner instruction; see AGENTS.md.
 
 Reference material reviewed for terminology/context, without reproducing proprietary checklists:
 - https://docs.flybywiresim.com/pilots-corner/a32nx/a32nx-sop/

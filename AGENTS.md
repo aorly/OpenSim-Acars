@@ -1,8 +1,8 @@
 # OpenSim ACARS agent notes
 
-## Release hold (owner instruction, 7 December 2026)
+## Release authorization (7 December 2026)
 
-Do not publish a new version until the owner explicitly requests publication. Do not publish the v0.2.9 draft, create/push release tags, or upload release assets. Local edits, tests and local builds are allowed. The wind-barb v0.2.9 release completed immediately before the hold instruction and was returned to draft; the latest published release was confirmed as v0.2.8. Do not undo that hold based on older publication instructions.
+The owner explicitly requested uploading the new version after the earlier hold. Publication of v0.2.10 with the completed checklist/map changes is authorized. The earlier wind-barb v0.2.9 release was returned to draft; preserve its tag/artifacts and do not republish or overwrite it. Use a new version/tag for new releases. Future publication still requires the owner's instruction; do not treat this single release authorization as a standing instruction to publish every change.
 
 ## Checklists
 
