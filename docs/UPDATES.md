@@ -1,3 +1,11 @@
+## v0.2.11 published — 7 December 2026
+
+Release: https://github.com/aorly/OpenSim-Acars/releases/tag/v0.2.11 (tag e53f7dc). GitHub Actions run 47866536505 succeeded. Public latest.json points to v0.2.11; downloaded NSIS/MSI signatures, approved signing identity and signed-version binding were independently verified, including rejection of modified bytes. The MSFS companion archive is attached. Existing v0.2.10 assets and withdrawn v0.2.9 draft remain unchanged.
+
+The airline ground-layout feed is deployed and verified: LPPT returns 1 runway / 1,012 taxiway features / 92 stands; LSGG returns 1 runway / 1,698 taxiway features / 123 stands / 14 helipads. Source is recorded MSFS24 geometry, not an automatic taxi clearance. Authentication, invalid-code rejection and the original nearest-stand lookup remain compatible. The controller was backed up outside the public directory and its saved source was verified.
+
+Checks: 105 Node tests, 12 native tests, production worker/build checks, signed local installers, successful CI release, public artifact verification and live read-only API checks. No full simulator acceptance flight or real safe-restart upgrade was performed. The running ACARS executable and current flight were preserved.
+
 > v0.2.11 authorization — 7 December 2026: the owner explicitly requested publication (“done. publish”). The earlier hold is superseded for this version only. Preserve the published v0.2.10 assets and withdrawn v0.2.9 draft.
 
 > Release authorization — 7 December 2026: the owner explicitly requested uploading the completed changes as v0.2.10. This supersedes the earlier hold for this release only. Keep the withdrawn v0.2.9 release as a draft and do not overwrite its tag or assets. Future publication requires the owner's instruction.
