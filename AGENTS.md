@@ -10,5 +10,5 @@ Aircraft JSON definitions and family templates are in `src/data/checklists`. Rea
 
 Preserve the existing signing identity, application identifier, saved settings and read-only simulator bridge. Do not overwrite or close a running ACARS flight for testing.
 
-## v0.2.11 publication status — 7 December 2026
-The owner requested proceeding with remaining ground data, installer and release tasks, but automatic approval review rejected the push/tag under the earlier publication hold. v0.2.11 is built and signed locally; explicit owner confirmation to publish v0.2.11 is pending. No remote push or tag creation ran. Do not retry publication through another method without that confirmation. Preserve the running app/flight, existing v0.2.10 assets and withdrawn v0.2.9 draft.
+## v0.2.11 publication authorization — 7 December 2026
+The owner explicitly replied “done. publish” after being asked to authorize the GitHub push and v0.2.11 release. This supersedes the earlier hold for v0.2.11 only. Preserve the running app/flight, existing v0.2.10 assets and withdrawn v0.2.9 draft. Do not recover credentials from session logs. Website upload uses the owner's signed-in cPanel session.

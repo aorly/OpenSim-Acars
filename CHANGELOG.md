@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.11 — prepared 7 December 2026 (unpublished)
+## 0.2.11 — 7 December 2026
 
 - Local recorded-flight replay with synchronized position, altitude/speed profiles, configuration readings and event seeking. Missing measurements remain unavailable.
 - Explicit SimBrief revision comparison and acceptance; active recordings retain their selected plan while compatible late documents can fill missing data.
