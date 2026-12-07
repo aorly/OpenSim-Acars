@@ -1,3 +1,5 @@
+> Follow-up authorization — 7 December 2026: the owner requested completing the remaining ground-data, Windows installer and release tasks. Use v0.2.11; preserve the published v0.2.10 assets and withdrawn v0.2.9 draft.
+
 > Release authorization — 7 December 2026: the owner explicitly requested uploading the completed changes as v0.2.10. This supersedes the earlier hold for this release only. Keep the withdrawn v0.2.9 release as a draft and do not overwrite its tag or assets. Future publication requires the owner's instruction.
 
 # Signed Windows updates

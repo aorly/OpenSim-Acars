@@ -26,9 +26,9 @@ OpenSim ACARS follows a **site-first, neutral-telemetry** architecture:
 
 ---
 
-## Local development additions (unreleased)
+## Flight workspace additions (0.2.11)
 
-Recorded-flight replay synchronizes the map, altitude/speed profile and configuration/rule events from existing checkpoints. SimBrief revision review compares changes before replacing a selected plan; active recordings retain their existing OFP. See [Flight workspace](docs/FLIGHT_WORKSPACE.md) for availability and data limits. These changes are local; published installers have not been updated.
+Recorded-flight replay synchronizes the map, altitude/speed profile and configuration/rule events from existing checkpoints. SimBrief revision review compares changes before replacing a selected plan; active recordings retain their existing OFP. See [Flight workspace](docs/FLIGHT_WORKSPACE.md) for availability and data limits. The ground-layout extension requires a compatible airline endpoint; servers without it retain their normal map and show a specific unavailable state.
 
 ## Key Features
 

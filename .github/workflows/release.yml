@@ -44,23 +44,23 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
           releaseBody: |
-            Aircraft-specific checklists, expanded map weather and corrected route profiles.
+            A more complete flight workspace, with the map rendering fix included.
 
-            - JSON normal-flow checklists for 63 aircraft types, automatic/manual type selection and a generic fallback. Supported, available simulator readings auto-check; procedures and unknown readings stay manual. Initial simulation flows still need aircraft-specific pilot review.
-            - Wind barbs with surface/upper-air levels, true wind direction, standard 5/10/50-knot symbols and UTC forecast selection.
-            - Airport METAR/TAF markers, published US FAA TFR geometry and separate high-level SIGWX hazard switches (jets, turbulence, icing, tropopause and convective clouds/tops).
-            - GFS forecast sample layers for cloud cover, visibility, MSL pressure, ISA deviation and vertical air motion. Separate high/middle/low cloud-top grids are not supplied.
-            - Shared map/profile route geometry, great-circle aircraft projection, off-route distance, dateline handling and readable compact labels. Missing planned altitudes are not synthesized.
-            - Distinct SID/STAR overlays use supplied procedure fixes; these are not full procedure charts. Dashed amber alternate routes explicitly identify direct-reference fallback when filed routing is unavailable.
-            - Development weather proxies use app-identifying headers and do not forward browser credentials. Packaged Windows keeps the existing native HTTP reader.
+            - Fixed the bundled MapLibre worker that caused blank Windows maps. Planned routes load independently of basemap tile availability, with visible resource errors and retry.
+            - Fixed late SimBrief loading: compatible missing documents can arrive after dispatch or tracking starts without changing the recorded flight.
+            - Local flight replay synchronizes the recorded map position, true altitude, groundspeed, configuration and rule events. Gaps and missing readings remain explicit.
+            - SimBrief revision comparison shows route, runway, altitude and fuel changes before acceptance. Active recordings cannot replace their selected OFP.
+            - Airport ground views use authenticated recorded taxiways, stands and runway geometry where the airline endpoint is available, with source/date and layer switches. Source scenery may differ from your simulator. No taxi clearance or automatic taxi routing is provided.
+            - Phase-aware shortcuts and separate connection-health states with targeted retries.
+            - Saved flight packs and PDF/image attachments, persistent manual checklist progress, a clearance notebook, arrival setup, landing review and privacy-limited support export.
+            - A denser 1280 × 840 EFB frame, compact horizontal navigation and retained compact/mini modes.
 
-            Signed updates install on a safe restart. Existing v0.2.7/v0.2.8 and local v0.2.9 installations can update to this release; v0.2.5 and earlier need a manual installer upgrade once. Saved preferences and application/signing identity are retained.
-            Weather is external forecast/advisory data, not simulator weather. AIRMETs cover US/Alaska only. FAA geometry alone does not establish active NOTAM validity. Open-Meteo's public API is for non-commercial use and has usage limits. These tools are for simulation.
-            Windows updater signatures are separate from Authenticode/SmartScreen reputation.
+            Existing aircraft checklists, weather layers, read-only simulator integration and saved preferences are retained. Automatic checklist readings require actual available telemetry; missing aircraft-specific values remain manual. Weather is external forecast/advisory data, not simulator weather.
 
-            Weather: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/WEATHER.md
-            Checklists: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/CHECKLISTS.md
-            Routes: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/MAP_ROUTES.md
+            Signed updates install only at a safe restart. Active, interrupted and unsubmitted recordings prevent installation. Application identity and update-signing key are unchanged. Windows updater signatures are separate from Authenticode/SmartScreen reputation.
+
+            Flight workspace: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/FLIGHT_WORKSPACE.md
+            Updates: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/UPDATES.md
             Companion: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/msfs-bridge/README.md
           releaseDraft: false
           prerelease: false

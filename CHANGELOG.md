@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.11 — 7 December 2026
+
+- Local recorded-flight replay with synchronized position, altitude/speed profiles, configuration readings and event seeking. Missing measurements remain unavailable.
+- Explicit SimBrief revision comparison and acceptance; active recordings retain their selected plan while compatible late documents can fill missing data.
+- Departure/arrival ground views with authenticated recorded runway, taxiway, stand, apron and helipad layers where the airline supplies them. Source scenery may differ from the simulator; no cleared taxi routing is generated.
+- Phase-aware navigation shortcut and separate simulator/profile/site/weather/map health and recovery actions.
+
 
 - Reduced the EFB frame to one 48px flight/status header and a 48px horizontal navigation dock; moved AIRAC into the header and removed the duplicate status strip/footer. Slimmed Map toolbar. Enlarged the main window to 1280 × 840 while retaining compact and mini sizes.
 

@@ -1,3 +1,4 @@
+import {AirportGroundOverlay} from "./AirportGroundOverlay";
 import {nearAirport,validPosition} from "../services/workspaceGuidance";
 import type {MapContact} from "./ConnectionHealth";
 import {routePoints,unwrapCoordinates} from "../services/routeGeometry";
@@ -547,7 +548,8 @@ export function FlightMap({
     <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
       {mapNotice&&<div className="map-load-notice" role="status"><span>{mapNotice}</span><button type="button" className="map-pill-btn" onClick={()=>setRetryMap(v=>v+1)}>Retry map</button></div>}
-      {groundAirport&&<div className="ground-map-caption"><strong>{dispatch[groundAirport].icao} · Ground reference</strong><span>Runways: dispatch data. Taxiways: basemap where available. Stand geometry and cleared taxi routes are not supplied.</span>{(!sim.connected||!nearAirport(sim.lat,sim.lon,dispatch[groundAirport]))&&<span>Own position hidden: simulator disconnected or aircraft outside this airport area.</span>}</div>}
+      {groundAirport?<AirportGroundOverlay map={weatherMap} icao={dispatch[groundAirport].icao} apiBase={apiBaseUrl} apiKey={apiKey} dark={mapDark}/>:false}
+
       <RouteLayers map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
       <div className="map-controls-left">{!recorded&&<button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>}
         <button
