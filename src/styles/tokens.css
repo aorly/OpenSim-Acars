@@ -717,3 +717,16 @@ summary { cursor:pointer;color:var(--pilot-ink-muted);font-size:12px; }
 .map-load-notice {position:absolute;z-index:8;left:12px;right:12px;bottom:40px;display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--map-surface,var(--pilot-surface));color:var(--map-ink,var(--pilot-ink));padding:12px;border-radius:9px;font-size:12px;line-height:1.5;}
 
 .briefing-refresh-notice {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 18px;font-size:12px;background:var(--pilot-surface-subtle);color:var(--pilot-ink);}.briefing-refresh-notice .icon-btn {font-size:20px;flex-shrink:0;}
+
+/* One flight header and a single-line dock reclaim the EFB's working canvas. */
+.tablet-mode .topbar {flex-basis:48px;min-height:48px;padding:0 12px;gap:14px;}
+.tablet-mode .brand-mark {gap:8px;flex-shrink:0;}.tablet-mode .app-emblem {width:28px;height:28px;border-radius:8px;}.tablet-mode .app-emblem svg {width:17px;height:17px;}.tablet-mode .brand-title {font-size:13px;}.tablet-mode .brand-sub {font-size:11px;}
+.tablet-mode .topbar .icon-row {gap:0;}.tablet-mode .topbar .icon-btn {width:40px;height:44px;border-radius:7px;}
+.efb-header-flight {display:flex;flex-direction:column;justify-content:center;gap:1px;flex:1;min-width:0;padding:0 18px;}
+.efb-header-flight strong {font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.efb-header-flight>span {display:flex;align-items:center;gap:7px;font-size:11px;color:var(--pilot-ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.efb-dock {flex:0 0 48px;display:flex;align-items:center;justify-content:center;gap:6px;padding:2px 12px;}
+.efb-dock-btn {flex:0 1 124px;min-width:0;min-height:44px;height:44px;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;padding:0 14px;border-radius:8px;font-size:12px;}
+.efb-dock-btn svg {flex-shrink:0;}.efb-dock-btn span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.map-workspace-toolbar {flex:0 0 48px;min-height:48px;padding:2px 12px;gap:12px;}.map-inspector-tabs button {padding:8px 12px;}.map-workspace-toolbar>.efb-pill-btn {padding:8px 12px;min-height:44px;}
+@media(max-width:900px) {.efb-header-flight {padding:0 4px;}.tablet-mode .topbar {gap:8px;}.tablet-mode .brand-sub {max-width:145px;}.map-workspace-toolbar {gap:6px;}.map-inspector-tabs button {gap:6px;padding:8px;}}
+@media(max-width:650px) {.tablet-mode .brand-mark>div {display:none;}.tablet-mode .topbar .icon-btn {width:36px;}.efb-header-flight strong {font-size:12px;}.efb-header-flight>span {font-size:11px;}.efb-dock-btn {padding:0 8px;gap:6px;}.map-workspace-toolbar {flex-basis:auto;}.map-inspector-tabs button {font-size:12px;}}

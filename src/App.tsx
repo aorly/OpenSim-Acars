@@ -890,11 +890,16 @@ export function App() {
             </div>
             <div className="brand-sub">
               {bootstrap
-                ? `${bootstrap.pilot.pilot_id} · ${bootstrap.pilot.name}`
+                ? tabletMode && !miniMode ? `${bootstrap.pilot.pilot_id} · AIRAC ${bootstrap.airac.cycle}` : `${bootstrap.pilot.pilot_id} · ${bootstrap.pilot.name}`
                 : brand.airlineName}
             </div>
           </div>
         </div>
+
+        {tabletMode && bootstrap && !miniMode && <div className="efb-header-flight" aria-label="Current flight status">
+          <strong className="tabular" title={dispatch?`${dispatch.callsign} · ${dispatch.departure.icao} → ${dispatch.arrival.icao}`:'No flight selected'}>{dispatch?`${dispatch.callsign} · ${dispatch.departure.icao} → ${dispatch.arrival.icao}`:'No flight selected'}</strong>
+          <span><span className={`sim-dot ${sim.connected?'connected':''}`} aria-hidden="true"/>{isDemoMode?'Demo session':view==='finished'?'Report filed':view==='active'?`${formatPhaseLabel(phase)} · ${!sim.connected?'Simulator offline':sim.is_paused?'Paused':'Tracking'}`:`Preflight · ${sim.connected?'Simulator connected':'Waiting for simulator'}`}</span>
+        </div>}
 
         <div className="icon-row">
           {!miniMode&&<button type="button" className={`icon-btn ${showPacks?'active':''}`} aria-label="Offline flight packs" aria-pressed={showPacks} title="Offline flight packs" onClick={()=>{setShowPacks(v=>!v);setShowClearance(false);setShowSettings(false);setShowApproach(false);}}><Archive size={17}/></button>}
@@ -1121,7 +1126,6 @@ export function App() {
           theme={theme}
           view={view}
           phase={phase}
-          phaseLabel={formatPhaseLabel(phase)}
           sim={sim}
           dispatch={dispatch}
           siteDispatchUrl={siteDispatchUrl}
@@ -1133,7 +1137,6 @@ export function App() {
           isDemo={isDemoMode}
           onAdvanceDemo={handleStepDemoFlight}
           detectedStand={detectedStand}
-          activeProfileName={activeProfileName}
           ruleEvents={ruleEvents}
           actionEvents={actionEvents}
           metars={metars}
@@ -2019,7 +2022,7 @@ export function App() {
         </>
       )}
       </div>
-      {!miniMode && <footer className="app-statusbar"><span><span className={`sim-dot ${sim.connected ? "connected" : ""}`} aria-hidden="true" />{isDemoMode ? "Demo session" : view === "active" ? `Flight active · ${sim.connected ? formatPhaseLabel(phase) : "simulator offline"}` : sim.connected ? "Simulator connected" : "Waiting for simulator"}</span><span>{bootstrap ? `AIRAC ${bootstrap.airac.cycle}` : `v${brand.appVersion}`}</span></footer>}
+      {!miniMode && !(tabletMode && bootstrap) && <footer className="app-statusbar"><span><span className={`sim-dot ${sim.connected ? "connected" : ""}`} aria-hidden="true" />{isDemoMode ? "Demo session" : view === "active" ? `Flight active · ${sim.connected ? formatPhaseLabel(phase) : "simulator offline"}` : sim.connected ? "Simulator connected" : "Waiting for simulator"}</span><span>{bootstrap ? `AIRAC ${bootstrap.airac.cycle}` : `v${brand.appVersion}`}</span></footer>}
     </div>
   );
 }

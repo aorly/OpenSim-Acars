@@ -66,7 +66,6 @@ interface TabletEfbViewProps {
   theme: "dark" | "light";
   view: "idle" | "active" | "finished";
   phase: FlightPhase;
-  phaseLabel: string;
   sim: SimSnapshot;
   dispatch: ActiveDispatch | null;
   siteDispatchUrl: string;
@@ -78,7 +77,6 @@ interface TabletEfbViewProps {
   isDemo?: boolean;
   onAdvanceDemo?: () => void;
   detectedStand: string | null;
-  activeProfileName: string;
   ruleEvents: RuleEvent[];
   actionEvents: AircraftActionEvent[];
   metars: MetarEntry[];
@@ -124,7 +122,6 @@ export function TabletEfbView({
   theme,
   view,
   phase,
-  phaseLabel,
   liveScore,
   submissionState = "idle",
   isDemo = false,
@@ -136,7 +133,6 @@ export function TabletEfbView({
   interrupted,
   oooi,
   detectedStand,
-  activeProfileName,
   ruleEvents,
   actionEvents,
   metars,
@@ -250,7 +246,6 @@ export function TabletEfbView({
   const observation = focusMetar ? metarObservation(focusMetar.raw) : null;
   const weatherSource = focusMetar?.source === "vatsim" ? "VATSIM METAR" : focusMetar?.source === "simbrief" ? "Saved SimBrief METAR" : "METAR · source unspecified";
   const hasReadings = sim.connected || isDemo;
-  const recordingLabel = isDemo ? "Demo session" : view !== "active" ? "Tracking not started" : !sim.connected ? "Tracking · waiting for simulator" : sim.is_paused ? "Tracking · simulator paused" : "Tracking active";
   const openFocusBriefing = () => {
     if (focusAirport) setSelectedAirport(focusAirport.icao);
     setBriefFilter("metar");
@@ -260,24 +255,6 @@ export function TabletEfbView({
 
   return (
     <div className="efb-root">
-      <div className="efb-bar tabular">
-        <div className="efb-bar-left">
-          <span className={`badge ${view === "active" ? "ok" : ""}`}>
-            {view === "active" ? phaseLabel : "Preflight"}
-          </span>
-          <span className="efb-profile" title={activeProfileName}>{activeProfileName}</span>
-        </div>
-        <div className="efb-callsign-pill">
-          {dispatch
-            ? `${dispatch.callsign} · ${dispatch.departure.icao} → ${dispatch.arrival.icao}`
-            : "No flight selected"}
-        </div>
-        <span className="efb-connection">
-          <span className={`sim-dot ${sim.connected ? "connected" : ""}`} />
-          {recordingLabel}
-        </span>
-      </div>
-
       {/* MAIN STAGE */}
       <div className="efb-stage">
         {/* Flight overview: live state first, planning details on demand. */}

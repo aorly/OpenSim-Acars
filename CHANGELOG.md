@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reduced the EFB frame to one 48px flight/status header and a 48px horizontal navigation dock; moved AIRAC into the header and removed the duplicate status strip/footer. Slimmed Map toolbar. Enlarged the main window to 1280 × 840 while retaining compact and mini sizes.
+
 - Fixed the actual blank-map rendering failure: explicitly bundles and configures the MapLibre v6 worker with Vite's `?worker&url` import. Missing workers prevented both vector basemap and GeoJSON route processing while DOM waypoint labels still appeared. Production builds now verify the emitted worker is referenced and executable.
 - Map errors now show a bounded resource-error detail with URL query strings removed instead of claiming the route is available when it might not have rendered.
 

@@ -125,7 +125,7 @@ fn set_window_compact(compact: bool, window: tauri::WebviewWindow) -> Result<(),
 fn set_window_mode(mode: String, window: tauri::WebviewWindow) -> Result<(), String> {
     let size = match mode.as_str() {
         "mini" => tauri::LogicalSize::new(560.0, 128.0),
-        "tablet" => tauri::LogicalSize::new(1180.0, 780.0),
+        "tablet" => tauri::LogicalSize::new(1280.0, 840.0),
         _ => tauri::LogicalSize::new(560.0, 840.0),
     };
     window.set_size(size).map_err(|e| e.to_string())
