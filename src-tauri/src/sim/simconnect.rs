@@ -57,6 +57,7 @@ pub const REQUIRED_SIMVARS: &[(&str, &str)] = &[
     ("GENERAL ENG REVERSE THRUST ENGAGED:2", "bool"),
     ("TRAILING EDGE FLAPS LEFT PERCENT", "percent"),
     ("PLANE ALTITUDE", "feet"),
+    ("PLANE HEADING DEGREES MAGNETIC", "degrees"),
 ];
 
 #[repr(C, packed)]
@@ -117,6 +118,7 @@ struct AcarsSimData {
     rev2_engaged: f64,
     flaps_pct: f64,
     altitude_true_msl_ft: f64,
+    heading_magnetic: f64,
 }
 
 #[cfg(target_os = "windows")]
@@ -569,6 +571,7 @@ impl SimProvider for SimConnectProvider {
                         ias_kt: d.ias_kt,
                         vs_fpm: d.vs_fpm,
                         heading_true: d.heading_true,
+                        heading_magnetic: if d.heading_magnetic.is_finite() {Some(d.heading_magnetic.rem_euclid(360.0))} else {None},
                         pitch_deg: -d.pitch_deg,
                         bank_deg: -d.bank_deg,
                         g_force: if d.g_force > 0.0 { d.g_force } else { 1.0 },
@@ -642,5 +645,17 @@ impl SimProvider for SimConnectProvider {
         #[cfg(target_os="windows")]
         if self.last_data.is_some_and(|t|t.elapsed()>std::time::Duration::from_secs(10)) {self.session=None;self.last_data=None;}
         self.last.clone()
+    }
+}
+
+#[cfg(test)]
+mod packet_layout_tests {
+    use super::*;
+    #[test]
+    fn magnetic_heading_is_appended_without_shifting_existing_simvars() {
+        assert_eq!(REQUIRED_SIMVARS.len()*std::mem::size_of::<f64>(),std::mem::size_of::<AcarsSimData>());
+        assert_eq!(REQUIRED_SIMVARS.last().unwrap(), &("PLANE HEADING DEGREES MAGNETIC", "degrees"));
+        let d=AcarsSimData { heading_magnetic:270.0,..Default::default() };
+        let heading=d.heading_magnetic;assert_eq!(heading,270.0);
     }
 }

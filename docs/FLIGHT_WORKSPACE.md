@@ -1,0 +1,39 @@
+# Local flight workspace
+
+Unreleased additions: no server deployment is needed.
+
+## Offline packs
+
+The archive icon opens packs, including before sign-in. Choose a dispatched flight and save its pack. This copies supplied OFP text, route and already available METAR/TAF reports; it never waits for a weather request. Refresh weather in the briefing before updating the saved pack when a newer report is wanted. Missing information is labelled, and saved weather retains original retrieval and observation times.
+
+Attach PDF, PNG or JPEG files: 10 files / 10 MB per file / 30 MB total per pack. File signatures are checked. IndexedDB stores documents as blobs, with one atomic write per pack. Existing packs survive failed writes. Viewing requires no airline login; all packs stored under this Windows/browser profile are accessible locally before login. API keys and connection objects are excluded. This does not download map tiles or subscription charts.
+
+## Checklists
+
+See CHECKLISTS.md. Saved manual confirmations are local workflow aids, not submitted records. Unknown/disconnected auto readings never become checked through persistence. There is no speech feature.
+
+## Clearance card
+
+The notebook icon opens a per-flight card. Save altitude (indicated feet or STD FL), magnetic heading, IAS, octal squawk, COM1, runway and notes. Edits are drafts until saved. Comparison tolerances are 200 ft, 5 degrees, 10 kt and 0.005 MHz; these are informational UI tolerances, not airline/ATC rules. FL comparisons require a measured STD reference. Missing magnetic/indicated readings are marked unavailable, never replaced with true heading or true altitude. The card sends no ATC messages and never operates simulator controls.
+
+## Updates and verification
+
+Storage keys/database are versioned independently from the application version and retain data through normal updates under the same application identity. They are scoped by airline, pilot, demo/live identity, flight/bid and tail. Switching tail intentionally starts a separate workspace. Storage errors remain visible; clearing application/browser data removes local packs and progress.
+
+Run Node tests, the production build and Rust library tests. Check EFB and 560 x 840 compact modes, both themes, reload/restoration and before-login access using demo data. Real-aircraft telemetry still requires a simulator test. Publication needs explicit owner instruction.
+
+## Approach workspace
+
+Open Approach from the EFB Flight/Map toolbar or Approach workspace in compact mode. Select a supplied landing runway; the OFP runway is labelled as a planning choice. Valid AIRAC endpoints define runway-relative along/cross-track position. The local calculation wraps the antimeridian, rejects invalid/very short runway geometry and polar coordinates, and hides positions farther than 30 NM. The diagram spans 10 NM before the threshold. Off-screen aircraft are labelled, never clamped onto the centerline. Runway width is symbolic, not a measured width or a localizer/glideslope indication.
+
+Wind components use simulator wind direction and true runway bearing. No METAR/magnetic-heading mixture or inferred aircraft wind limit is used. Missing/disconnected readings stay unavailable. Aircraft configuration shows raw measured states, with gear labelled as handle selection and autobrake as a raw aircraft-specific value. The demo runway is explicitly synthetic.
+
+## Landing review
+
+Available through Landing review after touchdown, in Flight Log and on the successful filing receipt. The receipt no longer dismisses itself after six seconds. The review identifies recorded positives, recorded concerns and missing measurements. The existing ACARS approach gates only screen bank and descent rate; they are not full stable-approach assessments. No landing-quality threshold or airline policy is invented. The current landing record does not identify whether rate came from a native touchdown value or the last airborne sample; coaching explicitly discloses that limit. The successful receipt retains the full website debrief link; before filing, use the local log for context.
+
+## Support package
+
+Settings → App & support → Export support package writes one JSON file to the platform Downloads folder (browser preview uses a standard download). It includes app version, profile ID, simulator/connection health, selected availability flags, bounded sample counts and up to 100 structured session events / 50 rule summaries. Error text is classified into a small category, never copied. Timestamps are canonical UTC. Rule names/context, raw L-Vars, URLs, credentials, pilot identity, locations, cockpit messages, raw flight journals and local paths are excluded through an explicit allowlist. It is not a raw console log or crash dump. Nothing is uploaded automatically.
+
+The native export uses a fixed generated filename, a 512 KB limit, JSON schema check and exclusive create. It cannot accept a caller-selected file path or overwrite an existing file. Update and recording guards are unchanged.

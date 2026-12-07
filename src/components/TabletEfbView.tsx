@@ -1,3 +1,5 @@
+import {FlightCoaching} from "./FlightCoaching";
+import {useChecklistSelection,useManualChecklist} from "./useSavedChecklist";
 import {aircraftChecklists} from "../data/checklists/catalog";
 import {chooseChecklist,checklistReading,checklistScope} from "../services/checklists";
 import { useMemo, useState } from "react";
@@ -56,6 +58,9 @@ function fmtUtc(iso: string | null): string {
 }
 
 interface TabletEfbViewProps {
+  workspaceKey:string;
+  onOpenApproach:()=>void;
+  approachSamples:number;
   theme: "dark" | "light";
   view: "idle" | "active" | "finished";
   phase: FlightPhase;
@@ -109,6 +114,9 @@ interface TabletEfbViewProps {
 }
 
 export function TabletEfbView({
+  workspaceKey,
+  onOpenApproach,
+  approachSamples,
   theme,
   view,
   phase,
@@ -167,19 +175,22 @@ export function TabletEfbView({
   const refreshBriefWeather=async()=>{if(weatherLoading)return;setWeatherLoading(true);setWeatherNotice(null);try{await onRefreshMetars();}catch{setWeatherNotice("Weather could not be refreshed. Existing reports remain available.");}finally{setWeatherLoading(false);}};
   const copyBriefText=async(text:string,label:string)=>{try{await navigator.clipboard.writeText(text);setCopyNotice(`${label} copied.`);}catch{setCopyNotice("Copy failed. Select and copy the text manually.");}};
   const [mapPanel, setMapPanel] = useState<MapPanel>(null);
-  const [selectedChecklist, setSelectedChecklist] = useState<string | null>(null);
-  const [manual, setManual] = useState<Record<string, boolean>>({});
+  const selection=useChecklistSelection(workspaceKey);
+  const selectedChecklist=selection.value.phase;
+  const setSelectedChecklist=(phase:string|null)=>selection.save({phase});
   const [telexTo, setTelexTo] = useState("JGOOPS");
   const [telexBody, setTelexBody] = useState("");
   const [hoppieNotice, setHoppieNotice] = useState<string | null>(null);
   const [ofpSearch, setOfpSearch] = useState("");
   const [showPreflightDetails, setShowPreflightDetails] = useState(false);
 
-  const [checklistType,setChecklistType] = useState('auto');
+  const checklistType=selection.value.type;
   const detectedChecklist=useMemo(()=>chooseChecklist(aircraftChecklists,sim.aircraft_title??'',dispatch?.aircraft?.icao??'',sim.connected||isDemo),[sim.aircraft_title,sim.connected,isDemo,dispatch?.aircraft?.icao]);
   const checklist=aircraftChecklists.find(c=>c.id===checklistType)??detectedChecklist.checklist;
   const checklistSource=checklistType==='auto'?detectedChecklist.source:'Manually selected aircraft';
   const manualScope=checklistScope(dispatch?.flight_id,dispatch?.bid_id,dispatch?.aircraft?.registration,checklist.id,sim.aircraft_title??'',sim.simulator);
+  const savedManual=useManualChecklist(workspaceKey,manualScope,checklist);
+  const manual=savedManual.value;
   const activeChecklist = useMemo(() => {
     if (selectedChecklist) return checklist.groups.find(c=>c.id===selectedChecklist)??checklist.groups[0];
     return checklist.groups.find(c=>c.phases.includes(phase))??checklist.groups[0];
@@ -310,6 +321,8 @@ export function TabletEfbView({
             {isDemo && view === "active" && onAdvanceDemo && <div className="efb-demo-control"><span>Demo data · no real flight is being tracked</span><button type="button" className="efb-pill-btn" onClick={onAdvanceDemo}>Advance demo phase</button></div>}
             <div className="efb-flight-toolbar">
               <div className="efb-quick-pills">
+                <button type="button" className="efb-pill-btn" onClick={onOpenApproach}><Navigation size={14}/>Approach</button>
+                {(landingMetrics?.landing_count??0)>0&&<button type="button" className="efb-pill-btn" onClick={()=>setStage("log")}>Landing review</button>}
                 <button
                   type="button"
                   className="efb-pill-btn"
@@ -743,7 +756,7 @@ export function TabletEfbView({
         )}
 
         {stage === "map" && <div className="efb-map-workspace">
-          <div className="map-workspace-toolbar"><nav className="map-inspector-tabs" aria-label="Map information">{([["ofp","Route",FileText],["waypoints","Waypoints",Compass],["airfields","Airports",Plane],["radios","Radios",Radio]] as const).map(([id,label,Icon])=><button type="button" key={id} aria-pressed={mapPanel===id} aria-controls="map-inspector" className={mapPanel===id?"active":""} onClick={()=>setMapPanel(current=>current===id?null:id)}><Icon size={17}/>{label}</button>)}</nav><button type="button" className={`efb-pill-btn ${profileVisible?"active":""}`} aria-expanded={profileVisible} aria-controls="map-vertical-profile" onClick={()=>{const next=!profileVisible;setProfileVisible(next);try{localStorage.setItem("opensim-efb-profile",next?"shown":"hidden");}catch{}}}>{profileVisible?<ChevronDown size={16}/>:<ChevronUp size={16}/>}Vertical profile</button></div>
+          <div className="map-workspace-toolbar"><button type="button" className="efb-pill-btn" disabled={!dispatch} onClick={onOpenApproach}><Navigation size={15}/>Approach</button><nav className="map-inspector-tabs" aria-label="Map information">{([["ofp","Route",FileText],["waypoints","Waypoints",Compass],["airfields","Airports",Plane],["radios","Radios",Radio]] as const).map(([id,label,Icon])=><button type="button" key={id} aria-pressed={mapPanel===id} aria-controls="map-inspector" className={mapPanel===id?"active":""} onClick={()=>setMapPanel(current=>current===id?null:id)}><Icon size={17}/>{label}</button>)}</nav><button type="button" className={`efb-pill-btn ${profileVisible?"active":""}`} aria-expanded={profileVisible} aria-controls="map-vertical-profile" onClick={()=>{const next=!profileVisible;setProfileVisible(next);try{localStorage.setItem("opensim-efb-profile",next?"shown":"hidden");}catch{}}}>{profileVisible?<ChevronDown size={16}/>:<ChevronUp size={16}/>}Vertical profile</button></div>
           <div className={`map-workspace-body ${mapPanel?"has-inspector":""}`}>
             <div className="efb-map-canvas"><div className="map-flight-canvas">{dispatch?<FlightMap theme={theme} dispatch={dispatch} sim={sim} trackCoords={trackCoords} airacAirports={airacAirports} pmtilesUrl={pmtilesUrl} cartoKey={cartoKey} apiBaseUrl={apiBaseUrl} apiKey={apiKey} efbMode/>:<div className="brief-empty"><MapIcon size={32}/><h2>No route selected</h2><p>Choose a flight to see its route and airport context.</p></div>}
               {dispatch && <div className="efb-map-hud tabular"><span>ALT {hasReadings?`${Math.round(sim.altitude_msl_ft).toLocaleString()} ft`:"—"}</span><span>GS {hasReadings?`${Math.round(sim.gs_kt)} kt`:"—"}</span><span>HDG {hasReadings?`${String(Math.round(sim.heading_true)).padStart(3,"0")}°`:"—"}</span>{hasReadings && sim.wind_speed_kt!=null && <span>Wind {sim.wind_dir_deg!=null?`${Math.round(sim.wind_dir_deg)}° / `:""}{Math.round(sim.wind_speed_kt)} kt</span>}</div>}
@@ -761,7 +774,8 @@ export function TabletEfbView({
         {stage === "checklist" && (
           <div className="efb-summary efb-checklist-page">
             <header className="workspace-page-heading"><h1>{checklist.name}</h1><p>{checklistSource} · Supported simulator readings auto-check; procedural / unavailable items stay manual. Simulation flow; review against your add-on procedures.</p></header>
-            <label className="checklist-aircraft-choice">Aircraft checklist<select aria-label="Aircraft checklist" value={checklistType} onChange={event=>{setChecklistType(event.target.value);setSelectedChecklist(null);}}><option value="auto">Automatic — {detectedChecklist.checklist.name}</option>{aircraftChecklists.map(c=><option key={c.id} value={c.id}>{c.icao==='ZZZZ'?'Generic':c.icao} · {c.name}</option>)}</select></label>
+            <label className="checklist-aircraft-choice">Aircraft checklist<select aria-label="Aircraft checklist" value={checklistType} onChange={event=>selection.save({type:event.target.value,phase:null})}><option value="auto">Automatic — {detectedChecklist.checklist.name}</option>{aircraftChecklists.map(c=><option key={c.id} value={c.id}>{c.icao==='ZZZZ'?'Generic':c.icao} · {c.name}</option>)}</select></label>
+            <p className="connection-feedback" role="status">{selection.error||savedManual.error||(workspaceKey?"Manual progress saves on this PC. Automatic checks follow current readings.":"Select a flight to save checklist progress.")}</p>
             <div className="phase-pills">
               {checklist.groups.map((c) => (
                 <button
@@ -782,7 +796,7 @@ export function TabletEfbView({
                 className="btn btn-secondary"
                 style={{ height: 30, minHeight: 30, padding: "0 10px", fontSize: 11 }}
                 onClick={() => {
-                  setManual(previous=>Object.fromEntries(Object.entries(previous).filter(([key])=>!key.startsWith(manualScope+'|'))));
+                  savedManual.reset();
                   setSelectedChecklist(null);
                 }}
               >
@@ -792,7 +806,7 @@ export function TabletEfbView({
             <div className="stack" style={{ gap: 8 }}>
               {activeChecklist.items.map((item) => {
                 const reading=checklistReading(item,sim,isDemo),autoOk=reading===true;
-                const manualKey=manualScope+'|'+activeChecklist.id+'.'+item.id;
+                const manualKey=activeChecklist.id+'.'+item.id;
                 const hasManual = typeof manual[manualKey] === "boolean";
                 const done = hasManual ? manual[manualKey] : autoOk;
                 return (
@@ -801,7 +815,7 @@ export function TabletEfbView({
                     type="button"
                     className={`cl-row ${done ? "done" : ""}`}
                     aria-pressed={done}
-                    onClick={() => setManual((prev) => ({ ...prev, [manualKey]: !done }))}
+                    onClick={() => savedManual.set(manualKey,!done)}
                   >
                     <span className="cl-box">{done && <Check size={14} strokeWidth={3} />}</span>
                     <span style={{ flex: 1, textAlign: "left" }}>
@@ -828,6 +842,7 @@ export function TabletEfbView({
         {/* 5. LOG STAGE */}
         {stage === "log" && (
           <div className="efb-summary efb-log-page">
+            <FlightCoaching input={{departure:departureMetrics,landing:landingMetrics,rules:ruleEvents,approachSamples}} demo={isDemo}/>
             <header className="workspace-page-heading"><h1>Flight log</h1><p>Recorded milestones, scoring events and aircraft activity.</p></header><dl className="log-times">{([["Off blocks",oooi.out_utc],["Takeoff",oooi.off_utc],["Landing",oooi.on_utc],["On blocks",oooi.in_utc]] as const).map(([label,time])=><div key={label}><dt>{label}</dt><dd className="tabular">{time ? `${fmtUtc(time)} UTC` : "Not recorded"}</dd></div>)}</dl>
             <div className="efb-card">
               <div className="efb-card-head">

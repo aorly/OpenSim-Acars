@@ -1,5 +1,14 @@
+import {ApproachWorkspace} from "./components/ApproachWorkspace";
+import {FlightCoaching} from "./components/FlightCoaching";
+import {SupportExport} from "./components/SupportExport";
+import {diagnosticEvent,diagnosticError,supportPackage,type DiagnosticEvent} from "./services/supportPackage";
+import {FlightPackPanel} from "./components/FlightPackPanel";
+import {AtcClearanceCard} from "./components/AtcClearanceCard";
+import {accountScope,flightScope} from "./services/flightWorkspace";
 import { useEffect, useRef, useState } from "react";
 import {
+  Archive,
+  NotebookPen,
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
@@ -91,15 +100,15 @@ const DEFAULT_SNAPSHOT: SimSnapshot = {
 };
 
 const DEMO_STEPS: SimSnapshot[] = [
-  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, gs_kt: 12, fuel_kg: 4160 },
-  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 145, ias_kt: 148, pitch_deg: 11.2, altitude_msl_ft: 450, altitude_agl_ft: 80, vs_fpm: 1800, on_ground: false, lat: 38.82, lon: -9.12, fuel_kg: 4080 },
-  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 265, ias_kt: 245, pitch_deg: 7.4, altitude_msl_ft: 6500, altitude_agl_ft: 6100, vs_fpm: 2200, on_ground: false, lat: 39.25, lon: -9.02, fuel_kg: 3820 },
-  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: false, gs_kt: 438, ias_kt: 284, pitch_deg: 2.1, altitude_msl_ft: 28000, altitude_agl_ft: 27400, vs_fpm: 0, on_ground: false, lat: 39.95, lon: -8.88, fuel_kg: 3250 },
-  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: false, gs_kt: 320, ias_kt: 250, pitch_deg: -2.0, altitude_msl_ft: 11000, altitude_agl_ft: 10500, vs_fpm: -1800, on_ground: false, lat: 40.75, lon: -8.76, fuel_kg: 2680 },
-  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 150, ias_kt: 142, pitch_deg: 1.5, altitude_msl_ft: 1100, altitude_agl_ft: 880, vs_fpm: -720, on_ground: false, lat: 41.18, lon: -8.69, fuel_kg: 2410 },
-  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 132, ias_kt: 130, pitch_deg: 4.1, altitude_msl_ft: 228, altitude_agl_ft: 0, vs_fpm: -145, g_force: 1.16, on_ground: true, lat: 41.248, lon: -8.681, fuel_kg: 2350 },
-  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: false, gs_kt: 14, ias_kt: 12, altitude_msl_ft: 228, altitude_agl_ft: 0, vs_fpm: 0, on_ground: true, lat: 41.249, lon: -8.681, fuel_kg: 2310 },
-  { ...DEFAULT_SNAPSHOT, connected: true, simulator: "msfs2024 (demo)", parking_brake: true, engines_running: false, landing_lights_on: false, gs_kt: 0, ias_kt: 0, altitude_msl_ft: 228, altitude_agl_ft: 0, vs_fpm: 0, on_ground: true, lat: 41.249, lon: -8.681, fuel_kg: 2290 },
+  { ...DEFAULT_SNAPSHOT, connected: true, heading_magnetic:24, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, gs_kt: 12, fuel_kg: 4160 },
+  { ...DEFAULT_SNAPSHOT, connected: true, heading_magnetic:24, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 145, ias_kt: 148, pitch_deg: 11.2, altitude_msl_ft: 450, altitude_agl_ft: 80, vs_fpm: 1800, on_ground: false, lat: 38.82, lon: -9.12, fuel_kg: 4080 },
+  { ...DEFAULT_SNAPSHOT, connected: true, heading_magnetic:24, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 265, ias_kt: 245, pitch_deg: 7.4, altitude_msl_ft: 6500, altitude_agl_ft: 6100, vs_fpm: 2200, on_ground: false, lat: 39.25, lon: -9.02, fuel_kg: 3820 },
+  { ...DEFAULT_SNAPSHOT, connected: true, heading_magnetic:24, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: false, gs_kt: 438, ias_kt: 284, pitch_deg: 2.1, altitude_msl_ft: 28000, altitude_agl_ft: 27400, vs_fpm: 0, on_ground: false, lat: 39.95, lon: -8.88, fuel_kg: 3250 },
+  { ...DEFAULT_SNAPSHOT, connected: true, heading_magnetic:24, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: false, gs_kt: 320, ias_kt: 250, pitch_deg: -2.0, altitude_msl_ft: 11000, altitude_agl_ft: 10500, vs_fpm: -1800, on_ground: false, lat: 40.75, lon: -8.76, fuel_kg: 2680 },
+  { ...DEFAULT_SNAPSHOT, connected: true, heading_magnetic:24, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 150, ias_kt: 142, pitch_deg: 1.5, altitude_msl_ft: 1100, altitude_agl_ft: 880, vs_fpm: -720, on_ground: false, lat: 41.18, lon: -8.69, fuel_kg: 2410 },
+  { ...DEFAULT_SNAPSHOT, connected: true, heading_magnetic:24, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: true, gs_kt: 132, ias_kt: 130, pitch_deg: 4.1, altitude_msl_ft: 228, altitude_agl_ft: 0, vs_fpm: -145, g_force: 1.16, on_ground: true, lat: 41.248, lon: -8.681, fuel_kg: 2350 },
+  { ...DEFAULT_SNAPSHOT, connected: true, heading_magnetic:24, simulator: "msfs2024 (demo)", parking_brake: false, engines_running: true, landing_lights_on: false, gs_kt: 14, ias_kt: 12, altitude_msl_ft: 228, altitude_agl_ft: 0, vs_fpm: 0, on_ground: true, lat: 41.249, lon: -8.681, fuel_kg: 2310 },
+  { ...DEFAULT_SNAPSHOT, connected: true, heading_magnetic:24, simulator: "msfs2024 (demo)", parking_brake: true, engines_running: false, landing_lights_on: false, gs_kt: 0, ias_kt: 0, altitude_msl_ft: 228, altitude_agl_ft: 0, vs_fpm: 0, on_ground: true, lat: 41.249, lon: -8.681, fuel_kg: 2290 },
 ];
 
 function fmtUtc(iso: string | null): string {
@@ -178,7 +187,6 @@ export function App() {
   const [activePirepId, setActivePirepId] = useState<string | null>(null);
   const [submissionState, setSubmissionState] = useState<"idle" | "submitting" | "failed">("idle");
   const [finishResult, setFinishResult] = useState<FlightFinishResponse | null>(null);
-  const [finishCountdown, setFinishCountdown] = useState<number | null>(null);
   const [lastLandingSummary, setLastLandingSummary] = useState<string | null>(null);
   const [onlineNetwork, setOnlineNetwork] = useState<OnlineNetwork>(null);
   const [detectedStand, setDetectedStand] = useState<string | null>(null);
@@ -186,9 +194,11 @@ export function App() {
   const [pilotComment, setPilotComment] = useState("");
   const [autoStart, setAutoStart] = useState(initialPreferences.autoStart);
   const [autoFile, setAutoFile] = useState(initialPreferences.autoFile);
-  const [diagCopied, setDiagCopied] = useState(false);
   const [showPreflight, setShowPreflight] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showPacks,setShowPacks]=useState(false);
+  const [showApproach,setShowApproach]=useState(false);
+  const [showClearance,setShowClearance]=useState(false);
   const [showMap, setShowMap] = useState(initialPreferences.showMap);
   const [miniMode, setMiniMode] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(initialPreferences.alwaysOnTop);
@@ -228,6 +238,15 @@ export function App() {
   } | null>(null);
   const [tabletCopied, setTabletCopied] = useState(false);
   const tabletStateRef = useRef<string>("{}");
+
+  const diagnosticEventsRef=useRef<DiagnosticEvent[]>([]);
+  useEffect(()=>{
+    const add=(kind:string,value:string)=>{const previous=[...diagnosticEventsRef.current].reverse().find(e=>e.kind===kind);if(previous?.value===value)return;const event=diagnosticEvent(kind,value);if(event)diagnosticEventsRef.current=[...diagnosticEventsRef.current,event].slice(-100);};
+    if(view==='active')add('phase',phase);
+    add('simulator',sim.connected?'connected':'disconnected');
+    add('submission',submissionState);
+    if(error)add('error',diagnosticError(error));
+  },[phase,view,sim.connected,submissionState,error]);
 
   const engineRef = useRef<FlightEngine | null>(null);
   const pendingFinishRef=useRef<Record<string,unknown>|null>(null);
@@ -605,27 +624,10 @@ export function App() {
     setDeckTab("flight");
     setActivePirepId(null);
     setFinishResult(null);
-    setFinishCountdown(null);
     setDetectedStand(null);
     setTrackCoords([]);
     void refreshDispatch();
   }
-
-  useEffect(() => {
-    if (view !== "finished" || !finishResult) return;
-    setFinishCountdown(6);
-    const id = window.setInterval(() => {
-      setFinishCountdown((prev) => {
-        if (prev === null || prev <= 1) {
-          window.clearInterval(id);
-          resetToDispatch();
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [view, finishResult]);
 
   async function refreshDispatch() {
     if (!adapter) return;
@@ -868,6 +870,10 @@ export function App() {
     );
   }
 
+  const coachingInput={departure:engineRef.current?.departureMetrics??null,landing:engineRef.current?.landingMetrics??null,rules:ruleEvents,approachSamples:appSamples};
+  function getSupportReport(){return supportPackage({version:brand.appVersion,provider:simProvider,sim,profileId:actionMonitorRef.current?.profile.meta.id??sim.aircraft_profile_id??'unknown',authenticated:!!bootstrap,connectionConfigured:!!apiBaseUrl,phase,pendingSubmission:!!pendingFinishRef.current,interrupted:!!interrupted,departureSamples:depSamples,approachSamples:appSamples,events:diagnosticEventsRef.current,rules:ruleEvents,error,demo:isDemoMode});}
+  const workspaceAccount=accountScope(apiBaseUrl,bootstrap?.pilot.id,isDemoMode);
+  const workspaceFlight=flightScope(workspaceAccount,dispatch);
   const preflight = dispatch ? evaluatePreflightChecks(dispatch, sim, detectedStand, isDemoMode) : null;
 
   return (
@@ -893,6 +899,9 @@ export function App() {
         </div>
 
         <div className="icon-row">
+          {!miniMode&&<button type="button" className={`icon-btn ${showPacks?'active':''}`} aria-label="Offline flight packs" aria-pressed={showPacks} title="Offline flight packs" onClick={()=>{setShowPacks(v=>!v);setShowClearance(false);setShowSettings(false);setShowApproach(false);}}><Archive size={17}/></button>}
+          {bootstrap&&dispatch&&!miniMode&&<button type="button" className={`icon-btn ${showClearance?'active':''}`} aria-label="ATC clearance card" aria-pressed={showClearance} title="ATC clearance card" onClick={()=>{setShowClearance(v=>!v);setShowPacks(false);setShowSettings(false);setShowApproach(false);}}><NotebookPen size={17}/></button>}
+
           <button
             type="button"
             className={`icon-btn ${alwaysOnTop ? "active" : ""}`}
@@ -951,6 +960,7 @@ export function App() {
                 onClick={async () => {
                   const next = !miniMode;
                   setMiniMode(next);
+                  setShowPacks(false);setShowClearance(false);setShowApproach(false);
                   if (next) setTabletMode(false);
                   if ("__TAURI_INTERNALS__" in window) {
                     const { invoke } = await import("@tauri-apps/api/core");
@@ -966,7 +976,7 @@ export function App() {
                 aria-label={showSettings ? "Back to flight" : "Settings"}
                 aria-pressed={showSettings}
                 title="Settings"
-                onClick={() => setShowSettings((s) => !s)}
+                onClick={() => {setShowSettings((s) => !s);setShowPacks(false);setShowClearance(false);setShowApproach(false);}}
               >
                 {showSettings ? <ArrowLeft size={17} /> : <Settings size={17} />}
               </button>
@@ -1024,10 +1034,11 @@ export function App() {
           </div>
         </section>
       )}
+      {showClearance&&bootstrap&&dispatch&&<AtcClearanceCard key={workspaceFlight} scope={workspaceFlight} sim={sim} demo={isDemoMode} onClose={()=>setShowClearance(false)}/>}
       <SoftwareUpdateBanner updater={softwareUpdater} blocked={updateInstallBlocked({active:view==="active",starting:busy,interrupted:Boolean(interrupted),submissionPending:submissionState!=="idle"||Boolean(pendingFinishRef.current)})}/>
 
       <div className="app-content">
-      {!bootstrap ? (
+      {showApproach && dispatch ? <ApproachWorkspace key={workspaceFlight} dispatch={dispatch} sim={sim} reports={metars} demo={isDemoMode} onClose={()=>setShowApproach(false)}/> : showPacks ? <FlightPackPanel account={bootstrap?workspaceAccount:null} scope={workspaceFlight} dispatch={dispatch} metars={metars} airac={bootstrap?.airac.cycle??""} demo={isDemoMode} onClose={()=>setShowPacks(false)}/> : !bootstrap ? (
         <form className="connection-screen efb-connect-screen" onSubmit={(event) => {
           event.preventDefault();
           if (!busy && apiKey.trim()) {try{const url=normalizeApiUrl(apiBaseUrl);void connect(new JgoApiAdapter(url,apiKey.trim()),false,{apiBaseUrl:url,apiKey:apiKey.trim(),rememberKey});}catch(error){setError(error instanceof Error?error.message:"Invalid airline URL.");}}
@@ -1103,6 +1114,9 @@ export function App() {
         </section>
       ) : tabletMode && !showSettings && view !== "finished" ? (
         <TabletEfbView
+          approachSamples={appSamples}
+          workspaceKey={workspaceFlight}
+          onOpenApproach={()=>{setShowApproach(true);setShowClearance(false);}}
           theme={theme}
           view={view}
           phase={phase}
@@ -1443,48 +1457,9 @@ export function App() {
               {sceneryStatus && <div className="muted">{sceneryStatus}</div>}
 
 </>},
- {id:"support",label:"App & support",description:"Check your version, copy diagnostics or disconnect your account.",content:<><SoftwareUpdatePreferences updater={softwareUpdater} version={brand.appVersion}/>
+ {id:"support",label:"App & support",description:"Check your version, export diagnostics or disconnect your account.",content:<><SoftwareUpdatePreferences updater={softwareUpdater} version={brand.appVersion}/>
               <div className="row">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ height: 36 }}
-                  onClick={async () => {
-                    const report = JSON.stringify(
-                      {
-                        app_version: brand.appVersion,
-                        platform: "__TAURI_INTERNALS__" in window ? "tauri-windows" : "browser",
-                        sim_provider: simProvider,
-                        sim_connected: sim.connected,
-                        sim_status: sim.simulator,
-                        airac_cycle: bootstrap.airac.cycle,
-                        aircraft_profile: activeProfileName,
-                        lvar_bridge_status: sim.lvar_status??"unavailable",
-                        lvar_diagnostics: sim.lvar_diagnostics??null,
-                        metric_availability: sim.metric_availability??{},
-                        received_lvar_names: Object.keys(sim.lvars??{}),
-                        recording_schema: 2,
-                        submission_retained: Boolean(pendingFinishRef.current),
-                        departure_trace_samples: depSamples,
-                        approach_trace_samples: appSamples,
-                        phase,
-                        detected_stand: detectedStand,
-                        last_error: error,
-                      },
-                      null,
-                      2,
-                    );
-                    try {
-                      await navigator.clipboard.writeText(report);
-                      setDiagCopied(true);
-                      window.setTimeout(() => setDiagCopied(false), 2500);
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                >
-                  {diagCopied ? "Copied!" : "Copy Diagnostics"}
-                </button>
+                <SupportExport getReport={getSupportReport}/>
                 <button
                   type="button"
                   className="btn btn-danger"
@@ -1556,6 +1531,7 @@ export function App() {
                   {lastLandingSummary}
                 </div>
               )}
+              <FlightCoaching input={coachingInput} demo={isDemoMode}/>
               <div className="stack">
                 <button
                   type="button"
@@ -1568,7 +1544,7 @@ export function App() {
                   View Full Debrief on JGO <ExternalLink size={15} />
                 </button>
                 <button type="button" className="btn btn-secondary" onClick={resetToDispatch}>
-                  Back to Dispatch{finishCountdown !== null ? ` (${finishCountdown}s)` : ""}
+                  Back to Dispatch
                 </button>
               </div>
             </section>
@@ -1692,6 +1668,7 @@ export function App() {
                   })()}
               </div>
 
+              <div className="compact-flight-tools"><button type="button" className="efb-pill-btn" onClick={()=>setShowApproach(true)}>Approach workspace</button>{(engineRef.current?.landingMetrics.landing_count??0)>0&&<button type="button" className="efb-pill-btn" onClick={()=>setDeckTab('log')}>Landing review</button>}</div>
               {/* Integrated Map */}
               {showMap && (
                 <FlightMap
@@ -1835,6 +1812,7 @@ export function App() {
 
                 {deckTab === "log" && (
                   <div className="stack" style={{ gap: 6 }}>
+                    <FlightCoaching input={coachingInput} demo={isDemoMode}/>
                     {ruleEvents.length === 0 && actionEvents.length === 0 && <div className="empty-events"><CheckCircle2 size={26} strokeWidth={1.3} aria-hidden="true" /><h2>No events recorded</h2><p>Flight checks and aircraft actions appear here as they happen.</p></div>}
                     <div className="status-row muted tabular">
                       <span>Profile: {activeProfileName}</span>

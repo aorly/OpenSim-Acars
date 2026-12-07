@@ -1,6 +1,7 @@
 pub mod discord;
 pub mod flight;
 pub mod scenery;
+pub mod support;
 pub mod sim;
 pub mod tablet;
 pub mod update_guard;
@@ -256,6 +257,7 @@ pub fn run() {
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             native_http_request,
+            support::export_support_package,
             set_flight_active,
             reserve_flight_start,
             finish_flight_start,

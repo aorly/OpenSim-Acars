@@ -224,6 +224,7 @@ export interface SimSnapshot {
   ias_kt: number;
   vs_fpm: number;
   heading_true: number;
+  heading_magnetic?: number | null;
   pitch_deg: number;
   bank_deg: number;
   g_force: number;
@@ -308,6 +309,7 @@ export interface PositionPayload {
   ias_kt: number;
   vs_fpm: number;
   heading_true: number;
+  heading_magnetic?: number | null;
   fuel_kg: number;
   distance_flown_nm: number;
   distance_remaining_nm: number | null;

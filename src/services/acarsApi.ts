@@ -479,11 +479,14 @@ export class DemoApiAdapter implements BackendAdapter {
           lat: 41.2481,
           lon: -8.6814,
           elevation_ft: 228,
+          // Synthetic geometry solely for exercising the demo approach view.
+          runways:[{ident:"DEMO",lat:41.232,lon:-8.6814,end_lat:41.26,end_lon:-8.6814}],
         },
         alternate_icao: "LPFR",
         alternate: {icao:"LPFR",lat:37.0144,lon:-7.9659},
         simbrief: {
           ofp_id: "demo-ofp",
+          arrival_rwy:"DEMO",
           route: "Demo route — synthetic waypoints, not published navigation",
           sid: "DEMO-SID",
           star: "DEMO-STAR",

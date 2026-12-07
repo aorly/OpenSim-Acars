@@ -69,6 +69,7 @@ impl XPlaneUdpProvider {
                     last.pitch_deg = vals[0] as f64;
                     last.bank_deg = vals[1] as f64;
                     last.heading_true = vals[2] as f64;
+                    last.heading_magnetic = if vals[3].is_finite() && vals[3]>=0.0 && vals[3]<=360.0 {Some(vals[3] as f64)} else {None};
                 }
                 // Index 20: Lat, Lon, Alt MSL (ft), Alt AGL (ft)
                 20 => {

@@ -29,6 +29,8 @@ pub struct SimSnapshot {
     pub ias_kt: f64,
     pub vs_fpm: f64,
     pub heading_true: f64,
+    #[serde(default)]
+    pub heading_magnetic: Option<f64>,
     pub pitch_deg: f64,
     pub bank_deg: f64,
     pub g_force: f64,
@@ -106,6 +108,7 @@ impl Default for SimSnapshot {
             ias_kt: 0.0,
             vs_fpm: 0.0,
             heading_true: 21.0,
+            heading_magnetic: None,
             pitch_deg: 0.0,
             bank_deg: 0.0,
             g_force: 1.0,

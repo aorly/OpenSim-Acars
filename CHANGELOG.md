@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Added a runway-relative approach workspace with supplied-runway selection, true-bearing wind components, measured configuration and explicit missing/off-screen states. Demo runway geometry is synthetic.
+- Added immediate landing review in the flight log and successful filing receipt, distinguishing recorded checks from missing data. Receipts stay open until the pilot leaves.
+- Added a one-click local JSON support export from Settings, using a strict field allowlist and bounded diagnostic history. Native exports save to Downloads without taking arbitrary paths or overwriting files. No credentials, identity, locations or cockpit messages are included.
+
+- Added local offline flight packs with supplied OFP text, route, saved airport reports and PDF/image attachments. Saving works without a weather request; report observation/retrieval timestamps remain visible. Packs are readable before sign-in.
+- Persisted flight/aircraft/account-scoped checklist confirmations and selection across restart/recovery, keeping automatic checks live. No speech or voice interaction.
+- Added a saved ATC clearance card for altitude, magnetic heading, IAS, squawk, COM1, runway and notes, with informational simulator comparisons. Added read-only magnetic heading telemetry for MSFS/X-Plane; unavailable values remain unknown.
+
 ## 0.2.10 — 2026-12-07
 
 - Expanded map weather with airport TAF/METAR markers, published FAA TFR geometry, individual high-level SIGWX hazard controls and GFS forecast sample fields (cloud cover, visibility, MSL pressure, ISA deviation and vertical air motion). Unsupported cloud-top grids are identified explicitly. Public development proxies do not forward browser credentials and use an app-identifying User-Agent.
