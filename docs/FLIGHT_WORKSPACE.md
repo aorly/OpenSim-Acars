@@ -47,3 +47,13 @@ Incomplete dispatched plans now recheck every 30 seconds while visible. An activ
 Map construction now uses an inline key-free vector style and installs route overlays on style readiness rather than waiting for every external tile. Source/graphics errors surface a retry action. Own company markers are filtered using authenticated pilot/report identity plus both ATC and scheduled callsigns; other pilots at the same coordinates are retained.
 
 Tests cover late-plan refresh, rejected flight/tail/OFP switches, transient empty responses, own-flight traffic and actual MapLibre style validation. Native/user flight was not restarted. Browser visual verification was unavailable during this regression pass because the browser connection timed out.
+
+## MapLibre v6 worker packaging correction
+
+The earlier map loading change did not fix the missing renderer worker. MapLibre v6 ships a separate maplibre-gl-worker.mjs and its runtime sibling URL cannot be inferred after Vite bundles the main module. The old production output contained no worker asset. That prevents vector tiles AND GeoJSON route lines from being processed, while DOM waypoint labels still appear over the empty canvas.
+
+FlightMap now imports maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url and calls setWorkerUrl before constructing a map, following https://maplibre.org/maplibre-gl-js/docs/. The emitted self-contained worker is about 556 KB and is embedded in the native build alongside the app assets. No CDN worker, API key, CSP weakening or new dependency is required.
+
+npm run build now runs tests/map-worker-build.check.mjs after Vite. It checks the real artifact and main-bundle reference, rejects HTML fallback content, evaluates the worker in a worker-shaped environment and verifies that the real message listener is registered. This complements source/unit tests; it does not replace Windows UI rendering acceptance. Map error messages no longer assert a rendered route and strip query strings from resource URLs.
+
+Windows acceptance completed on 7 December 2026 using the signed-build executable under src-tauri/target/settings/release. An isolated WebView2 user-data folder and separate process-local APPDATA were used, so no pilot credentials, active flight journal or normal settings were read/changed by the test instance. The unauthenticated demo showed the vector basemap, planned route, SID/STAR overlays and dashed alternate in both dark and light map modes. No tracking was started and no airline report was sent. The test instance was closed afterward. The production worker artifact check and 91 source/unit tests pass; installer remains local and unpublished.

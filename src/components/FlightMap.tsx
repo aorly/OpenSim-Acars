@@ -2,6 +2,9 @@ import {routePoints,unwrapCoordinates} from "../services/routeGeometry";
 import {RouteLayers} from "./RouteLayers";
 import { useEffect, useRef, useState, useMemo } from "react";
 import * as maplibregl from "maplibre-gl";
+import mapWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
+// MapLibre v6 cannot resolve its sibling worker after Vite bundles the main module.
+maplibregl.setWorkerUrl(mapWorkerUrl);
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
 import {MapWeather} from "./MapWeather";
@@ -175,7 +178,10 @@ export function FlightMap({
     const waypoints = (dispatch.simbrief.waypoints ?? []).filter(w=>Number.isFinite(w.lat)&&Math.abs(w.lat)<=90&&Number.isFinite(w.lon)&&Math.abs(w.lon)<=180);
     const routeCoords=unwrapCoordinates(route.map(p=>[p.lon,p.lat]));
 
-    const onMapError=()=>setMapNotice('Some map tiles could not load. The flight route remains available; check your connection or retry.');
+    const onMapError=(event:maplibregl.ErrorEvent)=>{
+      const message=String(event.error?.message??'Unknown map rendering error').replace(/https?:\/\/[^\s)]+/g,value=>{try{const url=new URL(value);return url.origin+url.pathname;}catch{return '[map resource]';}}).slice(0,350);
+      setMapNotice('Map rendering error: '+message);
+    };
     map.on('error',onMapError);
     map.on('webglcontextlost',()=>setMapNotice('Map graphics were interrupted. Retry the map without restarting your flight.'));
     setMapNotice('');
