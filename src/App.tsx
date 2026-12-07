@@ -1,3 +1,4 @@
+import type {SiteContact} from "./components/ConnectionHealth";
 import {needsBriefingRefresh,refreshFlightDispatch} from "./services/dispatchRefresh";
 import {ApproachWorkspace} from "./components/ApproachWorkspace";
 import {FlightCoaching} from "./components/FlightCoaching";
@@ -242,6 +243,9 @@ export function App() {
   const [tabletCopied, setTabletCopied] = useState(false);
   const tabletStateRef = useRef<string>("{}");
 
+  const [siteContact,setSiteContact]=useState<SiteContact>({success:null,failed:false});
+  const [lastSimSample,setLastSimSample]=useState<number|null>(null);
+  useEffect(()=>{if(sim.connected)setLastSimSample(Date.now());},[sim]);
   const diagnosticEventsRef=useRef<DiagnosticEvent[]>([]);
   useEffect(()=>{
     const add=(kind:string,value:string)=>{const previous=[...diagnosticEventsRef.current].reverse().find(e=>e.kind===kind);if(previous?.value===value)return;const event=diagnosticEvent(kind,value);if(event)diagnosticEventsRef.current=[...diagnosticEventsRef.current,event].slice(-100);};
@@ -284,6 +288,7 @@ export function App() {
       const verify=async()=>{
         const boot=await nextAdapter.bootstrap();
         const [ruleManifest,disp,saved]=await Promise.all([nextAdapter.getRules(),nextAdapter.getActiveDispatch(),loadInterruptedFlight()]);
+        setSiteContact({success:Date.now(),failed:false});
         if(!demo&&saved?.api_base_url&&normalizeApiUrl(saved.api_base_url)!==normalizeApiUrl(connection.apiBaseUrl))throw new Error("Recover the saved flight using its original airline connection first.");
         return {boot,ruleManifest,disp,saved};
       };
@@ -501,7 +506,7 @@ export function App() {
   useEffect(() => {
     if(!bootstrap || !adapter || isDemoMode || view==='finished' || (dispatch&&!needsBriefingRefresh(dispatch)))return;
     let stopped=false,inFlight=false;
-    const poll=async()=>{if(document.hidden||busy||inFlight)return;inFlight=true;try{const result=await adapter.getActiveDispatch();if(!stopped)setDispatch(current=>refreshFlightDispatch(current,result.dispatch,view==='active'));}catch{/* Keep the last flight/document through temporary network failures. */}finally{inFlight=false;}};
+    const poll=async()=>{if(document.hidden||busy||inFlight)return;inFlight=true;try{const result=await adapter.getActiveDispatch();if(!stopped){setSiteContact({success:Date.now(),failed:false});setDispatch(current=>refreshFlightDispatch(current,result.dispatch,view==='active'));}}catch{if(!stopped)setSiteContact(current=>({...current,failed:true}));/* Keep the last flight/document through temporary network failures. */}finally{inFlight=false;}};
     const id=window.setInterval(()=>void poll(),30000);
     return()=>{stopped=true;window.clearInterval(id);};
   },[bootstrap,adapter,isDemoMode,view,dispatch,busy]);
@@ -633,9 +638,11 @@ export function App() {
     setDetectedStand(null);
     try {
       const disp = await adapter.getActiveDispatch();
+      setSiteContact({success:Date.now(),failed:false});
       setDispatch(current=>refreshFlightDispatch(current,disp.dispatch,view==='active'));
       if(view==='active')setBriefingNotice('Checked the saved briefing. Tracking is unchanged; only missing data for the same flight, bid and aircraft can be filled.');
     } catch (err) {
+      setSiteContact(current=>({...current,failed:true}));
       setError(err instanceof Error ? err.message : "Could not refresh dispatch.");
     } finally {
       setBusy(false);
@@ -1118,6 +1125,8 @@ export function App() {
         </section>
       ) : tabletMode && !showSettings && view !== "finished" ? (
         <TabletEfbView
+          siteContact={siteContact}
+          lastSimSample={lastSimSample}
           approachSamples={appSamples}
           ownPilotId={bootstrap.pilot.id}
           ownPirepId={activePirepId}

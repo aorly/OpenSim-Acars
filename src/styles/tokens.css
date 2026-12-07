@@ -730,3 +730,20 @@ summary { cursor:pointer;color:var(--pilot-ink-muted);font-size:12px; }
 .map-workspace-toolbar {flex:0 0 48px;min-height:48px;padding:2px 12px;gap:12px;}.map-inspector-tabs button {padding:8px 12px;}.map-workspace-toolbar>.efb-pill-btn {padding:8px 12px;min-height:44px;}
 @media(max-width:900px) {.efb-header-flight {padding:0 4px;}.tablet-mode .topbar {gap:8px;}.tablet-mode .brand-sub {max-width:145px;}.map-workspace-toolbar {gap:6px;}.map-inspector-tabs button {gap:6px;padding:8px;}}
 @media(max-width:650px) {.tablet-mode .brand-mark>div {display:none;}.tablet-mode .topbar .icon-btn {width:36px;}.efb-header-flight strong {font-size:12px;}.efb-header-flight>span {font-size:11px;}.efb-dock-btn {padding:0 8px;gap:6px;}.map-workspace-toolbar {flex-basis:auto;}.map-inspector-tabs button {font-size:12px;}}
+
+/* Ground context and source-specific connection health. */
+.efb-root{position:relative}
+.connection-health{position:absolute;z-index:60;right:12px;bottom:58px;width:min(420px,calc(100% - 24px));max-height:calc(100% - 76px);overflow:auto;background:var(--pilot-surface);color:var(--pilot-ink);padding:20px;border-radius:16px;box-shadow:0 12px 40px #0005}
+.connection-health header,.connection-health h2,.connection-health section>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.connection-health h2{justify-content:flex-start;font-size:18px;margin:0}
+.connection-health section{padding-top:18px}
+.connection-health section>div{align-items:baseline}
+.connection-health section>div span{font-size:13px;text-align:right}
+.connection-health p{font-size:12px;line-height:1.55;color:var(--pilot-ink-muted);margin:6px 0 8px}
+.connection-health .efb-pill-btn{min-height:36px}
+.efb-dock .phase-suggestion{flex-basis:160px;color:var(--pilot-ink);background:var(--pilot-surface-subtle)}
+.map-workspace-toolbar select{max-width:170px;min-height:36px;border:0;border-radius:8px;background:var(--pilot-surface-subtle);color:var(--pilot-ink);padding:6px 10px}
+.ground-map-caption{position:absolute;z-index:3;left:12px;bottom:46px;max-width:min(460px,calc(100% - 24px));padding:10px 12px;border-radius:10px;background:var(--pilot-surface);color:var(--pilot-ink);pointer-events:none}
+.ground-map-caption strong,.ground-map-caption span{display:block}
+.ground-map-caption span{font-size:11px;line-height:1.45;margin-top:3px}
+@media(max-width:850px){.efb-dock .phase-suggestion{flex-basis:120px}.efb-dock-btn{font-size:11px}.map-workspace-toolbar{flex-wrap:wrap;height:auto;min-height:48px}.ground-map-caption{max-width:300px}}

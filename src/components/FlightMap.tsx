@@ -1,3 +1,5 @@
+import {nearAirport,validPosition} from "../services/workspaceGuidance";
+import type {MapContact} from "./ConnectionHealth";
 import {routePoints,unwrapCoordinates} from "../services/routeGeometry";
 import {RouteLayers} from "./RouteLayers";
 import { useEffect, useRef, useState, useMemo } from "react";
@@ -28,6 +30,9 @@ interface FlightMapProps {
   apiBaseUrl?: string;
   apiKey?: string;
   efbMode?: boolean;
+  groundAirport?:"departure"|"arrival"|null;
+  onHealth?:(value:MapContact)=>void;
+  onGroundChange?:(value:"departure"|"arrival"|null)=>void;
   ownPilotId?:number;
   ownPirepId?:string|null;
 }
@@ -86,9 +91,14 @@ export function FlightMap({
   apiBaseUrl = "",
   apiKey = "",
   efbMode = false,
+  groundAirport=null,
+  onGroundChange,
+  onHealth,
   ownPilotId,
   ownPirepId,
 }: FlightMapProps) {
+  const healthCallback=useRef(onHealth);healthCallback.current=onHealth;
+  const groundRef=useRef(groundAirport);groundRef.current=groundAirport;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const route=useMemo(()=>routePoints(dispatch),[dispatch]);
   const routeKey=JSON.stringify(route);
@@ -117,6 +127,7 @@ export function FlightMap({
     const bounds = new maplibregl.LngLatBounds();
     unwrapCoordinates(route.map(p=>[p.lon,p.lat])).forEach(p=>bounds.extend(p));
     if (bounds.isEmpty()) return;
+    onGroundChange?.(null);
     setFollowPlane(false);
     map.resize();
     map.fitBounds(bounds, { padding: 48, maxZoom: 7, duration: 400 });
@@ -129,6 +140,7 @@ export function FlightMap({
   useEffect(() => {
     if (!containerRef.current) return;
     ensurePmtilesProtocol();
+    healthCallback.current?.({state:"loading",success:null});
 
     const dptLon = dispatch.departure.lon ?? sim.lon;
     const dptLat = dispatch.departure.lat ?? sim.lat;
@@ -143,6 +155,9 @@ export function FlightMap({
       attributionControl: { compact: true },
     });
 
+    const tileTimeout=window.setTimeout(()=>healthCallback.current?.({state:"error",success:null}),25000);
+    map.on("sourcedata",event=>{if(event.sourceDataType==="content"&&["openmaptiles","basemap"].includes(event.sourceId)){window.clearTimeout(tileTimeout);healthCallback.current?.({state:"ready",success:Date.now()});}});
+    map.on("error",()=>healthCallback.current?.({state:"error",success:null}));
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 
     // Pause auto-follow if the pilot manually drags the map
@@ -170,7 +185,7 @@ export function FlightMap({
       .setLngLat([sim.lon, sim.lat])
       .addTo(map);
 
-    acMarker.getElement().style.display=sim.connected?"":"none";
+    acMarker.getElement().style.display=sim.connected&&validPosition(sim.lat,sim.lon)&&(!groundAirport||nearAirport(sim.lat,sim.lon,dispatch[groundAirport]))?"":"none";
     acMarkerRef.current = acMarker;
 
     const wptMarkers: maplibregl.Marker[] = [];
@@ -352,7 +367,7 @@ export function FlightMap({
         });
       }
 
-      if ((efbMode || !sim.connected) && (dptLon !== arrLon || dptLat !== arrLat)) {
+      if (!groundRef.current && (efbMode || !sim.connected) && (dptLon !== arrLon || dptLat !== arrLat)) {
         requestAnimationFrame(() => {
           if (!containerRef.current || containerRef.current.clientHeight < 120) return;
           map.resize();
@@ -372,6 +387,7 @@ export function FlightMap({
     resizeObserver.observe(containerRef.current);
 
     return () => {
+      window.clearTimeout(tileTimeout);
       resizeObserver.disconnect();
       wptMarkers.forEach((m) => m.remove());
       depMarker.remove();
@@ -383,10 +399,24 @@ export function FlightMap({
     };
   }, [mapDark, dispatch.departure.icao, dispatch.arrival.icao, pmtilesUrl, cartoKey, efbMode,routeKey,retryMap]);
 
+  useEffect(()=>{
+    if(!mapRef.current)return;
+    if(!groundAirport){if(efbMode)fitWholeRoute();return;}
+    const airport=dispatch[groundAirport];
+    setFollowPlane(false);
+    if(validPosition(airport.lat,airport.lon)){
+      const bounds=new maplibregl.LngLatBounds([airport.lon!,airport.lat],[airport.lon!,airport.lat]);
+      for(const runway of airport.runways??[])for(const [lon,lat] of [[runway.lon,runway.lat],[runway.end_lon,runway.end_lat]]){
+        if(validPosition(lat,lon)&&nearAirport(lat,lon,airport))bounds.extend([lon,lat]);
+      }
+      mapRef.current.fitBounds(bounds,{padding:70,maxZoom:14.5,duration:0});
+    }
+  },[groundAirport,weatherMap,dispatch.departure.lat,dispatch.departure.lon,dispatch.arrival.lat,dispatch.arrival.lon]);
+
   // Live aircraft update + altitude-based auto-follow & auto-zoom
   useEffect(() => {
     if (acMarkerRef.current) {
-      acMarkerRef.current.getElement().style.display=sim.connected?"":"none";
+      acMarkerRef.current.getElement().style.display=sim.connected&&validPosition(sim.lat,sim.lon)&&(!groundAirport||nearAirport(sim.lat,sim.lon,dispatch[groundAirport]))?"":"none";
       acMarkerRef.current.setLngLat([sim.lon, sim.lat]);
       acMarkerRef.current.setRotation(sim.heading_true);
     }
@@ -411,7 +441,7 @@ export function FlightMap({
         geometry: { type: "LineString", coordinates: unwrapCoordinates(trackCoords) },
       });
     }
-  }, [sim.lat, sim.lon, sim.heading_true, sim.altitude_msl_ft, sim.altitude_agl_ft, sim.on_ground, sim.connected, followPlane, trackCoords]);
+  }, [sim.lat, sim.lon, sim.heading_true, sim.altitude_msl_ft, sim.altitude_agl_ft, sim.on_ground, sim.connected, groundAirport, followPlane, trackCoords]);
 
   // Poll free RainViewer global precipitation radar tiles when WX Radar is enabled
   useEffect(() => {
@@ -514,6 +544,7 @@ export function FlightMap({
     <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
       {mapNotice&&<div className="map-load-notice" role="status"><span>{mapNotice}</span><button type="button" className="map-pill-btn" onClick={()=>setRetryMap(v=>v+1)}>Retry map</button></div>}
+      {groundAirport&&<div className="ground-map-caption"><strong>{dispatch[groundAirport].icao} · Ground reference</strong><span>Runways: dispatch data. Taxiways: basemap where available. Stand geometry and cleared taxi routes are not supplied.</span>{(!sim.connected||!nearAirport(sim.lat,sim.lon,dispatch[groundAirport]))&&<span>Own position hidden: simulator disconnected or aircraft outside this airport area.</span>}</div>}
       <RouteLayers map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
       <div className="map-controls-left"><button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>
         <button

@@ -1,9 +1,12 @@
+import {ConnectionHealth,type SiteContact,type MapContact} from "./ConnectionHealth";
+import {phaseWorkspace} from "../services/workspaceGuidance";
 import {FlightCoaching} from "./FlightCoaching";
 import {useChecklistSelection,useManualChecklist} from "./useSavedChecklist";
 import {aircraftChecklists} from "../data/checklists/catalog";
 import {chooseChecklist,checklistReading,checklistScope} from "../services/checklists";
 import { useMemo, useState } from "react";
 import {
+  Activity,
   Check,
   CheckSquare,
   CloudSun,
@@ -58,6 +61,8 @@ function fmtUtc(iso: string | null): string {
 }
 
 interface TabletEfbViewProps {
+  siteContact:SiteContact;
+  lastSimSample:number|null;
   workspaceKey:string;
   ownPilotId:number;
   ownPirepId:string|null;
@@ -114,6 +119,7 @@ interface TabletEfbViewProps {
 }
 
 export function TabletEfbView({
+  siteContact,lastSimSample,
   workspaceKey,
   ownPilotId,
   ownPirepId,
@@ -163,6 +169,11 @@ export function TabletEfbView({
   onSendTelex,
 }: TabletEfbViewProps) {
   const [confirmAction, setConfirmAction] = useState<"file" | "cancel" | null>(null);
+  const [healthOpen,setHealthOpen]=useState(false);
+  const [mapHealth,setMapHealth]=useState<MapContact>({state:"unopened",success:null});
+  const [mapRevision,setMapRevision]=useState(0);
+  const [groundAirport,setGroundAirport]=useState<"departure"|"arrival"|null>(null);
+  const suggestion=phaseWorkspace(phase,view==="active");
   const [stage, setStage] = useState<EfbStage>("summary");
   const [briefFilter, setBriefFilter] = useState<BriefFilter>("summary");
   const [wxMode, setWxMode] = useState<"raw" | "decode">("decode");
@@ -255,6 +266,7 @@ export function TabletEfbView({
 
   return (
     <div className="efb-root">
+      {healthOpen&&<ConnectionHealth sim={sim} lastSample={lastSimSample} site={siteContact} map={mapHealth} metars={metars} demo={isDemo} busy={busy} onSite={onRefreshDispatch} onWeather={refreshBriefWeather} onMap={()=>{setMapRevision(v=>v+1);setStage("map");setHealthOpen(false);}} onClose={()=>setHealthOpen(false)}/>}
       {/* MAIN STAGE */}
       <div className="efb-stage">
         {/* Flight overview: live state first, planning details on demand. */}
@@ -737,9 +749,9 @@ export function TabletEfbView({
         )}
 
         {stage === "map" && <div className="efb-map-workspace">
-          <div className="map-workspace-toolbar"><button type="button" className="efb-pill-btn" disabled={!dispatch} onClick={onOpenApproach}><Navigation size={15}/>Approach</button><nav className="map-inspector-tabs" aria-label="Map information">{([["ofp","Route",FileText],["waypoints","Waypoints",Compass],["airfields","Airports",Plane],["radios","Radios",Radio]] as const).map(([id,label,Icon])=><button type="button" key={id} aria-pressed={mapPanel===id} aria-controls="map-inspector" className={mapPanel===id?"active":""} onClick={()=>setMapPanel(current=>current===id?null:id)}><Icon size={17}/>{label}</button>)}</nav><button type="button" className={`efb-pill-btn ${profileVisible?"active":""}`} aria-expanded={profileVisible} aria-controls="map-vertical-profile" onClick={()=>{const next=!profileVisible;setProfileVisible(next);try{localStorage.setItem("opensim-efb-profile",next?"shown":"hidden");}catch{}}}>{profileVisible?<ChevronDown size={16}/>:<ChevronUp size={16}/>}Vertical profile</button></div>
+          <div className="map-workspace-toolbar"><select aria-label="Map area" value={groundAirport??"route"} onChange={e=>setGroundAirport(e.target.value==="route"?null:e.target.value as "departure"|"arrival")}><option value="route">Flight route</option><option value="departure" disabled={dispatch?.departure.lat==null||dispatch.departure.lon==null}>Departure ground</option><option value="arrival" disabled={dispatch?.arrival.lat==null||dispatch.arrival.lon==null}>Arrival ground</option></select><button type="button" className="efb-pill-btn" disabled={!dispatch} onClick={onOpenApproach}><Navigation size={15}/>Approach</button><nav className="map-inspector-tabs" aria-label="Map information">{([["ofp","Route",FileText],["waypoints","Waypoints",Compass],["airfields","Airports",Plane],["radios","Radios",Radio]] as const).map(([id,label,Icon])=><button type="button" key={id} aria-pressed={mapPanel===id} aria-controls="map-inspector" className={mapPanel===id?"active":""} onClick={()=>setMapPanel(current=>current===id?null:id)}><Icon size={17}/>{label}</button>)}</nav><button type="button" className={`efb-pill-btn ${profileVisible?"active":""}`} aria-expanded={profileVisible} aria-controls="map-vertical-profile" onClick={()=>{const next=!profileVisible;setProfileVisible(next);try{localStorage.setItem("opensim-efb-profile",next?"shown":"hidden");}catch{}}}>{profileVisible?<ChevronDown size={16}/>:<ChevronUp size={16}/>}Vertical profile</button></div>
           <div className={`map-workspace-body ${mapPanel?"has-inspector":""}`}>
-            <div className="efb-map-canvas"><div className="map-flight-canvas">{dispatch?<FlightMap ownPilotId={ownPilotId} ownPirepId={ownPirepId} theme={theme} dispatch={dispatch} sim={sim} trackCoords={trackCoords} airacAirports={airacAirports} pmtilesUrl={pmtilesUrl} cartoKey={cartoKey} apiBaseUrl={apiBaseUrl} apiKey={apiKey} efbMode/>:<div className="brief-empty"><MapIcon size={32}/><h2>No route selected</h2><p>Choose a flight to see its route and airport context.</p></div>}
+            <div className="efb-map-canvas"><div className="map-flight-canvas">{dispatch?<FlightMap key={mapRevision} groundAirport={groundAirport} onGroundChange={setGroundAirport} onHealth={value=>setMapHealth(current=>({...value,success:value.success??current.success}))} ownPilotId={ownPilotId} ownPirepId={ownPirepId} theme={theme} dispatch={dispatch} sim={sim} trackCoords={trackCoords} airacAirports={airacAirports} pmtilesUrl={pmtilesUrl} cartoKey={cartoKey} apiBaseUrl={apiBaseUrl} apiKey={apiKey} efbMode/>:<div className="brief-empty"><MapIcon size={32}/><h2>No route selected</h2><p>Choose a flight to see its route and airport context.</p></div>}
               {dispatch && <div className="efb-map-hud tabular"><span>ALT {hasReadings?`${Math.round(sim.altitude_msl_ft).toLocaleString()} ft`:"—"}</span><span>GS {hasReadings?`${Math.round(sim.gs_kt)} kt`:"—"}</span><span>HDG {hasReadings?`${String(Math.round(sim.heading_true)).padStart(3,"0")}°`:"—"}</span>{hasReadings && sim.wind_speed_kt!=null && <span>Wind {sim.wind_dir_deg!=null?`${Math.round(sim.wind_dir_deg)}° / `:""}{Math.round(sim.wind_speed_kt)} kt</span>}</div>}
             </div>{dispatch && profileVisible && <div id="map-vertical-profile"><VerticalProfile isDemo={isDemo} dispatch={dispatch} sim={sim}/></div>}</div>
             {mapPanel && <aside id="map-inspector" className="map-context-inspector" aria-label="Map inspector"><header><h2>{mapPanel==="ofp"?"Planned route":mapPanel==="airfields"?"Flight airports":mapPanel==="radios"?"Aircraft radios":"Route waypoints"}</h2><button type="button" className="icon-btn" aria-label="Close map inspector" onClick={()=>setMapPanel(null)}><X size={18}/></button></header>
@@ -879,6 +891,7 @@ export function TabletEfbView({
 
       {/* Stable, labelled navigation across every flight stage. */}
       <nav className="efb-dock" aria-label="EFB Navigation">
+        {dispatch&&<button type="button" className="efb-dock-btn phase-suggestion" onClick={()=>{if(suggestion.target==="approach")onOpenApproach();else if(suggestion.target==="briefing"){setSelectedAirport(dispatch.arrival.icao);setBriefFilter("summary");setStage("briefing");}else{setGroundAirport(suggestion.target==="ground-departure"?"departure":"arrival");setStage("map");}}}><Navigation size={17}/><span>{suggestion.label}</span></button>}
         {(
           [
             ["summary", "Flight", LayoutGrid],
@@ -902,6 +915,7 @@ export function TabletEfbView({
             <span>{label}</span>
           </button>
         ))}
+        <button type="button" className={`efb-dock-btn ${healthOpen?"active":""}`} aria-expanded={healthOpen} onClick={()=>setHealthOpen(v=>!v)}><Activity size={17}/><span>Connections</span></button>
       </nav>
     </div>
   );

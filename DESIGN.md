@@ -44,3 +44,8 @@ Settings uses six task-based sections: Aircraft & simulator, Flight preferences,
 ## Denser EFB frame — 7 December 2026
 
 Main EFB default is 1280 × 840 logical pixels. Compact stays 560 × 840 and mini stays 560 × 128. Use one 48px app header containing brand/pilot/AIRAC, current flight and honest tracking/simulator state. Remove the duplicate EFB status strip and main-EFB footer; those facts belong in the shared header. Keep the compact/login footer where the shared EFB context is absent. Bottom EFB navigation is a 48px row with horizontal icons/labels and 44px buttons, rather than tall stacked labels. The Map toolbar is 48px with the existing explicit inspector controls. These changes prioritize the working canvas and preserve all flight actions and settings. Do not remove navigation labels or hide simulator-disconnected/paused/demo states to gain room.
+
+
+### Ground context and source health — 7 December 2026
+
+Keep the 48px EFB frame. Use a single phase-aware shortcut in the existing dock rather than a new status band. All navigation remains manual. Ground views reuse the map and theme, with a quiet caption identifying geometry sources and missing stand/taxi guidance. Connections is an on-demand panel using the existing surface/ink tokens; each source has its own freshness and retry, without an ambiguous global green badge.
