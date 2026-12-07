@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.9 — 2026-12-07
+
+- Added optional map wind barbs from NOAA GFS via Open-Meteo, with surface/upper-air levels, forecast validity, theme-aware symbols, per-point details and manual area refresh. Missing and below-terrain samples are omitted; source and coverage remain explicit.
+- Standard Tauri builds now load the protected local update-signing backup through the existing signed-build helper.
+
 ## 0.2.8 — 2026-12-06
 
 - Added optional map SIGMET, US/Alaska AIRMET and high-level SIGWX layers with forecast selection, validity/source details, cached retrieval times and visible partial/unavailable states.

@@ -598,7 +598,7 @@ export function FlightMap({
     <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
       <svg ref={svgOverlayRef} className="map-route-svg" aria-hidden="true" />
-      <div className="map-controls-left"><button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>SIGMET / SIGWX</button>
+      <div className="map-controls-left"><button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>
         <button
           type="button"
           className={`map-pill-btn ${followPlane ? "active" : ""}`}
@@ -636,7 +636,7 @@ export function FlightMap({
         >
           {mapDark ? "Dark" : "Light"}
         </button>
-      </div><MapWeather map={weatherMap} open={showWeather} onClose={()=>setShowWeather(false)}/>
+      </div><MapWeather dark={mapDark} map={weatherMap} open={showWeather} onClose={()=>setShowWeather(false)}/>
     </div>
   );
 }

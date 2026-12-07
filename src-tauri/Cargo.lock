@@ -1688,7 +1688,7 @@ dependencies = [
 
 [[package]]
 name = "jgo-acars"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "chrono",
  "discord-rich-presence",

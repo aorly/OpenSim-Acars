@@ -648,3 +648,10 @@ summary { cursor:pointer;color:var(--pilot-ink-muted);font-size:12px; }
 .weather-legend span:before { content:"";display:inline-block;width:8px;height:8px;margin-right:5px;border-radius:50%;background:#e83151; }
 .weather-legend span:nth-child(2):before { background:#ffbf46; }.weather-legend span:nth-child(3):before { background:#84c959; }.weather-legend span:nth-child(4):before { background:#55b7ff; }
 .map-weather-panel a { color:var(--map-accent,var(--pilot-selected-ink));font-size:12px; }
+
+.map-weather-panel[hidden] { display:none; }
+.wind-barb { width:38px;height:44px;background:transparent;padding:0;border:0;cursor:pointer;filter:drop-shadow(0 1px 2px #fff); }
+.wind-barb svg { width:100%;height:100%;display:block; }
+.wind-barb.light { color:#230c93; }
+.wind-barb.dark { color:#def2ff;filter:drop-shadow(0 1px 2px #0d0a1c); }
+.wind-barb:focus-visible { outline:2px solid #ffbf46;outline-offset:3px;border-radius:4px; }

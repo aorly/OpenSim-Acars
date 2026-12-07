@@ -44,16 +44,16 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
           releaseBody: |
-            EFB workspace, saved settings and significant weather.
+            Wind barbs for the flight map.
 
-            - Reorganized Settings into six sections and matched supporting screens to the EFB design.
-            - Preferences survive normal restarts/updates. Existing credentials and Hoppie settings are retained.
-            - Airline URL and masked API key can be changed through verified Save & reconnect. Active/saved flights block connection changes.
-            - Map SIGMETs, US/Alaska AIRMETs and high-level SIGWX forecasts include source/validity details, selectable forecast time and explicit partial/unavailable states.
-            - Significant-weather overlays load only when selected. AIRMET coverage is not global; see docs/WEATHER.md.
-            - Internal worklogs/generated schemas are excluded from Git; licenses, public docs and the compiled simulator companion are retained.
+            - Enable Weather layers → Wind barbs for standard 5/10/50-knot symbols.
+            - Choose surface 10 m AGL or 850/700/500/300/250/200 hPa and nearest/+3/+6/+12/+24-hour forecast.
+            - Pan then Update area; closing the panel keeps the overlay visible. Symbols adapt to light/dark maps.
+            - Select a barb for true wind direction, speed, level and UTC validity. Missing/below-terrain samples are omitted.
+            - NOAA GFS model forecasts via Open-Meteo, not simulator weather. Public API is for non-commercial use and has usage limits; attribution and details are in docs/WEATHER.md.
+            - Local standard Tauri builds now use the protected signing backup automatically when available.
 
-            Signed updates download in ACARS and install on a safe restart. Existing v0.2.7 installations can receive this release automatically; older v0.2.5 and earlier installations need a manual installer upgrade once.
+            Signed updates download in ACARS and install on a safe restart. Existing v0.2.7/v0.2.8 installations can receive this release automatically; older v0.2.5 and earlier installations need a manual installer upgrade once.
             For aircraft-specific switches, install the included read-only companion in your active MSFS Community folder and restart MSFS.
             Windows update signatures are separate from Authenticode/SmartScreen reputation.
 
