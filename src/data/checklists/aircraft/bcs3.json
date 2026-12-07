@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "bcs3",
+  "icao": "BCS3",
+  "name": "Airbus A220-300",
+  "template": "airbus",
+  "titleAliases": [
+    "BCS3",
+    "A220-300"
+  ],
+  "overrides": {
+    "preflight.instruments": {
+      "id": "instruments",
+      "label": "IRS, avionics & flight instruments",
+      "expected": "ALIGNED / SET"
+    },
+    "preflight.fms": {
+      "id": "fms",
+      "label": "FMS route & performance",
+      "expected": "CROSSCHECKED"
+    },
+    "preflight.status": {
+      "id": "status",
+      "label": "EICAS / systems status",
+      "expected": "REVIEWED"
+    },
+    "before_takeoff.toconfig": {
+      "id": "toconfig",
+      "label": "Takeoff configuration / EICAS",
+      "expected": "NORMAL"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "b742",
+  "icao": "B742",
+  "name": "Boeing 747-200",
+  "template": "classic-jet",
+  "titleAliases": [
+    "B742",
+    "747-200"
+  ],
+  "overrides": {}
+}

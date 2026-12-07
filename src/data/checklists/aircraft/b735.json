@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "b735",
+  "icao": "B735",
+  "name": "Boeing 737-500",
+  "template": "classic-jet",
+  "titleAliases": [
+    "B735",
+    "737-500"
+  ],
+  "overrides": {
+    "preflight.engineer": {
+      "id": "engineer",
+      "label": "Overhead / systems panel flow",
+      "expected": "COMPLETE"
+    }
+  }
+}

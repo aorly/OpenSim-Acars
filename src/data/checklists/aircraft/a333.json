@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "a333",
+  "icao": "A333",
+  "name": "Airbus A330-300",
+  "template": "airbus",
+  "titleAliases": [
+    "A333",
+    "A330-300"
+  ],
+  "overrides": {}
+}

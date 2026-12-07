@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "generic",
+  "icao": "ZZZZ",
+  "name": "Generic aircraft",
+  "template": "generic",
+  "titleAliases": [
+    "Generic aircraft"
+  ],
+  "overrides": {}
+}

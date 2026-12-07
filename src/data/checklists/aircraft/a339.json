@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "a339",
+  "icao": "A339",
+  "name": "Airbus A330-900",
+  "template": "airbus",
+  "titleAliases": [
+    "A339",
+    "A330-900"
+  ],
+  "overrides": {}
+}

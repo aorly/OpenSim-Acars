@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "a310",
+  "icao": "A310",
+  "name": "Airbus A310",
+  "template": "classic-jet",
+  "titleAliases": [
+    "A310"
+  ],
+  "overrides": {
+    "preflight.engineer": {
+      "id": "engineer",
+      "label": "Overhead / systems panel flow",
+      "expected": "COMPLETE"
+    }
+  }
+}

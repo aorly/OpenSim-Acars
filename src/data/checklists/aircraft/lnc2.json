@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "lnc2",
+  "icao": "LNC2",
+  "name": "Lancair 320 / 360",
+  "template": "piston-retractable",
+  "titleAliases": [
+    "LNC2",
+    "lancair 320",
+    "lancair 360"
+  ],
+  "overrides": {}
+}

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "b37m",
+  "icao": "B37M",
+  "name": "Boeing 737 MAX 7",
+  "template": "boeing",
+  "titleAliases": [
+    "B37M",
+    "737 MAX 7"
+  ],
+  "overrides": {}
+}

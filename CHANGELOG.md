@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added JSON checklist definitions for 63 aircraft types with shared normal-flow templates, type-specific overrides, automatic/live-title selection, a manual selector and a generic fallback.
+- Replaced one-size-fits-all Airbus assumptions with family-appropriate simulation flows. Unsupported/unknown telemetry cannot verify OFF, and procedural checks remain manual. Manual confirmations are isolated by flight, aircraft and simulator.
+- Release publication is on hold until the owner explicitly requests it.
+
 ## 0.2.9 — 2026-12-07
 
 - Added optional map wind barbs from NOAA GFS via Open-Meteo, with surface/upper-air levels, forecast validity, theme-aware symbols, per-point details and manual area refresh. Missing and below-terrain samples are omitted; source and coverage remain explicit.

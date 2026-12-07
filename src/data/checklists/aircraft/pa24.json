@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "pa24",
+  "icao": "PA24",
+  "name": "Piper Comanche",
+  "template": "piston-retractable",
+  "titleAliases": [
+    "PA24",
+    "Piper Comanche"
+  ],
+  "overrides": {}
+}

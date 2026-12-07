@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "md82",
+  "icao": "MD82",
+  "name": "McDonnell Douglas MD82",
+  "template": "md",
+  "titleAliases": [
+    "MD82",
+    "MD-82"
+  ],
+  "overrides": {}
+}

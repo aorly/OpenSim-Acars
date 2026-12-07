@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "b763",
+  "icao": "B763",
+  "name": "Boeing 767-300",
+  "template": "boeing",
+  "titleAliases": [
+    "B763",
+    "767-300"
+  ],
+  "overrides": {}
+}

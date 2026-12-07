@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "a320",
+  "icao": "A320",
+  "name": "Airbus A320",
+  "template": "airbus",
+  "titleAliases": [
+    "A320"
+  ],
+  "overrides": {}
+}

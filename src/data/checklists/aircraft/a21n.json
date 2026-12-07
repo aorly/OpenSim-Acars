@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "a21n",
+  "icao": "A21N",
+  "name": "Airbus A321neo",
+  "template": "airbus",
+  "titleAliases": [
+    "A21N",
+    "a321neo",
+    "a321 neo",
+    "A321neo"
+  ],
+  "overrides": {}
+}

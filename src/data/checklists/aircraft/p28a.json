@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "p28a",
+  "icao": "P28A",
+  "name": "Piper PA-28 fixed gear",
+  "template": "piston-fixed",
+  "titleAliases": [
+    "P28A",
+    "pa-28 warrior",
+    "pa-28 archer",
+    "Piper PA-28 fixed gear"
+  ],
+  "overrides": {}
+}

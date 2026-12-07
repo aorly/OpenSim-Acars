@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "b732",
+  "icao": "B732",
+  "name": "Boeing 737-200",
+  "template": "classic-jet",
+  "titleAliases": [
+    "B732",
+    "737-200"
+  ],
+  "overrides": {
+    "preflight.engineer": {
+      "id": "engineer",
+      "label": "Overhead / systems panel flow",
+      "expected": "COMPLETE"
+    }
+  }
+}

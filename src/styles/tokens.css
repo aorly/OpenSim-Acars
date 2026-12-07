@@ -655,3 +655,6 @@ summary { cursor:pointer;color:var(--pilot-ink-muted);font-size:12px; }
 .wind-barb.light { color:#230c93; }
 .wind-barb.dark { color:#def2ff;filter:drop-shadow(0 1px 2px #0d0a1c); }
 .wind-barb:focus-visible { outline:2px solid #ffbf46;outline-offset:3px;border-radius:4px; }
+
+.checklist-aircraft-choice { display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:12px;margin:0 0 20px; }
+.checklist-aircraft-choice select { flex:1;min-width:220px;max-width:480px;background:var(--pilot-surface-subtle);color:var(--pilot-ink);padding:12px;border:0;border-radius:9px;min-height:44px; }

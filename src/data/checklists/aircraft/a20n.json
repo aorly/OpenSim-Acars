@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "a20n",
+  "icao": "A20N",
+  "name": "Airbus A320neo",
+  "template": "airbus",
+  "titleAliases": [
+    "A20N",
+    "a320neo",
+    "a320 neo",
+    "a32nx",
+    "A320neo"
+  ],
+  "overrides": {}
+}

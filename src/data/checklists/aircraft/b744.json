@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "b744",
+  "icao": "B744",
+  "name": "Boeing 747-400",
+  "template": "boeing",
+  "titleAliases": [
+    "B744",
+    "747-400"
+  ],
+  "overrides": {
+    "before_taxi.engines": {
+      "id": "engines",
+      "label": "All four engines / system indications",
+      "expected": "STABLE"
+    }
+  }
+}

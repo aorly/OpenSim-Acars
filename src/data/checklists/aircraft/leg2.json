@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "leg2",
+  "icao": "LEG2",
+  "name": "Lancair Legacy",
+  "template": "piston-retractable",
+  "titleAliases": [
+    "LEG2",
+    "lancair legacy",
+    "Lancair Legacy"
+  ],
+  "overrides": {}
+}

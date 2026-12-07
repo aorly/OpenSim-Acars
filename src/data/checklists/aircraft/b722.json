@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "b722",
+  "icao": "B722",
+  "name": "Boeing 727-200",
+  "template": "classic-jet",
+  "titleAliases": [
+    "B722",
+    "727-200"
+  ],
+  "overrides": {
+    "before_taxi.engines": {
+      "id": "engines",
+      "label": "All three engines / engineer panel",
+      "expected": "STABLE"
+    }
+  }
+}

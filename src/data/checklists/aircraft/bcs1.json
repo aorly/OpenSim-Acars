@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "bcs1",
+  "icao": "BCS1",
+  "name": "Airbus A220-100",
+  "template": "airbus",
+  "titleAliases": [
+    "BCS1",
+    "A220-100"
+  ],
+  "overrides": {
+    "preflight.instruments": {
+      "id": "instruments",
+      "label": "IRS, avionics & flight instruments",
+      "expected": "ALIGNED / SET"
+    },
+    "preflight.fms": {
+      "id": "fms",
+      "label": "FMS route & performance",
+      "expected": "CROSSCHECKED"
+    },
+    "preflight.status": {
+      "id": "status",
+      "label": "EICAS / systems status",
+      "expected": "REVIEWED"
+    },
+    "before_takeoff.toconfig": {
+      "id": "toconfig",
+      "label": "Takeoff configuration / EICAS",
+      "expected": "NORMAL"
+    }
+  }
+}

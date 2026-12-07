@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "b736",
+  "icao": "B736",
+  "name": "Boeing 737-600",
+  "template": "boeing",
+  "titleAliases": [
+    "B736",
+    "737-600"
+  ],
+  "overrides": {}
+}

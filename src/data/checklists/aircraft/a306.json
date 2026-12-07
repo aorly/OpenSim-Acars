@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "a306",
+  "icao": "A306",
+  "name": "Airbus A300-600",
+  "template": "classic-jet",
+  "titleAliases": [
+    "A306",
+    "A300-600"
+  ],
+  "overrides": {
+    "preflight.engineer": {
+      "id": "engineer",
+      "label": "Overhead / systems panel flow",
+      "expected": "COMPLETE"
+    }
+  }
+}

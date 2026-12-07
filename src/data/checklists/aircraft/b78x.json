@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "b78x",
+  "icao": "B78X",
+  "name": "Boeing 787-10",
+  "template": "boeing",
+  "titleAliases": [
+    "B78X",
+    "787-10"
+  ],
+  "overrides": {}
+}

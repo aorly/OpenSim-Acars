@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "b748",
+  "icao": "B748",
+  "name": "Boeing 747-8",
+  "template": "boeing",
+  "titleAliases": [
+    "B748",
+    "747-8"
+  ],
+  "overrides": {
+    "before_taxi.engines": {
+      "id": "engines",
+      "label": "All four engines / system indications",
+      "expected": "STABLE"
+    }
+  }
+}

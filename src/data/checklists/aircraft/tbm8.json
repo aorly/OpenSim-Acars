@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "tbm8",
+  "icao": "TBM8",
+  "name": "TBM 850",
+  "template": "turboprop",
+  "titleAliases": [
+    "TBM8",
+    "TBM 850"
+  ],
+  "overrides": {}
+}

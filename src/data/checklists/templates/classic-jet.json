@@ -1,0 +1,357 @@
+{
+  "schemaVersion": 1,
+  "id": "classic-jet",
+  "groups": [
+    {
+      "id": "preflight",
+      "label": "Preflight",
+      "phases": [
+        "boarding"
+      ],
+      "items": [
+        {
+          "id": "documents",
+          "label": "Route, weather & aircraft limitations",
+          "expected": "CHECKED"
+        },
+        {
+          "id": "fuel",
+          "label": "Fuel & loading",
+          "expected": "VERIFIED"
+        },
+        {
+          "id": "battery",
+          "label": "Battery switch",
+          "expected": "ON",
+          "condition": {
+            "metric": "battery_on",
+            "op": "eq",
+            "value": true
+          }
+        },
+        {
+          "id": "instruments",
+          "label": "Navigation, radios & flight instruments",
+          "expected": "SET / CROSSCHECKED"
+        },
+        {
+          "id": "brief",
+          "label": "Departure briefing",
+          "expected": "CHECKED"
+        },
+        {
+          "id": "oxygen",
+          "label": "Crew oxygen",
+          "expected": "CHECKED"
+        },
+        {
+          "id": "fire",
+          "label": "Fire detection / extinguishing tests",
+          "expected": "COMPLETE"
+        },
+        {
+          "id": "hydraulics",
+          "label": "Hydraulic panel",
+          "expected": "CHECKED"
+        },
+        {
+          "id": "engineer",
+          "label": "Engineer / systems panel flow",
+          "expected": "COMPLETE"
+        }
+      ]
+    },
+    {
+      "id": "before_start",
+      "label": "Before start",
+      "phases": [
+        "pushback"
+      ],
+      "items": [
+        {
+          "id": "clearance",
+          "label": "Start / pushback clearance",
+          "expected": "CHECKED"
+        },
+        {
+          "id": "cabin",
+          "label": "Cabin, cargo & doors",
+          "expected": "SECURE"
+        },
+        {
+          "id": "brake",
+          "label": "Brakes / ground restraint",
+          "expected": "AS REQUIRED"
+        },
+        {
+          "id": "beacon",
+          "label": "Beacon light",
+          "expected": "ON",
+          "condition": {
+            "metric": "beacon_lights_on",
+            "op": "eq",
+            "value": true
+          }
+        },
+        {
+          "id": "power",
+          "label": "External power / APU supply",
+          "expected": "AS REQUIRED"
+        },
+        {
+          "id": "belts",
+          "label": "Seatbelt sign",
+          "expected": "ON",
+          "condition": {
+            "metric": "seatbelts_on",
+            "op": "eq",
+            "value": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "before_taxi",
+      "label": "Before taxi",
+      "phases": [
+        "taxi_out"
+      ],
+      "items": [
+        {
+          "id": "engines",
+          "label": "Engine indications",
+          "expected": "STABLE"
+        },
+        {
+          "id": "controls",
+          "label": "Flight controls",
+          "expected": "FREE / CORRECT"
+        },
+        {
+          "id": "takeoff_flaps",
+          "label": "Takeoff flap configuration",
+          "expected": "PER PERFORMANCE"
+        },
+        {
+          "id": "trim",
+          "label": "Takeoff trim",
+          "expected": "SET"
+        },
+        {
+          "id": "brakes",
+          "label": "Brake check",
+          "expected": "CHECKED"
+        },
+        {
+          "id": "antiskid",
+          "label": "Anti-skid & autobrake",
+          "expected": "AS EQUIPPED / REQUIRED"
+        }
+      ]
+    },
+    {
+      "id": "before_takeoff",
+      "label": "Before takeoff",
+      "phases": [
+        "takeoff"
+      ],
+      "items": [
+        {
+          "id": "runway",
+          "label": "Runway & departure clearance",
+          "expected": "CONFIRMED"
+        },
+        {
+          "id": "performance",
+          "label": "Takeoff speeds & configuration",
+          "expected": "VERIFIED"
+        },
+        {
+          "id": "harness",
+          "label": "Cabin / harnesses",
+          "expected": "SECURE"
+        },
+        {
+          "id": "lights",
+          "label": "Landing lights",
+          "expected": "ON",
+          "condition": {
+            "metric": "landing_lights_on",
+            "op": "eq",
+            "value": true
+          }
+        },
+        {
+          "id": "transponder",
+          "label": "Transponder / traffic system",
+          "expected": "AS REQUIRED"
+        },
+        {
+          "id": "spoilers",
+          "label": "Speedbrake / spoiler setup",
+          "expected": "PER AIRCRAFT PROCEDURE"
+        }
+      ]
+    },
+    {
+      "id": "climb_cruise",
+      "label": "Climb / cruise",
+      "phases": [
+        "climb",
+        "cruise"
+      ],
+      "items": [
+        {
+          "id": "climb",
+          "label": "Climb power & engine indications",
+          "expected": "SET / MONITORED"
+        },
+        {
+          "id": "configuration",
+          "label": "Aircraft configuration",
+          "expected": "VERIFIED"
+        },
+        {
+          "id": "altimeter",
+          "label": "Altimeters / transition",
+          "expected": "AS REQUIRED"
+        },
+        {
+          "id": "fuel",
+          "label": "Fuel balance & endurance",
+          "expected": "MONITORED"
+        }
+      ]
+    },
+    {
+      "id": "approach",
+      "label": "Descent / approach",
+      "phases": [
+        "descent",
+        "approach",
+        "go_around"
+      ],
+      "items": [
+        {
+          "id": "brief",
+          "label": "Arrival, approach & missed approach",
+          "expected": "BRIEFED"
+        },
+        {
+          "id": "altimeter",
+          "label": "Local altimeters",
+          "expected": "SET / CROSSCHECKED"
+        },
+        {
+          "id": "landing_config",
+          "label": "Landing configuration & speeds",
+          "expected": "PER PERFORMANCE"
+        },
+        {
+          "id": "gear",
+          "label": "Gear handle",
+          "expected": "DOWN",
+          "condition": {
+            "metric": "gear_down",
+            "op": "eq",
+            "value": true
+          }
+        },
+        {
+          "id": "gear_indications",
+          "label": "Landing gear indications",
+          "expected": "CONFIRMED"
+        },
+        {
+          "id": "cabin",
+          "label": "Cabin / harnesses",
+          "expected": "SECURE"
+        },
+        {
+          "id": "autobrake",
+          "label": "Landing autobrake",
+          "expected": "AS REQUIRED"
+        },
+        {
+          "id": "spoilers",
+          "label": "Ground spoilers",
+          "expected": "ARMED / PER PROCEDURE"
+        }
+      ]
+    },
+    {
+      "id": "after_landing",
+      "label": "After landing",
+      "phases": [
+        "landing",
+        "taxi_in"
+      ],
+      "items": [
+        {
+          "id": "runway",
+          "label": "Runway vacated / taxi clearance",
+          "expected": "CONFIRMED"
+        },
+        {
+          "id": "configuration",
+          "label": "After-landing configuration",
+          "expected": "SET"
+        },
+        {
+          "id": "landing_lights",
+          "label": "Landing lights",
+          "expected": "OFF",
+          "condition": {
+            "metric": "landing_lights_on",
+            "op": "eq",
+            "value": false
+          }
+        },
+        {
+          "id": "transponder",
+          "label": "Transponder",
+          "expected": "AS REQUIRED"
+        },
+        {
+          "id": "apu",
+          "label": "APU / ground supply",
+          "expected": "AS REQUIRED"
+        },
+        {
+          "id": "spoilers",
+          "label": "Speedbrakes / ground spoilers",
+          "expected": "PER AIRCRAFT PROCEDURE"
+        }
+      ]
+    },
+    {
+      "id": "shutdown",
+      "label": "Parking / secure",
+      "phases": [
+        "shutdown"
+      ],
+      "items": [
+        {
+          "id": "restraint",
+          "label": "Brakes / chocks",
+          "expected": "SECURE"
+        },
+        {
+          "id": "power",
+          "label": "Ground power / electrical supply",
+          "expected": "AS REQUIRED"
+        },
+        {
+          "id": "engines",
+          "label": "Engine shutdown",
+          "expected": "PER AIRCRAFT PROCEDURE"
+        },
+        {
+          "id": "securing",
+          "label": "Fuel, electrics & securing",
+          "expected": "COMPLETE"
+        }
+      ]
+    }
+  ]
+}

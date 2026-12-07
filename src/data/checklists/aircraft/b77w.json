@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "b77w",
+  "icao": "B77W",
+  "name": "Boeing 777-300ER",
+  "template": "boeing",
+  "titleAliases": [
+    "B77W",
+    "777-300ER"
+  ],
+  "overrides": {}
+}

@@ -1,3 +1,5 @@
+import {aircraftChecklists} from "../data/checklists/catalog";
+import {chooseChecklist,checklistReading,checklistScope} from "../services/checklists";
 import { useMemo, useState } from "react";
 import {
   Check,
@@ -45,124 +47,6 @@ import type {
 type EfbStage = "summary" | "briefing" | "map" | "checklist" | "log";
 type BriefFilter = "summary" | "metar" | "taf" | "ofp" | "hoppie";
 type MapPanel = null | "ofp" | "waypoints" | "airfields" | "radios";
-
-interface ChecklistItem {
-  id: string;
-  label: string;
-  expected: string;
-  check: (sim: SimSnapshot, dep: DepartureMetrics | null) => boolean;
-}
-
-interface ChecklistPhaseGroup {
-  id: string;
-  label: string;
-  phases: FlightPhase[];
-  items: ChecklistItem[];
-}
-
-function lv(sim: SimSnapshot, key: string): number {
-  const v = sim.lvars?.[key];
-  return typeof v === "number" ? v : -999;
-}
-
-const CHECKLISTS: ChecklistPhaseGroup[] = [
-  {
-    id: "preflight",
-    label: "Preflight",
-    phases: ["boarding"],
-    items: [
-      { id: "bat", label: "Batteries", expected: "ON", check: (s) => Boolean(s.battery_on) || lv(s, "S_OH_ELEC_BAT1") >= 1 || lv(s, "Battery1Switch") >= 1 },
-      { id: "ext", label: "External Power / APU", expected: "ON", check: (s) => Boolean(s.external_power_on || s.apu_on) || lv(s, "I_OH_ELEC_EXT_PWR_L") >= 1 || lv(s, "INI_GPU_AVAIL") >= 1 },
-      { id: "pbrake", label: "Parking Brake", expected: "SET", check: (s) => s.parking_brake || lv(s, "S_MIP_PARKING_BRAKE") >= 1 },
-      { id: "nav", label: "Nav & Logo Lights", expected: "ON", check: (s) => Boolean(s.nav_lights_on) || lv(s, "S_OH_EXT_LT_NAV_LOGO") >= 1 || lv(s, "INI_LIGHTS_NAV") >= 1 },
-      { id: "belts", label: "Seatbelt Signs", expected: "ON", check: (s) => Boolean(s.seatbelts_on) || lv(s, "S_OH_SIGNS") >= 1 || lv(s, "S_OH_SIGNS_SEATBELT") >= 1 },
-      { id: "qnh", label: "Altimeter QNH Set", expected: "CHECKED", check: (_s, dep) => dep?.qnh_match === true },
-    ],
-  },
-  {
-    id: "before_start",
-    label: "Before Start",
-    phases: ["boarding", "pushback"],
-    items: [
-      { id: "apu", label: "APU Running", expected: "ON", check: (s) => Boolean(s.apu_on) || lv(s, "S_OH_ELEC_APU_MASTER") >= 1 || lv(s, "INI_APU_MASTER_SWITCH") >= 1 },
-      { id: "beacon", label: "Beacon Light", expected: "ON", check: (s) => Boolean(s.beacon_lights_on) || lv(s, "S_OH_EXT_LT_BEACON") >= 1 || lv(s, "INI_LIGHTS_BEACON") >= 1 },
-      { id: "doors", label: "Doors Closed", expected: "CLOSED", check: (s) => (lv(s, "Any_Exit_open_L") === 0 && lv(s, "Any_Exit_open_R") === 0) || lv(s, "FSDT_GSX_BOARDING_STATE") === 6 },
-      { id: "push", label: "Pushback / Brake Release", expected: "RELEASED", check: (s) => Boolean(s.pushback_active) || !s.parking_brake },
-    ],
-  },
-  {
-    id: "before_taxi",
-    label: "Before Taxi",
-    phases: ["pushback", "taxi_out"],
-    items: [
-      { id: "eng", label: "Engines Stabilized", expected: "RUNNING", check: (s) => s.engines_running },
-      { id: "flaps", label: "Takeoff Flaps", expected: "SET", check: (s) => (s.flaps_index ?? 0) >= 1 },
-      { id: "spoilers", label: "Ground Spoilers", expected: "ARMED", check: (s) => Boolean(s.spoilers_armed) || lv(s, "S_PED_SPOILER_ARM") >= 1 },
-      { id: "taxi_lt", label: "Taxi / Nose Light", expected: "ON", check: (s) => Boolean(s.taxi_lights_on) || lv(s, "S_OH_EXT_LT_NOSE") >= 1 || lv(s, "INI_LIGHTS_NOSE") >= 1 },
-      { id: "autobrk", label: "Autobrake MAX / RTO", expected: "SET", check: (s) => (s.autobrake_level ?? 0) >= 1 },
-    ],
-  },
-  {
-    id: "before_takeoff",
-    label: "Before Takeoff",
-    phases: ["taxi_out", "takeoff"],
-    items: [
-      { id: "ldg_lt", label: "Landing Lights", expected: "ON", check: (s) => s.landing_lights_on || (lv(s, "S_OH_EXT_LT_LANDING_L") >= 2 && lv(s, "S_OH_EXT_LT_LANDING_R") >= 2) },
-      { id: "strobe", label: "Strobe Lights", expected: "ON / AUTO", check: (s) => Boolean(s.strobe_lights_on) || lv(s, "S_OH_EXT_LT_STROBE") >= 1 || lv(s, "INI_LIGHTS_STROBE") >= 1 },
-      { id: "xpdr", label: "Transponder TA/RA", expected: "ON / ALT", check: (s) => (s.transponder_mode ?? 0) >= 3 },
-      { id: "packs", label: "Packs / Bleeds", expected: "CHECKED", check: (s) => lv(s, "S_OH_PNEUMATIC_PACK_1") >= 1 || lv(s, "INI_AIR_PACK1_BUTTON") >= 1 },
-    ],
-  },
-  {
-    id: "climb_cruise",
-    label: "Climb / Cruise",
-    phases: ["climb", "cruise"],
-    items: [
-      { id: "gear_up", label: "Landing Gear", expected: "UP", check: (s) => s.gear_down === false },
-      { id: "flaps_up", label: "Flaps Retracted", expected: "UP", check: (s) => (s.flaps_index ?? 0) === 0 && !s.on_ground },
-      { id: "ap_on", label: "Autopilot", expected: "ENGAGED", check: (s) => Boolean(s.autopilot_on) },
-      { id: "ldg_off", label: "Landing Lights (>10,000 ft)", expected: "OFF", check: (s) => s.altitude_msl_ft > 10000 && !s.landing_lights_on },
-      { id: "baro_std", label: "Altimeter STD", expected: "STD", check: (s) => Boolean(s.baro_std) || lv(s, "S_FC_CAPT_EFIS_BARO_STD") >= 1 },
-    ],
-  },
-  {
-    id: "approach",
-    label: "Approach",
-    phases: ["descent", "approach", "go_around"],
-    items: [
-      { id: "app_qnh", label: "Altimeter QNH", expected: "LOCAL QNH", check: (s) => s.altitude_msl_ft < 10000 && !s.baro_std && lv(s, "S_FC_CAPT_EFIS_BARO_STD") !== 1 },
-      { id: "app_belts", label: "Seatbelt Signs", expected: "ON", check: (s) => Boolean(s.seatbelts_on) || lv(s, "S_OH_SIGNS") >= 1 },
-      { id: "app_ldg", label: "Landing Lights", expected: "ON", check: (s) => s.landing_lights_on || lv(s, "S_OH_EXT_LT_LANDING_L") >= 2 },
-      { id: "app_spoil", label: "Spoilers Armed", expected: "ARMED", check: (s) => Boolean(s.spoilers_armed) || lv(s, "S_PED_SPOILER_ARM") >= 1 },
-      { id: "app_gear", label: "Landing Gear", expected: "DOWN", check: (s) => s.gear_down === true },
-      { id: "app_flaps", label: "Landing Flaps", expected: "CONF 3 / FULL", check: (s) => (s.flaps_index ?? 0) >= 3 },
-    ],
-  },
-  {
-    id: "after_landing",
-    label: "After Landing",
-    phases: ["landing", "taxi_in"],
-    items: [
-      { id: "al_flaps", label: "Flaps Retracted", expected: "UP", check: (s) => s.on_ground && (s.flaps_index ?? 0) === 0 },
-      { id: "al_spoil", label: "Spoilers Disarmed", expected: "DISARMED", check: (s) => s.on_ground && !s.spoilers_armed && (s.spoilers_pct ?? 0) < 5 },
-      { id: "al_ldg", label: "Landing Lights", expected: "OFF", check: (s) => s.on_ground && !s.landing_lights_on },
-      { id: "al_strobe", label: "Strobe Lights", expected: "OFF", check: (s) => s.on_ground && !s.strobe_lights_on },
-      { id: "al_apu", label: "APU Started", expected: "ON", check: (s) => s.on_ground && (Boolean(s.apu_on) || lv(s, "S_OH_ELEC_APU_MASTER") >= 1) },
-    ],
-  },
-  {
-    id: "shutdown",
-    label: "Shutdown",
-    phases: ["shutdown"],
-    items: [
-      { id: "sd_brake", label: "Parking Brake / Chocks", expected: "SET", check: (s) => s.parking_brake || lv(s, "S_MIP_PARKING_BRAKE") >= 1 || lv(s, "FSDT_GSX_CHOCKS") >= 1 },
-      { id: "sd_eng", label: "Engines Shutdown", expected: "OFF", check: (s) => !s.engines_running },
-      { id: "sd_beacon", label: "Beacon Light", expected: "OFF", check: (s) => !s.beacon_lights_on && lv(s, "S_OH_EXT_LT_BEACON") !== 1 },
-      { id: "sd_belts", label: "Seatbelt Signs", expected: "OFF", check: (s) => !s.seatbelts_on && lv(s, "S_OH_SIGNS") !== 1 },
-      { id: "sd_xpdr", label: "Transponder", expected: "STBY / OFF", check: (s) => (s.transponder_mode ?? 0) <= 1 },
-    ],
-  },
-];
 
 function fmtUtc(iso: string | null): string {
   if (!iso) return "--:--";
@@ -291,12 +175,15 @@ export function TabletEfbView({
   const [ofpSearch, setOfpSearch] = useState("");
   const [showPreflightDetails, setShowPreflightDetails] = useState(false);
 
+  const [checklistType,setChecklistType] = useState('auto');
+  const detectedChecklist=useMemo(()=>chooseChecklist(aircraftChecklists,sim.aircraft_title??'',dispatch?.aircraft?.icao??'',sim.connected||isDemo),[sim.aircraft_title,sim.connected,isDemo,dispatch?.aircraft?.icao]);
+  const checklist=aircraftChecklists.find(c=>c.id===checklistType)??detectedChecklist.checklist;
+  const checklistSource=checklistType==='auto'?detectedChecklist.source:'Manually selected aircraft';
+  const manualScope=checklistScope(dispatch?.flight_id,dispatch?.bid_id,dispatch?.aircraft?.registration,checklist.id,sim.aircraft_title??'',sim.simulator);
   const activeChecklist = useMemo(() => {
-    if (selectedChecklist) {
-      return CHECKLISTS.find((c) => c.id === selectedChecklist) ?? CHECKLISTS[0];
-    }
-    return CHECKLISTS.find((c) => c.phases.includes(phase)) ?? CHECKLISTS[0];
-  }, [selectedChecklist, phase]);
+    if (selectedChecklist) return checklist.groups.find(c=>c.id===selectedChecklist)??checklist.groups[0];
+    return checklist.groups.find(c=>c.phases.includes(phase))??checklist.groups[0];
+  }, [selectedChecklist, phase,checklist]);
 
   const progress = useMemo(() => {
     if (
@@ -873,9 +760,10 @@ export function TabletEfbView({
         {/* 4. AUTO L-VAR CHECKLIST STAGE */}
         {stage === "checklist" && (
           <div className="efb-summary efb-checklist-page">
-            <header className="workspace-page-heading"><h1>Checklists</h1><p>Follow each phase. Aircraft readings and manual checks stay distinct.</p></header>
+            <header className="workspace-page-heading"><h1>{checklist.name}</h1><p>{checklistSource} · Simulation flow; review against your add-on procedures.</p></header>
+            <label className="checklist-aircraft-choice">Aircraft checklist<select aria-label="Aircraft checklist" value={checklistType} onChange={event=>{setChecklistType(event.target.value);setSelectedChecklist(null);}}><option value="auto">Automatic — {detectedChecklist.checklist.name}</option>{aircraftChecklists.map(c=><option key={c.id} value={c.id}>{c.icao==='ZZZZ'?'Generic':c.icao} · {c.name}</option>)}</select></label>
             <div className="phase-pills">
-              {CHECKLISTS.map((c) => (
+              {checklist.groups.map((c) => (
                 <button
                   key={c.id}
                   type="button"
@@ -894,7 +782,7 @@ export function TabletEfbView({
                 className="btn btn-secondary"
                 style={{ height: 30, minHeight: 30, padding: "0 10px", fontSize: 11 }}
                 onClick={() => {
-                  setManual({});
+                  setManual(previous=>Object.fromEntries(Object.entries(previous).filter(([key])=>!key.startsWith(manualScope+'|'))));
                   setSelectedChecklist(null);
                 }}
               >
@@ -903,16 +791,17 @@ export function TabletEfbView({
             </div>
             <div className="stack" style={{ gap: 8 }}>
               {activeChecklist.items.map((item) => {
-                const autoOk = (sim.connected || isDemo) && item.check(sim, departureMetrics);
-                const hasManual = typeof manual[item.id] === "boolean";
-                const done = hasManual ? manual[item.id] : autoOk;
+                const reading=checklistReading(item,sim,isDemo),autoOk=reading===true;
+                const manualKey=manualScope+'|'+activeChecklist.id+'.'+item.id;
+                const hasManual = typeof manual[manualKey] === "boolean";
+                const done = hasManual ? manual[manualKey] : autoOk;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     className={`cl-row ${done ? "done" : ""}`}
                     aria-pressed={done}
-                    onClick={() => setManual((prev) => ({ ...prev, [item.id]: !done }))}
+                    onClick={() => setManual((prev) => ({ ...prev, [manualKey]: !done }))}
                   >
                     <span className="cl-box">{done && <Check size={14} strokeWidth={3} />}</span>
                     <span style={{ flex: 1, textAlign: "left" }}>
@@ -922,7 +811,7 @@ export function TabletEfbView({
                           ? "Manual override (tap to toggle)"
                           : autoOk
                             ? isDemo ? "Demo aircraft reading" : "Auto-verified from live aircraft telemetry"
-                            : "Awaiting aircraft state or tap to check"}
+                            : !item.condition ? "Manual confirmation" : reading===null ? "Telemetry not available — confirm manually" : "Aircraft state does not match"}
                       </span>
                     </span>
                     <span className="row" style={{ flex: "0 0 auto", alignItems: "center", gap: 6 }}>

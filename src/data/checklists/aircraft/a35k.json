@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "a35k",
+  "icao": "A35K",
+  "name": "Airbus A350-1000",
+  "template": "airbus",
+  "titleAliases": [
+    "A35K",
+    "A350-1000"
+  ],
+  "overrides": {}
+}

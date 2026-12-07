@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "p28r",
+  "icao": "P28R",
+  "name": "Piper PA-28 Arrow",
+  "template": "piston-retractable",
+  "titleAliases": [
+    "P28R",
+    "pa-28 arrow",
+    "Piper PA-28 Arrow"
+  ],
+  "overrides": {}
+}

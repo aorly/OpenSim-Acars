@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "tbm9",
+  "icao": "TBM9",
+  "name": "TBM 900 / 930",
+  "template": "turboprop",
+  "titleAliases": [
+    "TBM9",
+    "tbm 930",
+    "tbm930",
+    "tbm 900"
+  ],
+  "overrides": {}
+}

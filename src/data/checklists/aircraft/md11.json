@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "md11",
+  "icao": "MD11",
+  "name": "McDonnell Douglas MD11",
+  "template": "md",
+  "titleAliases": [
+    "MD11",
+    "MD-11"
+  ],
+  "overrides": {
+    "before_taxi.engines": {
+      "id": "engines",
+      "label": "All three engines / system indications",
+      "expected": "STABLE"
+    }
+  }
+}

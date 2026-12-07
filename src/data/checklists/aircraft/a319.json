@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "a319",
+  "icao": "A319",
+  "name": "Airbus A319",
+  "template": "airbus",
+  "titleAliases": [
+    "A319"
+  ],
+  "overrides": {}
+}
