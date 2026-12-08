@@ -6,7 +6,12 @@ const {outputText}=ts.transpileModule(fs.readFileSync(new URL('../src/services/p
 const {defaultPreferences,preferencesKey,credentialsKey,loadPreferences,savePreferences,loadConnection,saveConnection,normalizeApiUrl,verifyAndSaveConnection}=await import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
 function memory(){const data=new Map();return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k),data};}
 test('preferences survive restart and remain independent of the installed app version',()=>{
- const store=memory();const settings={...defaultPreferences,theme:'light',autoStart:true,autoFile:true,audioEnabled:false,simProvider:'xplane',discordRpcEnabled:false,sceneryFolder:'D:/Scenery',showMap:false,tabletMode:false,alwaysOnTop:true,rememberKey:false};savePreferences(store,settings);assert.deepEqual(loadPreferences(store),settings);assert.equal(preferencesKey,'opensim_acars_preferences_v1');assert.equal(store.data.size,1);
+ const store=memory();const settings={...defaultPreferences,theme:'light',autoStart:true,autoFile:true,audioEnabled:false,simProvider:'xplane',discordRpcEnabled:false,sceneryFolder:'D:/Scenery',alwaysOnTop:true,rememberKey:false};savePreferences(store,settings);assert.deepEqual(loadPreferences(store),settings);assert.equal(preferencesKey,'opensim_acars_preferences_v1');assert.equal(store.data.size,1);
+});
+test('legacy compact settings are ignored without losing other preferences',()=>{
+ const store=memory();
+ store.setItem(preferencesKey,JSON.stringify({tabletMode:false,showMap:true,alwaysOnTop:true,theme:'light'}));
+ assert.deepEqual(loadPreferences(store),{...defaultPreferences,alwaysOnTop:true,theme:'light'});
 });
 test('missing, corrupt and wrong-type values recover with safe defaults',()=>{
  const store=memory();assert.deepEqual(loadPreferences(store),defaultPreferences);store.setItem(preferencesKey,'{broken');assert.deepEqual(loadPreferences(store),defaultPreferences);store.setItem(preferencesKey,JSON.stringify({theme:'neon',autoStart:'true',simProvider:'other',sceneryFolder:3,audioEnabled:false}));assert.deepEqual(loadPreferences(store),{...defaultPreferences,audioEnabled:false});

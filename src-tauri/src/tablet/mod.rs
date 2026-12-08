@@ -22,6 +22,7 @@ pub struct TabletServerManager {
     running: Arc<AtomicBool>,
     port: Mutex<u16>,
     state_json: Arc<Mutex<String>>,
+    ground_json: Arc<Mutex<String>>,
 }
 
 impl Default for TabletServerManager {
@@ -30,6 +31,7 @@ impl Default for TabletServerManager {
             running: Arc::new(AtomicBool::new(false)),
             port: Mutex::new(17890),
             state_json: Arc::new(Mutex::new("{}".to_string())),
+            ground_json: Arc::new(Mutex::new("{}".to_string())),
         }
     }
 }
@@ -48,6 +50,12 @@ impl TabletServerManager {
 
     pub fn push_state(&self, json: String) {
         if let Ok(mut guard) = self.state_json.lock() {
+            *guard = json;
+        }
+    }
+
+    pub fn push_ground(&self, json: String) {
+        if let Ok(mut guard) = self.ground_json.lock() {
             *guard = json;
         }
     }
@@ -75,14 +83,16 @@ impl TabletServerManager {
 
         let running = Arc::clone(&self.running);
         let state_json = Arc::clone(&self.state_json);
+        let ground_json = Arc::clone(&self.ground_json);
 
         thread::spawn(move || {
             while running.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let state_ref = Arc::clone(&state_json);
+                        let ground_ref = Arc::clone(&ground_json);
                         thread::spawn(move || {
-                            handle_connection(stream, &state_ref);
+                            handle_connection(stream, &state_ref, &ground_ref);
                         });
                     }
                     Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -100,11 +110,12 @@ impl TabletServerManager {
 
     pub fn stop(&self) -> TabletServerInfo {
         self.running.store(false, Ordering::Relaxed);
+        self.push_ground("{}".to_string());
         self.info()
     }
 }
 
-fn handle_connection(mut stream: TcpStream, state_json: &Arc<Mutex<String>>) {
+fn handle_connection(mut stream: TcpStream, state_json: &Mutex<String>, ground_json: &Mutex<String>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
 
@@ -128,8 +139,15 @@ fn handle_connection(mut stream: TcpStream, state_json: &Arc<Mutex<String>>) {
         "/" | "/index.html" => {
             write_response(&mut stream, "200 OK", "text/html; charset=utf-8", TABLET_HTML.as_bytes());
         }
-        "/api/state" => {
-            let body = state_json
+        "/tablet.js" => write_response(&mut stream, "200 OK", "text/javascript; charset=utf-8",
+            include_bytes!(concat!(env!("OUT_DIR"), "/tablet/tablet.js"))),
+        "/tablet.css" => write_response(&mut stream, "200 OK", "text/css; charset=utf-8",
+            include_bytes!(concat!(env!("OUT_DIR"), "/tablet/tablet.css"))),
+        "/map-worker.js" => write_response(&mut stream, "200 OK", "text/javascript; charset=utf-8",
+            include_bytes!(concat!(env!("OUT_DIR"), "/tablet/map-worker.js"))),
+        "/api/state" | "/api/ground" => {
+            let source = if path == "/api/state" { state_json } else { ground_json };
+            let body = source
                 .lock()
                 .map(|g| g.clone())
                 .unwrap_or_else(|_| "{}".to_string());
@@ -146,7 +164,7 @@ fn handle_connection(mut stream: TcpStream, state_json: &Arc<Mutex<String>>) {
 
 fn write_response(stream: &mut TcpStream, status: &str, content_type: &str, body: &[u8]) {
     let header = format!(
-        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         status,
         content_type,
         body.len()

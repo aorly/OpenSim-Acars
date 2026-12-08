@@ -8,7 +8,16 @@ import type {
   StandInfo,
 } from "../types/acars";
 
+export interface ClearanceNav {
+  icao:string; cycle:string|null;
+  runways?: {name:string}[];
+  sids?: {name:string;runway_name?:string|null}[];
+  stars?: {name:string;runway_name?:string|null}[];
+  approaches?: {type:string;arinc_name:string|null;runway_name?:string|null}[];
+  fixes?: {ident:string;kind:string;region:string;lat:number;lon:number}[];
+}
 export interface BackendAdapter {
+  clearanceNav?(icao:string,fix?:string):Promise<ClearanceNav>;
   bootstrap(): Promise<BootstrapResponse>;
   getRules(): Promise<RuleManifest>;
   getActiveDispatch(): Promise<{ dispatch: ActiveDispatch | null; site_dispatch_url?: string }>;
@@ -251,6 +260,17 @@ export class JgoApiAdapter implements BackendAdapter {
         site_dispatch_url: `${this.siteBase}/flights/bids`,
       },
     };
+  }
+
+  async clearanceNav(icao:string,fix?:string):Promise<ClearanceNav> {
+    const query=new URLSearchParams({icao});
+    if(fix) query.set('fix',fix);
+    const {data}=await this.rawRequest<ClearanceNav>(this.acarsBase+'/airac/clearance?'+query);
+    if(data?.icao!==icao || !(fix ? Array.isArray(data.fixes) :
+      [data.runways,data.sids,data.stars,data.approaches].every(Array.isArray))) {
+      throw new Error('Invalid AIRAC response');
+    }
+    return data;
   }
 
   async getNearestStand(icao: string, lat: number, lon: number): Promise<StandInfo | null> {

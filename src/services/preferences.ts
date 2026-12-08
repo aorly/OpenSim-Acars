@@ -1,9 +1,9 @@
 export interface Preferences {
- theme:"dark"|"light";autoStart:boolean;autoFile:boolean;audioEnabled:boolean;simProvider:"msfs"|"xplane";discordRpcEnabled:boolean;sceneryFolder:string;showMap:boolean;tabletMode:boolean;alwaysOnTop:boolean;rememberKey:boolean;
+ theme:"dark"|"light";autoStart:boolean;autoFile:boolean;audioEnabled:boolean;simProvider:"msfs"|"xplane";discordRpcEnabled:boolean;sceneryFolder:string;alwaysOnTop:boolean;rememberKey:boolean;
 }
 export const preferencesKey="opensim_acars_preferences_v1";
 export const credentialsKey="jgo_acars_creds_v1";
-export const defaultPreferences:Preferences={theme:"dark",autoStart:false,autoFile:false,audioEnabled:true,simProvider:"msfs",discordRpcEnabled:true,sceneryFolder:"",showMap:true,tabletMode:true,alwaysOnTop:false,rememberKey:true};
+export const defaultPreferences:Preferences={theme:"dark",autoStart:false,autoFile:false,audioEnabled:true,simProvider:"msfs",discordRpcEnabled:true,sceneryFolder:"",alwaysOnTop:false,rememberKey:true};
 type StorageReader=Pick<Storage,"getItem">;
 export function loadPreferences(storage:StorageReader):Preferences {
  try {const value=JSON.parse(storage.getItem(preferencesKey)??"null");const result={...defaultPreferences};if(!value||typeof value!=="object")return result;

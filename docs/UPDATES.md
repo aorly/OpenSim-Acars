@@ -1,8 +1,13 @@
-## Unreleased — flight recovery and debrief evidence (7 December 2026)
+## v0.3.0 — 8 December 2026
 
-Implemented locally after the owner's selection of improvements 3 and 6. This is not a new public version: v0.2.11 release assets/tag and the running executable remain untouched. Publish only after a new owner instruction and version bump.
+- Unified tablet workspace on Windows and in the LAN browser. Pair a tablet using the QR code in settings. Compact and mini modes have been retired.
+- Phase-aware ATC notes autosave on each device. Incomplete edits are retained separately from valid targets.
+- Use flight plan suggestions and available airport data to select procedures, gates and taxiways. Preview suggested taxi paths or highlight a saved route on the airport map.
+- Flight recovery now includes upload receipts and retries. Replay shows recorded evidence for rule events.
 
-Flight recovery is available from the shared toolbar in EFB/compact modes. It distinguishes an interrupted flight from a frozen upload, retains upload attempts and specific errors, and retries the same report/payload without starting simulator tracking. The last 20 receipts are scoped to airline/pilot/demo. A verified report ID and detailed-recording acknowledgement are required; the receipt is saved before local cleanup, so interrupted cleanup does not refile. Unknown older pilot identity is labelled rather than inferred. Journal corruption and browser storage failures are preserved and surfaced; native previous-checkpoint recovery remains supported. No discard shortcut clears a flight without the existing flight workflow.
+Taxi paths are simulator references only. Verify instructions, crossings and restrictions with ATC. Airport coverage depends on the airline server and recorded scenery.
+
+Flight recovery is available from the shared toolbar in tablet mode. It distinguishes an interrupted flight from a frozen upload, retains upload attempts and specific errors, and retries the same report/payload without starting simulator tracking. The last 20 receipts are scoped to airline/pilot/demo. A verified report ID and detailed-recording acknowledgement are required; the receipt is saved before local cleanup, so interrupted cleanup does not refile. Unknown older pilot identity is labelled rather than inferred. Journal corruption and browser storage failures are preserved and surfaced; native previous-checkpoint recovery remains supported. No discard shortcut clears a flight without the existing flight workflow.
 
 New rule events retain immutable manifest version/hash, original conditions, available readings/source and observed duration. Historical events do not borrow today's thresholds. Replay event selection seeks the recorded time and displays conditions, score impact and source; supported numeric trace columns get a ±60-second plot with the original threshold. Missing readings, unsupported columns and gaps stay explicit. Sampled timing does not establish a continuous match. Existing rule matching, points and severity are unchanged. The website receiver already stores complete rule_events; no website deployment was made for this batch.
 

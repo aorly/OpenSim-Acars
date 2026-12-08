@@ -83,6 +83,11 @@ fn tablet_server_info(state: State<AppState>) -> TabletServerInfo {
 }
 
 #[tauri::command]
+fn tablet_push_ground(ground_json: String, state: State<AppState>) {
+    state.tablet.push_ground(ground_json);
+}
+
+#[tauri::command]
 fn tablet_push_state(state_json: String, state: State<AppState>) {
     state.tablet.push_state(state_json);
 }
@@ -109,26 +114,6 @@ fn force_close_app(app: tauri::AppHandle) {
 #[tauri::command]
 fn set_always_on_top(enabled: bool, window: tauri::WebviewWindow) -> Result<(), String> {
     window.set_always_on_top(enabled).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn set_window_compact(compact: bool, window: tauri::WebviewWindow) -> Result<(), String> {
-    let size = if compact {
-        tauri::LogicalSize::new(560.0, 128.0)
-    } else {
-        tauri::LogicalSize::new(560.0, 840.0)
-    };
-    window.set_size(size).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn set_window_mode(mode: String, window: tauri::WebviewWindow) -> Result<(), String> {
-    let size = match mode.as_str() {
-        "mini" => tauri::LogicalSize::new(560.0, 128.0),
-        "tablet" => tauri::LogicalSize::new(1280.0, 840.0),
-        _ => tauri::LogicalSize::new(560.0, 840.0),
-    };
-    window.set_size(size).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -270,8 +255,6 @@ pub fn run() {
             hide_to_tray,
             force_close_app,
             set_always_on_top,
-            set_window_compact,
-            set_window_mode,
             open_external_url,
             get_sim_snapshot,
             detect_scenery_folders,
@@ -284,6 +267,7 @@ pub fn run() {
             tablet_start_server,
             tablet_stop_server,
             tablet_server_info,
+            tablet_push_ground,
             tablet_push_state
         ])
         .run(tauri::generate_context!())

@@ -1,6 +1,6 @@
 {
   "name": "opensim-acars",
-  "version": "0.2.11",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,6 +15,7 @@
     "lucide-react": "^0.468.0",
     "maplibre-gl": "^6.20.0",
     "pmtiles": "^4.5.0",
+    "qrcode.react": "^4.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

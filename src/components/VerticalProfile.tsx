@@ -149,8 +149,8 @@ export function VerticalProfile({ dispatch, sim,isDemo=false }: VerticalProfileP
             <stop offset="100%" stopColor="#3c2b1d" stopOpacity="0.95" />
           </linearGradient>
           <linearGradient id={`${gradientId}-plan-fill`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#7056e8" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#7056e8" stopOpacity="0.02" />
+            <stop offset="0%" stopColor="var(--highlight)" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="var(--highlight)" stopOpacity="0.02" />
           </linearGradient>
         </defs>
 

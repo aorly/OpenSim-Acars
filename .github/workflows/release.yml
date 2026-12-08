@@ -44,18 +44,12 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
           releaseBody: |
-            A more complete flight workspace, with the map rendering fix included.
+            - Unified tablet workspace on Windows and in the LAN browser. Pair a tablet using the QR code in settings. Compact and mini modes have been retired.
+            - Phase-aware ATC notes autosave on each device. Incomplete edits are retained separately from valid targets.
+            - Use flight plan suggestions and available airport data to select procedures, gates and taxiways. Preview suggested taxi paths or highlight a saved route on the airport map.
+            - Flight recovery now includes upload receipts and retries. Replay shows recorded evidence for rule events.
 
-            - Fixed the bundled MapLibre worker that caused blank Windows maps. Planned routes load independently of basemap tile availability, with visible resource errors and retry.
-            - Fixed late SimBrief loading: compatible missing documents can arrive after dispatch or tracking starts without changing the recorded flight.
-            - Local flight replay synchronizes the recorded map position, true altitude, groundspeed, configuration and rule events. Gaps and missing readings remain explicit.
-            - SimBrief revision comparison shows route, runway, altitude and fuel changes before acceptance. Active recordings cannot replace their selected OFP.
-            - Airport ground views use authenticated recorded taxiways, stands and runway geometry where the airline endpoint is available, with source/date and layer switches. Source scenery may differ from your simulator. No taxi clearance or automatic taxi routing is provided.
-            - Phase-aware shortcuts and separate connection-health states with targeted retries.
-            - Saved flight packs and PDF/image attachments, persistent manual checklist progress, a clearance notebook, arrival setup, landing review and privacy-limited support export.
-            - A denser 1280 × 840 EFB frame, compact horizontal navigation and retained compact/mini modes.
-
-            Existing aircraft checklists, weather layers, read-only simulator integration and saved preferences are retained. Automatic checklist readings require actual available telemetry; missing aircraft-specific values remain manual. Weather is external forecast/advisory data, not simulator weather.
+            Taxi paths are simulator references only. Verify instructions, crossings and restrictions with ATC. Airport coverage depends on the airline server and recorded scenery.
 
             Signed updates install only at a safe restart. Active, interrupted and unsubmitted recordings prevent installation. Application identity and update-signing key are unchanged. Windows updater signatures are separate from Authenticode/SmartScreen reputation.
 

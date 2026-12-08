@@ -32,15 +32,15 @@ Recorded-flight replay synchronizes the map, altitude/speed profile and configur
 
 ## Key Features
 
-### 1. Three Purpose-Built Display Modes
-| Mode | Window Size | Best For |
-| --- | --- | --- |
-| **Compact Desktop** | `560 × 840` | Everyday flight tracking beside your simulator |
-| **Mini Bar** | `560 × 128` | Ultra-slim always-on-top telemetry strip during cruise |
-| **Tablet EFB Mode** | `1280 × 840` (in-app) & **LAN Browser** (`http://<LAN-IP>:17890`) | Full 5-stage EFB on a second monitor, iPad, or Android tablet (with one-tap **Mini App** fallback) |
+### 1. Tablet EFB
+The desktop app opens at 1280 × 840 and resizes down to 960 × 600. The LAN browser uses the same five-stage tablet layout.
 
 ### 2. Tablet Flight Workspace (In-App & Built-In LAN Server)
-Start the built-in Rust HTTP server from **Preferences → Tablet EFB Browser (LAN)** and open `http://<YOUR-PC-IP>:17890` in Safari or Chrome on any tablet on the same Wi-Fi — no cloud relay or external app required:
+Start the built-in Rust HTTP server from **Settings → Connected services → Tablet EFB Browser (LAN)** and scan the QR code or open the displayed address in Safari or Chrome on any tablet on the same Wi-Fi — no cloud relay or external app required.
+
+The LAN page shares the desktop React screens. Use a trusted network only. Anyone who can reach the LAN server can read the flight plan, telemetry and messages while it runs. The tablet saves manual checklist progress, ATC notes and display preferences in its own browser. Start, cancel, file, replay, company traffic, authenticated AIRAC search, recorded ground geometry and sending messages stay on desktop. Weather and basemap services may require internet access. Rebuild the desktop app after changing the tablet UI. Cargo bundles the tablet with Node and Vite after npm ci.
+
+Desktop and tablet features (availability varies by device):
 
 - **Summary (SimBrief Loadsheet):** Flight #, Aircraft/Registration, Stand, From → To (RWY / SID / STAR / Alternate), STD/STA & ETE, Cruise FL & ISA deviation, **SimBrief Loadsheet & Weights** (`PAX`, `Cargo`, `Payload`, `Est ZFW`, `Est TOW`, `Est LDW`), and **SimBrief Fuel Order** (`Block`, `Trip`, `Taxi`, `Reserve`, `Alternate`, `Takeoff`, `Landing`, `Extra`).
 - **Briefing (Weather, Full OFP & Hoppie):**
@@ -48,7 +48,7 @@ Start the built-in Rust HTTP server from **Preferences → Tablet EFB Browser (L
   - Live **METAR & TAF** (routed via Rust native HTTP to avoid CORS, with SimBrief OFP weather fallback) and a **`Raw` | `Decode`** segmented toggle (wind, visibility, clouds, temp/dewpoint, QNH, category).
   - **Full SimBrief OFP Document** viewer with live line filtering and one-click copy.
 - **Interactive Map + Vertical Flight & Terrain Profile:**
-  - CARTO Dark/Voyager raster basemap (reusing the VA's CARTO key) or PMTiles vector basemap.
+  - Light and dark route maps with a locally bundled MapLibre worker.
   - Guaranteed 60 FPS projected SVG **AIRAC / SimBrief route line**, waypoint dots, SID/STAR highlighting, and live green flown track.
   - **WX Radar** overlay — live global NEXRAD aviation precipitation radar (RainViewer color scheme 6).
   - **Significant weather:** optional SIGMETs, US/Alaska AIRMETs and high-level SIGWX forecasts, with validity/source details and selectable forecast steps. See [coverage and limitations](docs/WEATHER.md).
@@ -84,7 +84,7 @@ Preferences → Aircraft connection shows the detected profile, actual companion
 1. Download the latest Windows installer (`.exe` or `.msi`) from the [Releases](https://github.com/aorly/OpenSim-Acars/releases) page.
 2. Launch **OpenSim ACARS** and paste your **Pilot API Key** from your Virtual Airline profile.
 3. *(Recommended for aircraft/GSX switch telemetry)* Install the [read-only telemetry companion](msfs-bridge/README.md) in your active MSFS `Community` folder and restart MSFS. It checks all configured names for existence; only variables actually supplied by your aircraft/add-ons are recorded. The MobiFlight WASM Module remains a fallback, but its version 1.0.1 listing is limited to the first 1,000 simulator variables.
-4. *(Optional, Tablet EFB)* Open **Preferences (gear icon)** → **Start Tablet Browser Server**, allow Private/Home Wi-Fi access if Windows Firewall prompts, and open the displayed `http://192.168.x.x:17890` URL on your tablet.
+4. *(Optional, Tablet EFB)* Open **Preferences (gear icon)** → **Start Tablet Browser Server**, allow Private/Home Wi-Fi access if Windows Firewall prompts, and scan the QR code with your tablet’s camera. The code is generated locally and includes the assigned port.
 5. *(Optional, Hoppie AOC)* Add your Hoppie logon code in **Preferences** for automatic cockpit loadsheets, arrival gate assignments, D-ATIS, and CPDLC replies.
 
 ## Connection and saved settings

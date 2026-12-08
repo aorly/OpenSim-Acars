@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 8 December 2026
+
+- Unified tablet workspace on Windows and in the LAN browser. Pair a tablet using the QR code in settings. Compact and mini modes have been retired.
+- Phase-aware ATC notes autosave on each device. Incomplete edits are retained separately from valid targets.
+- Use flight plan suggestions and available airport data to select procedures, gates and taxiways. Preview suggested taxi paths or highlight a saved route on the airport map.
+- Flight recovery now includes upload receipts and retries. Replay shows recorded evidence for rule events.
+
+Taxi paths are simulator references only. Verify instructions, crossings and restrictions with ATC. Airport coverage depends on the airline server and recorded scenery.
+
 ## 0.2.11 — 7 December 2026
 
 - Local recorded-flight replay with synchronized position, altitude/speed profiles, configuration readings and event seeking. Missing measurements remain unavailable.

@@ -1,7 +1,7 @@
 import type { StyleSpecification } from "maplibre-gl";
 export const OPEN_MAP_STYLE = "https://tiles.openfreemap.org/styles/positron";
 export function aviationColors(dark: boolean) {
-  return dark ? { land:"#19152d",water:"#0d0a1c",border:"#443959",airport:"#272139",runway:"#9690ad",route:"#c7b9ff",track:"#84c959",waypoint:"#ff8299" }
+  return dark ? { land:"#20354b",water:"#10182c",border:"#455b71",airport:"#303b53",runway:"#a8bbce",route:"#ffbf46",track:"#84c959",waypoint:"#ff8299" }
     : { land:"#f5f4fa",water:"#e0e1ef",border:"#b7b2c9",airport:"#e5e2ef",runway:"#78748a",route:"#230c93",track:"#397624",waypoint:"#b32343" };
 }
 /** Preserve geography/attribution, omit street clutter and label/font requests. */

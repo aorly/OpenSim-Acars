@@ -1,3 +1,5 @@
+import type {GroundLayout} from '../services/groundLayout';
+import type {TaxiMapRoute} from '../services/taxiRoute';
 import {AirportGroundOverlay} from "./AirportGroundOverlay";
 import {nearAirport,validPosition} from "../services/workspaceGuidance";
 import type {MapContact} from "./ConnectionHealth";
@@ -32,6 +34,7 @@ interface FlightMapProps {
   apiBaseUrl?: string;
   apiKey?: string;
   efbMode?: boolean;
+  ground?:Record<string,GroundLayout|null>;workspaceKey?:string;taxiView?:TaxiMapRoute|null;
   groundAirport?:"departure"|"arrival"|null;
   onHealth?:(value:MapContact)=>void;
   onGroundChange?:(value:"departure"|"arrival"|null)=>void;
@@ -94,7 +97,7 @@ export function FlightMap({
   apiBaseUrl = "",
   apiKey = "",
   efbMode = false,
-  groundAirport=null,
+  ground,workspaceKey,taxiView,groundAirport=null,
   onGroundChange,
   onHealth,
   ownPilotId,
@@ -548,7 +551,7 @@ export function FlightMap({
     <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
       {mapNotice&&<div className="map-load-notice" role="status"><span>{mapNotice}</span><button type="button" className="map-pill-btn" onClick={()=>setRetryMap(v=>v+1)}>Retry map</button></div>}
-      {groundAirport?<AirportGroundOverlay map={weatherMap} icao={dispatch[groundAirport].icao} apiBase={apiBaseUrl} apiKey={apiKey} dark={mapDark}/>:false}
+      {groundAirport?<AirportGroundOverlay key={workspaceKey+":"+groundAirport} inbound={groundAirport==="arrival"} workspaceKey={workspaceKey} taxiView={taxiView} provided={ground?.[dispatch[groundAirport].icao]} map={weatherMap} icao={dispatch[groundAirport].icao} apiBase={apiBaseUrl} apiKey={apiKey} dark={mapDark}/>:false}
 
       <RouteLayers map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
       <div className="map-controls-left">{!recorded&&<button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>}
@@ -573,14 +576,14 @@ export function FlightMap({
         >
           {showRadar ? (radarUrl ? "WX Radar" : "WX Radar…") : "WX Radar"}
         </button>
-        <button
+        {apiBaseUrl && <button
           type="button"
           className={`map-pill-btn ${showTraffic ? "active" : ""}`}
           aria-pressed={showTraffic}
           onClick={() => setShowTraffic((t) => !t)}
         >
           Company{showTraffic && traffic.length > 0 ? ` (${traffic.length})` : ""}
-        </button></>}
+        </button>}</>}
         <button
           type="button"
           className="map-pill-btn"
