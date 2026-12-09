@@ -17,7 +17,9 @@ The following changes were made after the baseline review. The published v0.3.0 
 | Connection pressure | The tablet listener admits up to 16 concurrent handlers, bounds headers and clearance payloads, and enforces a 15-second deadline across the TLS connection. |
 | Release signing | GitHub Actions dependencies are pinned. The signing workflow checks the tag version and default-branch ancestry, disables persisted checkout credentials and targets the release environment. Repository-side protection and secret access are separate deployment controls. |
 
-A local TLS connection test checks certificate identity and denies unpaired flight-data access. Request-handler tests cover one-use invitations, separate viewer/editor permissions and revocation. An isolated Windows Credential Manager fixture checks save, read and delete. AIRAC regression tests cover credential scope, digest failure, size and invalid geometry. Physical iPad trust setup, simulator responsiveness under sustained load and production release environment enforcement require separate validation.
+A local TLS connection test checks certificate identity and denies unpaired flight-data access. Request-handler tests cover one-use invitations, separate viewer/editor permissions and revocation. An isolated Windows Credential Manager fixture checks save, read and delete. AIRAC regression tests cover credential scope, digest failure, size and invalid geometry. Physical iPad trust setup and simulator responsiveness under sustained load still need validation.
+
+On 9 December 2026, GitHub confirmed active rules for v* tags. Only repository administrators can create them. A separate rule blocks tag updates and deletion with no bypass actors. The release environment admits v* tags and requires approval by the repository owner, who can approve their own release. Administrator bypass is disabled. Both signing secrets are scoped to that environment and their repository-wide copies were removed. The next authorized release will exercise this approval and signing path end to end.
 
 ## Baseline findings and closure criteria
 

@@ -1,6 +1,6 @@
 ## v0.3.1 security update — 9 December 2026
 
-This release follows v0.3.0. It adds HTTPS tablet pairing with revocable permissions, a shell-free Windows link opener, validated AIRAC downloads, Windows credential storage, scoped native HTTP and a production CSP. Release actions are pinned to commit SHAs. The signing job requires a version-matched tag on the default branch and uses the GitHub **release** environment. The environment and tag protection rules must also be enforced in GitHub settings. See [verification and deployment status](../SECURITY.md).
+This release follows v0.3.0. It adds HTTPS tablet pairing with revocable permissions, a shell-free Windows link opener, validated AIRAC downloads, Windows credential storage, scoped native HTTP and a production CSP. Release actions are pinned to commit SHAs. The signing job requires a version-matched tag on the default branch and uses the GitHub **release** environment. A repository administrator creates the v* tag. The owner then reviews the tagged commit and release workflow in GitHub Actions and approves the release deployment to unlock signing. Published version tags are protected against updates and deletion. See [verification and deployment status](../SECURITY.md).
 
 ## v0.3.0 — 8 December 2026
 
