@@ -36,3 +36,10 @@ export async function submitSavedRecording({session,account,storage,save,send,cl
   throw error;
  }
 }
+
+export function debriefLink(apiBase:string,pirepId:string,supplied:string){
+  const host=new URL(apiBase).hostname;
+  if(host==='jetsgoportugal.pt' || host==='www.jetsgoportugal.pt')
+    return 'https://www.jetsgoportugal.pt/explore-preview/report/'+encodeURIComponent(pirepId);
+  return supplied;
+}

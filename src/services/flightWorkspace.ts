@@ -30,8 +30,8 @@ export function clearanceStage(phase: FlightPhase) { return stageForPhase[phase]
 export function clearanceScope(scope: string, stage: ClearanceStage | 'legacy') {
   return stage === 'legacy' ? scope : scope + ':' + stage;
 }
-export interface Clearance {taxiOrigin:string;taxiDetail:string;approach:string;direct:string;instruction:string;altitude:string;altitudeUnit:'ft'|'FL';heading:string;speed:string;squawk:string;frequency:string;runway:string;notes:string;savedAt:string}
-export const emptyClearance:Clearance={taxiOrigin:'',taxiDetail:'',approach:'',direct:'',instruction:'',altitude:'',altitudeUnit:'ft',heading:'',speed:'',squawk:'',frequency:'',runway:'',notes:'',savedAt:''};
+export interface Clearance {holdShort:string;taxiOrigin:string;taxiDetail:string;approach:string;direct:string;instruction:string;altitude:string;altitudeUnit:'ft'|'FL';heading:string;speed:string;squawk:string;frequency:string;runway:string;notes:string;savedAt:string}
+export const emptyClearance:Clearance={holdShort:'',taxiOrigin:'',taxiDetail:'',approach:'',direct:'',instruction:'',altitude:'',altitudeUnit:'ft',heading:'',speed:'',squawk:'',frequency:'',runway:'',notes:'',savedAt:''};
 export function validateClearance(value:Clearance):Record<string,string>{
  const e:Record<string,string>={},numeric=(key:'altitude'|'heading'|'speed'|'frequency',min:number,max:number,decimals=false)=>{const s=value[key].trim();if(s&&(!(decimals?/^\d{3}(?:\.\d{1,3})?$/.test(s):/^\d+$/.test(s))||!Number.isFinite(Number(s))||Number(s)<min||Number(s)>max))e[key]=`Use ${min}–${max}${decimals?' MHz':''}.`;};
  numeric('altitude',0,value.altitudeUnit==='FL'?600:60000);numeric('heading',0,360);numeric('speed',0,600);numeric('frequency',118,136.99,true);

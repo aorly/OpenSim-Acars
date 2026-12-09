@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 const {outputText}=ts.transpileModule(fs.readFileSync(new URL('../src/services/taxiRoute.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
-const {taxiNetwork,suggestTaxi}=await import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
+const {taxiNetwork,suggestTaxi,taxiProgress}=await import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
 const line=(name,...coordinates)=>({properties:{name},geometry:{type:'LineString',coordinates}});
 const stand=(name,coordinates)=>({properties:{name},geometry:{type:'Point',coordinates}});
 const layers={
@@ -42,4 +42,14 @@ test('map follows entered taxiways, including a longer connected alternative, in
  assert.equal(suggestTaxi(net,false,'G 12','02',null,'B A').coordinates,undefined);
  assert.equal(suggestTaxi(net,false,'G 12','02',null,'A Z').coordinates,undefined);
  assert.deepEqual(suggestTaxi(net,true,'G 12','',[.006,0],'C A').names,['C','A']);
+});
+
+test('taxi progress identifies the current segment and next turn and suppresses ambiguous positions',()=>{
+  const path=suggestTaxi(net,false,'G 12','02',null,'A C');
+  const progress=taxiProgress(net,path,[.002,0]);
+  assert.equal(progress.current,'A');assert.equal(progress.next,'C');assert.equal(progress.turn,'Left');
+  assert.equal(taxiProgress(net,path,[.003,0]),null);
+  const parallel=taxiNetwork({layers:{...layers,taxiways:[...layers.taxiways,line('D',[.001,.00002],[.003,.00002])]}});
+  assert.equal(taxiProgress(parallel,path,[.002,.00001]),null);
+  assert.equal(taxiProgress(net,path,[5,5]),null);
 });

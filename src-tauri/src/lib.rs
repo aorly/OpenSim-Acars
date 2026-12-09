@@ -1,3 +1,5 @@
+mod datis;
+mod security;
 pub mod discord;
 pub mod flight;
 pub mod scenery;
@@ -38,25 +40,7 @@ struct NativeHttpResponse {
 
 #[tauri::command]
 async fn native_http_request(req: NativeHttpRequest) -> Result<NativeHttpResponse, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("OpenSim-ACARS/0.2.0 (+https://github.com/aorly/OpenSim-Acars)")
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
-
-    let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|e| e.to_string())?;
-    let mut builder = client.request(method, &req.url);
-    for (k, v) in req.headers {
-        builder = builder.header(&k, &v);
-    }
-    if let Some(body) = req.body {
-        builder = builder.body(body);
-    }
-
-    let resp = builder.send().await.map_err(|e| e.to_string())?;
-    let status = resp.status().as_u16();
-    let body = resp.text().await.map_err(|e| e.to_string())?;
-    Ok(NativeHttpResponse { status, body })
+    security::http(req).await
 }
 
 struct AppState {
@@ -73,6 +57,10 @@ fn tablet_start_server(port: Option<u16>, state: State<AppState>) -> Result<Tabl
 }
 
 #[tauri::command]
+fn tablet_revoke(device:String,state:State<AppState>)->TabletServerInfo{state.tablet.revoke(&device)}
+#[tauri::command]
+fn tablet_invite(edit:bool,state:State<AppState>)->Result<TabletServerInfo,String>{state.tablet.invite(edit)}
+#[tauri::command]
 fn tablet_stop_server(state: State<AppState>) -> TabletServerInfo {
     state.tablet.stop()
 }
@@ -82,6 +70,10 @@ fn tablet_server_info(state: State<AppState>) -> TabletServerInfo {
     state.tablet.info()
 }
 
+#[tauri::command]
+fn tablet_clearances(token:String,fields:tablet::Fields,state:State<AppState>)->Result<tablet::Fields,String>{
+    state.tablet.exchange(token,fields)
+}
 #[tauri::command]
 fn tablet_push_ground(ground_json: String, state: State<AppState>) {
     state.tablet.push_ground(ground_json);
@@ -118,21 +110,7 @@ fn set_always_on_top(enabled: bool, window: tauri::WebviewWindow) -> Result<(), 
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return Err("Only http/https URLs are allowed".to_string());
-    }
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &url])
-            .spawn()
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = url;
-    }
-    Ok(())
+    security::open_link(&url)
 }
 
 #[tauri::command]
@@ -242,6 +220,10 @@ pub fn run() {
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             native_http_request,
+            security::approve_airline,
+            security::secret_read,
+            security::secret_write,
+            datis::network_presence,
             support::export_support_package,
             set_flight_active,
             reserve_flight_start,
@@ -265,8 +247,11 @@ pub fn run() {
             discord_update_presence,
             discord_clear_presence,
             tablet_start_server,
+            tablet_revoke,
+            tablet_invite,
             tablet_stop_server,
             tablet_server_info,
+            tablet_clearances,
             tablet_push_ground,
             tablet_push_state
         ])

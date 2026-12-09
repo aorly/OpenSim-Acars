@@ -1,3 +1,4 @@
+import {recordClearanceEdit} from '../services/clearanceSync';
 import type {GroundLayout} from "../services/groundLayout";
 import {TaxiPlanner} from "./TaxiPlanner";
 import type {BackendAdapter, ClearanceNav} from "../services/acarsApi";
@@ -55,7 +56,7 @@ export function AtcClearanceCard({ground,retryGround,open,scope,phase,dispatch,a
         onClick={()=>setManual(id===live ? null : id as Page)}>{label}</button>)}
     </div>
     {editing && live!==page && <p role="status">Now in {clearanceStages[live]}. Retry or undo edits to switch stages.</p>}
-    <ClearanceSheet onClose={onClose} ground={ground} retryGround={retryGround} open={open} key={page} dispatch={dispatch} adapter={open && !demo ? adapter : null} storageScope={clearanceScope(scope,page)} page={page}
+    <ClearanceSheet scope={scope} onClose={onClose} ground={ground} retryGround={retryGround} open={open} key={page} dispatch={dispatch} adapter={open && !demo ? adapter : null} storageScope={clearanceScope(scope,page)} page={page}
       sim={sim} demo={demo} compare={open && page===live} onEdit={dirty=>setEditing(dirty ? page : null)}/>
   </aside>;
 }
@@ -77,7 +78,7 @@ function useNav(adapter:BackendAdapter|null,icao:string,fix?:string) {
   return {result,failed};
 }
 
-function ClearanceSheet({onClose,ground,retryGround,open,storageScope,page,sim,demo,compare,onEdit,dispatch,adapter}:Pick<Props,'onClose'|'dispatch'|'adapter'|'ground'|'retryGround'|'open'> & {
+function ClearanceSheet({scope,onClose,ground,retryGround,open,storageScope,page,sim,demo,compare,onEdit,dispatch,adapter}:Pick<Props,'scope'|'onClose'|'dispatch'|'adapter'|'ground'|'retryGround'|'open'> & {
   storageScope:string; page:Page; sim:SimSnapshot; demo:boolean; compare:boolean; onEdit:(dirty:boolean)=>void
 }) {
   const [loaded] = useState(()=>{
@@ -89,6 +90,18 @@ function ClearanceSheet({onClose,ground,retryGround,open,storageScope,page,sim,d
   const [errors,setErrors]=useState(()=>validateClearance(loaded.draft));
   const [notice,setNotice]=useState(loaded.error);
   const [reset,setReset]=useState(false);
+  const [syncStatus,setSyncStatus]=useState('');
+  useEffect(()=>{
+    const received=(event:Event)=>{
+      if((event as CustomEvent).detail!==storageScope)return;
+      const next=clearanceState(localStorage,storageScope);
+      setActive(next.value);setDraft(next.draft);setErrors(validateClearance(next.draft));
+    };
+    const status=(event:Event)=>setSyncStatus((event as CustomEvent<string>).detail);
+    window.addEventListener('clearance-received',received);
+    window.addEventListener('clearance-sync-status',status);
+    return ()=>{window.removeEventListener('clearance-received',received);window.removeEventListener('clearance-sync-status',status);};
+  },[storageScope]);
   const plan=pages[page];
   const rows=compare ? clearanceComparison(active,sim) : [];
   function update(value:Clearance) {
@@ -96,6 +109,7 @@ function ClearanceSheet({onClose,ground,retryGround,open,storageScope,page,sim,d
     setErrors(validateClearance(value));
     try {
       const next=autoSaveClearance(localStorage,storageScope,active,value);
+      recordClearanceEdit(scope,page,draft,next.draft);
       setActive(next.value);
       setDraft(next.draft);
       setNotice('');
@@ -192,6 +206,6 @@ function ClearanceSheet({onClose,ground,retryGround,open,storageScope,page,sim,d
       {rows.map(row=><div className="clearance-comparison" key={row.label}><strong>{row.label}</strong>
         <span className={row.matching===true?'matching':''}>{row.value}{row.matching===true?' · matching':''}</span></div>)}
     </section>}
-    <small>Local notes only. No ATC messages or simulator commands are sent.</small>
+    <small>{syncStatus && syncStatus+' · '}Flight notes. No ATC messages or simulator commands are sent.</small>
   </form>;
 }

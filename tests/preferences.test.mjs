@@ -20,7 +20,7 @@ test('existing saved connection and Hoppie value are read without clearing or re
  const store=memory();store.setItem(credentialsKey,JSON.stringify({apiBaseUrl:'https://airline.test/api/v1/acars',apiKey:'fixture-only-key'}));store.setItem('jgo_acars_hoppie_logon','fixture-only-hoppie');const before=new Map(store.data);assert.equal(loadConnection(store,'https://fallback.test/api',true).apiKey,'fixture-only-key');assert.deepEqual(store.data,before);
 });
 test('forget-key choice preserves URL without persisting or restoring the API key',()=>{
- const store=memory();saveConnection(store,{apiBaseUrl:'https://airline.test',apiKey:'fixture-only-key',rememberKey:true});assert.equal(loadConnection(store,'',true).apiKey,'fixture-only-key');assert.equal(loadConnection(store,'',false).apiKey,'');saveConnection(store,{apiBaseUrl:'https://airline.test',apiKey:'fixture-only-key',rememberKey:false});assert.equal(store.getItem(credentialsKey).includes('fixture-only-key'),false);assert.equal(loadConnection(store,'',false).apiBaseUrl,'https://airline.test/api/v1/acars');
+ const store=memory();saveConnection(store,{apiBaseUrl:'https://airline.test',apiKey:'fixture-only-key',rememberKey:true});assert.equal(loadConnection(store,'',true).apiKey,'');assert.equal(loadConnection(store,'',false).apiKey,'');saveConnection(store,{apiBaseUrl:'https://airline.test',apiKey:'fixture-only-key',rememberKey:false});assert.equal(store.getItem(credentialsKey).includes('fixture-only-key'),false);assert.equal(loadConnection(store,'',false).apiBaseUrl,'https://airline.test/api/v1/acars');
 });
 test('URL normalization supports site URLs, legacy API and custom endpoints',()=>{
  assert.equal(normalizeApiUrl(' https://airline.test/ '),'https://airline.test/api/v1/acars');assert.equal(normalizeApiUrl('https://airline.test/api/'),'https://airline.test/api');assert.equal(normalizeApiUrl('https://airline.test/custom/acars'),'https://airline.test/custom/acars');assert.equal(normalizeApiUrl('http://127.0.0.1:8080/'),'http://127.0.0.1:8080/api/v1/acars');
@@ -36,7 +36,7 @@ test('failed authentication or saved-flight validation keeps the previous creden
  assert.equal(store.getItem(credentialsKey),before);
 });
 test('successful connection is saved only after verification completes',async()=>{
- const store=memory();const connection={apiBaseUrl:'https://airline.test',apiKey:'fixture-only',rememberKey:true};let finish;const pending=verifyAndSaveConnection(store,connection,()=>new Promise(resolve=>{finish=resolve;}));assert.equal(store.getItem(credentialsKey),null);finish({pilot:'fixture'});assert.deepEqual(await pending,{pilot:'fixture'});assert.equal(loadConnection(store,'',true).apiKey,'fixture-only');
+ const store=memory();const connection={apiBaseUrl:'https://airline.test',apiKey:'fixture-only',rememberKey:true};let finish;const pending=verifyAndSaveConnection(store,connection,()=>new Promise(resolve=>{finish=resolve;}));assert.equal(store.getItem(credentialsKey),null);finish({pilot:'fixture'});assert.deepEqual(await pending,{pilot:'fixture'});assert.equal(loadConnection(store,'',true).apiKey,'');
 });
 
 test('application identity stays stable so updates reuse the same saved-settings location',()=>{

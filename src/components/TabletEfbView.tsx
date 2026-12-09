@@ -1,3 +1,4 @@
+import type {AtisReport,AtisNetwork} from '../services/networkAtis';
 import type {GroundLayout} from '../services/groundLayout';
 import type {TaxiMapRoute} from '../services/taxiRoute';
 import { Airframe, Sector } from "./Sector";
@@ -113,7 +114,8 @@ export interface TabletEfbViewProps {
   onRefreshMetars: () => void | Promise<void>;
   hoppieLogon: string;
   onPollHoppie: () => Promise<void>;
-  onRequestDatis: (icao: string) => Promise<void>;
+  atisReports?:AtisReport[];
+  onRequestDatis: (icao: string, source:AtisNetwork|'Auto') => Promise<void>;
   onSendLoadsheetTelex: () => Promise<void>;
   onSendCpdlcReply: (
     atcStation: string,
@@ -169,7 +171,7 @@ export function TabletEfbView({
   onRefreshMetars,
   hoppieLogon,
   onPollHoppie,
-  onRequestDatis,
+  atisReports=[],onRequestDatis,
   onSendLoadsheetTelex,
   onSendCpdlcReply,
   onSendTelex,
@@ -398,9 +400,9 @@ export function TabletEfbView({
                       className="btn btn-primary"
                       style={{ height: 36, minHeight: 36 }}
                       disabled={busy}
-                      onClick={() => setConfirmAction("file")}
+                      onClick={() => submissionState === "failed" ? onFinishFlight() : setConfirmAction("file")}
                     >
-                      {submissionState === "submitting" ? "Sending report…" : "Finish & file report"}
+                      {submissionState === "submitting" ? "Sending report…" : submissionState === "failed" ? "Retry report upload" : "Finish & file report"}
                     </button>
                     <button
                       type="button"
@@ -701,6 +703,8 @@ export function TabletEfbView({
                     <span>Hoppie AOC · CPDLC · D-ATIS</span>
                     <span>{lan ? "Read only" : hoppieLogon.trim() ? "Logon configured" : "Not configured"}</span>
                   </div>
+                  <DatisPanel key={workspaceKey} reports={atisReports} departure={dispatch?.departure.icao} arrival={dispatch?.arrival.icao}
+                    readOnly={!!lan || isDemo} request={onRequestDatis}/>
                   {lan ? <>
                     {hoppieMessages.length===0 && <p>No messages received.</p>}
                     {hoppieMessages.slice(0,15).map((h,i)=><div className="metar-line" key={i}><strong>{h.from} · {h.type}</strong> {h.packet}</div>)}
@@ -721,30 +725,6 @@ export function TabletEfbView({
                         >
                           Poll Inbox
                         </button>
-                        {dispatch?.departure.icao && (
-                          <button
-                            type="button"
-                            className="efb-pill-btn"
-                            onClick={async () => {
-                              await onRequestDatis(dispatch.departure.icao);
-                              setHoppieNotice(`Requested ${dispatch.departure.icao} D-ATIS.`);
-                            }}
-                          >
-                            D-ATIS {dispatch.departure.icao}
-                          </button>
-                        )}
-                        {dispatch?.arrival.icao && (
-                          <button
-                            type="button"
-                            className="efb-pill-btn"
-                            onClick={async () => {
-                              await onRequestDatis(dispatch.arrival.icao);
-                              setHoppieNotice(`Requested ${dispatch.arrival.icao} D-ATIS.`);
-                            }}
-                          >
-                            D-ATIS {dispatch.arrival.icao}
-                          </button>
-                        )}
                         {dispatch && (
                           <button
                             type="button"
@@ -1030,4 +1010,26 @@ export function TabletEfbView({
       </nav>
     </div>
   );
+}
+
+function DatisPanel({reports,departure,arrival,readOnly,request}:{
+ reports:AtisReport[];departure?:string;arrival?:string;readOnly:boolean;request:TabletEfbViewProps['onRequestDatis']
+}){
+ const [source,setSource]=useState<AtisNetwork|'Auto'>('Auto');
+ const [busy,setBusy]=useState(false);
+ const [notice,setNotice]=useState('');
+ async function load(icao:string){
+   setBusy(true);setNotice('Checking '+icao+'…');
+   try{await request(icao,source);setNotice('');}
+   catch(e){setNotice(typeof e==='string'?e:e instanceof Error?e.message:'ATIS unavailable.');}
+   finally{setBusy(false);}
+ }
+ return <section aria-label="Digital ATIS">
+   {!readOnly && <div className="efb-quick-pills"><label>D-ATIS source <select disabled={busy} value={source} onChange={e=>setSource(e.target.value as typeof source)}>
+     {(['Auto','IVAO','VATSIM'] as const).map(n=><option key={n}>{n}</option>)}
+   </select></label>
+   {[...new Set([departure,arrival])].map(icao=>icao && <button className="efb-pill-btn" type="button" key={icao} disabled={busy} onClick={()=>void load(icao)}>D-ATIS {icao}</button>)}</div>}
+   {notice && <p role="status">{notice}</p>}
+   {reports.map(r=><article key={r.icao}><strong>{r.icao} · {r.network}</strong> <small>Retrieved {r.received.slice(11,19)} UTC</small><p style={{whiteSpace:'pre-line'}}>{r.text}</p></article>)}
+ </section>;
 }

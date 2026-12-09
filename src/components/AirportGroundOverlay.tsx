@@ -1,5 +1,6 @@
-import {clearanceScope,clearanceState,runwayId} from '../services/flightWorkspace';
-import {taxiNetwork,suggestTaxi,taxiOrigin,type TaxiMapRoute} from '../services/taxiRoute';
+import {recordClearanceEdit} from "../services/clearanceSync";
+import {autoSaveClearance,clearanceScope,clearanceState,runwayId} from '../services/flightWorkspace';
+import {taxiProgress,taxiNetwork,suggestTaxi,taxiOrigin,type TaxiMapRoute} from '../services/taxiRoute';
 import {Layers, Scan} from "lucide-react";
 import {useEffect,useMemo,useRef,useState} from "react";
 import * as maplibregl from "maplibre-gl";
@@ -9,7 +10,7 @@ const groundColors = {
  light: { runways:"#283957", taxiways:"#230c93", stands:"#397624", helipads:"#b32343", aprons:"#b2c8dc" },
 };
 
-export function AirportGroundOverlay({map,icao,apiBase,apiKey,dark,provided,workspaceKey,inbound,taxiView}:{provided?:GroundLayout|null;workspaceKey?:string;inbound:boolean;taxiView?:TaxiMapRoute|null;map:maplibregl.Map|null;icao:string;apiBase:string;apiKey:string;dark:boolean}){
+export function AirportGroundOverlay({map,icao,apiBase,apiKey,dark,position,provided,workspaceKey,inbound,taxiView}:{position?:[number,number]|null;provided?:GroundLayout|null;workspaceKey?:string;inbound:boolean;taxiView?:TaxiMapRoute|null;map:maplibregl.Map|null;icao:string;apiBase:string;apiKey:string;dark:boolean}){
  const [layout,setLayout]=useState<GroundLayout|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(""),[retry,setRetry]=useState(0);
  const [visible,setVisible]=useState<Record<GroundLayer,boolean>>({runways:true,taxiways:true,stands:true,helipads:true,aprons:true});
  const [rendered,setRendered]=useState(false);
@@ -47,9 +48,45 @@ export function AirportGroundOverlay({map,icao,apiBase,apiKey,dark,provided,work
      if(!text.trim())return null;
      const gate=inbound?draft.instruction:draft.taxiDetail;
      const path=suggestTaxi(network,inbound,gate,runwayId(draft.runway),taxiOrigin(draft.taxiOrigin),text);
-     return path.coordinates?{coordinates:path.coordinates,label:path.names.join(' '),preview:false}:null;
+     return path.coordinates?{coordinates:path.coordinates,segments:path.segments,label:path.names.join(' '),preview:false}:null;
    } catch {return null;}
  },[network,workspaceKey,inbound,icao,taxiView,revision]);
+ const [placing,setPlacing]=useState(false);
+ const [markerError,setMarkerError]=useState('');
+ const stage=inbound?'taxiIn':'taxiOut';
+ const pathKey=route && JSON.stringify([icao,route.coordinates[0],route.coordinates[route.coordinates.length-1],route.label]);
+ const hold=useMemo(()=>{
+   try{
+     if(!workspaceKey || !pathKey)return null;
+     const stored=JSON.parse(clearanceState(localStorage,clearanceScope(workspaceKey,stage)).draft.holdShort);
+     return stored.path===pathKey?taxiOrigin(JSON.stringify(stored.point)):null;
+   }catch{return null;}
+ },[workspaceKey,pathKey,stage,revision]);
+ function saveHold(point:[number,number]|null){
+   if(!workspaceKey)return;
+   try{
+     const key=clearanceScope(workspaceKey,stage);
+     const {value,draft}=clearanceState(localStorage,key);
+     const next=autoSaveClearance(localStorage,key,value,{...draft,holdShort:point?JSON.stringify({path:pathKey,point}):''});
+     recordClearanceEdit(workspaceKey,stage,draft,next.draft);
+     window.dispatchEvent(new CustomEvent('clearance-received',{detail:key}));
+     window.dispatchEvent(new Event('opensim:taxi-change'));setMarkerError('');
+   }catch{setMarkerError('Hold-short point could not be saved.');}
+   setPlacing(false);
+ }
+ useEffect(()=>{
+   if(!map || !placing || !pathKey)return;
+   const click=(e:maplibregl.MapMouseEvent)=>saveHold([e.lngLat.lng,e.lngLat.lat]);
+   map.on('click',click);return ()=>{map.off('click',click);};
+ },[map,placing,pathKey]);
+ useEffect(()=>{
+   if(!map || !hold || route?.preview)return;
+   const el=document.createElement('span');el.textContent='Hold short';el.style.cssText='background:#ffbf46;color:#172a42;padding:3px 6px;border-radius:4px;font-weight:700';
+   const pin=new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat(hold).addTo(map);
+   return ()=>{pin.remove();};
+ },[map,hold,route?.preview]);
+ const progress=useMemo(()=>network && route && !route.preview && position ? taxiProgress(network,route,position):null,
+   [network,route,position?.[0],position?.[1]]);
  function fitTaxi(){
    if(!map||!route)return;
    const bounds=new maplibregl.LngLatBounds();
@@ -84,11 +121,26 @@ export function AirportGroundOverlay({map,icao,apiBase,apiKey,dark,provided,work
      } catch { /* Parent disposed the map. */ }
    };
  },[map,route,rendered,visible,dark]);
+ useEffect(()=>{
+   if(!map || !rendered || !progress)return;
+   const id='airport-taxi-current';
+   const draw=()=>{
+     if(map.getSource(id))return;
+     map.addSource(id,{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:progress.coordinates}}});
+     map.addLayer({id,source:id,type:'line',paint:{'line-color':'#84c959','line-width':6}});
+   };
+   draw(); map.on('style.load',draw);
+   return ()=>{map.off('style.load',draw);try{if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);}catch{}};
+ },[map,rendered,progress,visible,dark]);
  const available=current && groundLayers.some(layer=>current.layers[layer].length>0);
  const notice=error ? "Unavailable" : loading || !current ? "Loading…" : !available ? "No data" :
    !rendered ? "Drawing…" : current.truncated.length || current.excluded ? "Partial" : "";
  return <div className="ground-data-panel">
    {route && <button type="button" className="map-pill-btn" onClick={fitTaxi} title="Fit taxi path · simulator reference only" style={{maxWidth:'15rem',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{route.preview?'Preview':inbound?'Taxi in':'Taxi out'} · {route.label}</button>}
+   {progress && <span className="map-pill-btn">On {progress.current}{progress.next?' · '+(progress.turn?progress.turn+' onto ':'Next ')+progress.next:' · final taxiway'}</span>}
+   {route && !route.preview && <button className="map-pill-btn" type="button" onClick={()=>setPlacing(p=>!p)}>{placing?'Tap hold point · cancel':hold?'Move hold short':'Mark hold short'}</button>}
+   {hold && !route?.preview && <button className="map-pill-btn" type="button" onClick={()=>saveHold(null)}>Clear hold</button>}
+   {markerError && <span role="alert">{markerError}</span>}
    <details key={icao}>
      <summary>
        <Layers size={15} aria-hidden="true"/>{icao} ground

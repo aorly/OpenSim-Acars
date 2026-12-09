@@ -24,7 +24,7 @@ export function TaxiPlanner({inbound,icao,layout,sim,demo,retry,draft,edit,updat
     update({...draft,[routeKey]:text,taxiOrigin:text.trim()?(!replace && draft.taxiOrigin || origin):''});
   }
   function showMap(path:TaxiMapRoute['coordinates'],label:string,preview:boolean){
-    window.dispatchEvent(new CustomEvent<TaxiMapRoute>('opensim:taxi-map',{detail:{icao,inbound,coordinates:path,label,preview}}));
+    window.dispatchEvent(new CustomEvent<TaxiMapRoute>('opensim:taxi-map',{detail:{icao,inbound,coordinates:path,segments:preview?result?.segments:saved?.segments,label,preview}}));
     onClose();
   }
   const background=useMemo(()=>network?.edges.map(e=>'M'+network.nodes[e.a].join(' ')+'L'+network.nodes[e.b].join(' ')).join(''),[network]);

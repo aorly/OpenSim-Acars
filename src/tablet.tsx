@@ -1,3 +1,4 @@
+import {useClearanceSync} from './services/clearanceSync';
 import {parseGroundLayout,type GroundLayout} from "./services/groundLayout";
 import {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -13,12 +14,16 @@ import './styles/workspace.css';
 import './styles/tablet.css';
 
 type Snapshot = Pick<TabletEfbViewProps, 'view'|'phase'|'sim'|'dispatch'|'oooi'|'liveScore'|
-  'detectedStand'|'ruleEvents'|'actionEvents'|'metars'|'hoppieMessages'|'trackCoords'|
-  'departureMetrics'|'landingMetrics'|'airacCycle'|'isDemo'> & { sampledAt:number; pilotId?:number };
+  'detectedStand'|'ruleEvents'|'actionEvents'|'metars'|'atisReports'|'hoppieMessages'|'trackCoords'|
+  'departureMetrics'|'landingMetrics'|'airacCycle'|'isDemo'> & { clearanceEditing?:boolean; clearanceToken?:string; sampledAt:number; pilotId?:number };
 const noop=()=>{};
 const unavailable=async()=>{throw new Error('Use desktop ACARS for this action.');};
 
+const invite=new URLSearchParams(location.hash.slice(1)).get('pair');
+if(location.hash)history.replaceState(null,'',location.pathname);
+let pairing=invite?fetch('/api/pair',{method:'POST',headers:{'X-Pair-Code':invite},credentials:'same-origin'}).then(r=>r.ok,()=>false):Promise.resolve(true);
 function Tablet() {
+  const [unpaired,setUnpaired]=useState(false);
   const [state,setState]=useState<Snapshot|null>(null);
   const [offline,setOffline]=useState(false);
   const [light,setLight]=useState(()=>localStorage.getItem('opensim-tablet-light')==='true');
@@ -32,7 +37,9 @@ function Tablet() {
       const controller=new AbortController();
       const timeout=window.setTimeout(()=>controller.abort(),4500);
       try {
+        await pairing;
         const res=await fetch('/api/state',{cache:'no-store',signal:controller.signal});
+        if(res.status===403){if(!stopped){setState(null);setUnpaired(true);}return;}
         if(!res.ok) throw new Error();
         const data:Snapshot=await res.json();
         if(stopped)return;
@@ -53,12 +60,13 @@ function Tablet() {
     return ()=>{stopped=true;clearTimeout(timer);};
   },[]);
   if(!state)return <main className="lan-connect"><Plane size={32}/><h1>OpenSim ACARS</h1>
-    <p>{offline?'Waiting for the desktop feed. Reconnecting…':'Connecting to desktop…'}</p></main>;
+    <p>{unpaired?'Scan a fresh pairing invitation in desktop Settings.':offline?'Waiting for the desktop feed. Reconnecting…':'Connecting to desktop…'}</p></main>;
   const scope=flightScope(state.isDemo?'tablet-demo':'tablet-'+state.pilotId,state.dispatch);
   return <Workspace key={scope} scope={scope} state={state} offline={offline} light={light} toggle={()=>setLight(v=>!v)}/>;
 }
 
 function Workspace({state,scope,offline,light,toggle}:{state:Snapshot;scope:string;offline:boolean;light:boolean;toggle:()=>void}){
+  useClearanceSync(scope,state.clearanceToken||'',false,!!state.clearanceEditing);
   const [approach,setApproach]=useState(false);
   const [notes,setNotes]=useState(false);
   const [ground,setGround]=useState<Record<string,GroundLayout|null>>({});

@@ -17,6 +17,7 @@ export interface ClearanceNav {
   fixes?: {ident:string;kind:string;region:string;lat:number;lon:number}[];
 }
 export interface BackendAdapter {
+  networkIds?():Promise<{vatsim_id?:string;ivao_id?:string}>;
   clearanceNav?(icao:string,fix?:string):Promise<ClearanceNav>;
   bootstrap(): Promise<BootstrapResponse>;
   getRules(): Promise<RuleManifest>;
@@ -143,11 +144,16 @@ export class JgoApiAdapter implements BackendAdapter {
     return { status, data: (rawText ? JSON.parse(rawText) : {}) as T };
   }
 
+  async networkIds(){
+    const {data}=await this.rawRequest<{data:{vatsim_id?:string;ivao_id?:string}}>(this.phpvmsApiBase+'/user');
+    return {vatsim_id:data.data.vatsim_id,ivao_id:data.data.ivao_id};
+  }
+
   async bootstrap(): Promise<BootstrapResponse> {
     try {
       const { data } = await this.rawRequest<BootstrapResponse>(`${this.acarsBase}/bootstrap`, {
         headers: {
-          "X-ACARS-Version": "0.3.0",
+          "X-ACARS-Version": "0.3.1",
           "X-ACARS-Platform": "windows-x64",
         },
       });

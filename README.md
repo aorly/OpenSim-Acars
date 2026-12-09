@@ -15,6 +15,10 @@
 
 ---
 
+## Security and tablet access
+
+The current source serves tablet data over HTTPS to paired devices. In Settings, issue a viewer or clearance-editor invitation, scan its QR code and verify the certificate fingerprint on the tablet against the desktop display before trusting the connection. Each invitation expires after five minutes and pairs one device. Use **Refresh paired devices** to revoke individual sessions. Stopping the server revokes all devices and rotates the certificate on the next start. Older v0.3.0 installers used a different LAN security model. See [security status](SECURITY.md).
+
 ## Philosophy
 
 OpenSim ACARS follows a **site-first, neutral-telemetry** architecture:
@@ -38,7 +42,7 @@ The desktop app opens at 1280 × 840 and resizes down to 960 × 600. The LAN bro
 ### 2. Tablet Flight Workspace (In-App & Built-In LAN Server)
 Start the built-in Rust HTTP server from **Settings → Connected services → Tablet EFB Browser (LAN)** and scan the QR code or open the displayed address in Safari or Chrome on any tablet on the same Wi-Fi — no cloud relay or external app required.
 
-The LAN page shares the desktop React screens. Use a trusted network only. Anyone who can reach the LAN server can read the flight plan, telemetry and messages while it runs. The tablet saves manual checklist progress, ATC notes and display preferences in its own browser. Start, cancel, file, replay, company traffic, authenticated AIRAC search, recorded ground geometry and sending messages stay on desktop. Weather and basemap services may require internet access. Rebuild the desktop app after changing the tablet UI. Cargo bundles the tablet with Node and Vite after npm ci.
+The LAN page shares the desktop React screens. Paired viewers can read the flight plan, telemetry and messages. A clearance-editor invitation also permits editing the flight’s shared notes. Desktop and tablet save edits locally and sync them when connected. Separate fields merge independently. The most recent edit to the same field wins. Manual checklist progress and display preferences are local to each device. Start, cancel, file, replay, company traffic, authenticated AIRAC search and sending messages stay on desktop. Weather and basemap services may require internet access. Rebuild the desktop app after changing the tablet UI. Cargo bundles the tablet with Node and Vite after npm ci.
 
 Desktop and tablet features (availability varies by device):
 
@@ -91,7 +95,7 @@ Preferences → Aircraft connection shows the detected profile, actual companion
 
 From v0.2.8, open **Settings → Aircraft & simulator → Airline connection** to change the airline URL or pilot API key. **Save & reconnect** verifies the connection first. Keep **Remember API key on this PC** enabled to reconnect automatically next time, or disable it to keep the key only for the session. Connection changes are blocked while a flight needs finishing or recovery.
 
-General preferences save on the device and survive normal restarts and updates. Existing saved credentials and Hoppie settings are retained. Preferences that older releases never saved cannot be restored retroactively.
+General preferences save on the device and survive normal restarts and updates. The Windows desktop migrates remembered airline and Hoppie credentials to Windows Credential Manager. Forgetting the airline key clears its saved Windows credential. Preferences that older releases never saved cannot be restored retroactively.
 
 ## Automatic updates
 
@@ -204,7 +208,7 @@ Pushing a semantic version tag (`v*`, e.g. `git tag v0.2.5 && git push origin v0
         ├── lib.rs                  # Tauri v2 commands, native HTTP bridge, tray & close guard
         ├── sim/simconnect.rs       # Dynamic SimConnect.dll + MobiFlight WASM L-Var bridge
         ├── sim/xplane.rs           # Native X-Plane 11/12 UDP telemetry receiver
-        ├── tablet/                 # Embedded pure-Rust LAN HTTP server & browser EFB app
+        ├── tablet/                 # Embedded pure-Rust LAN HTTPS server & browser EFB app
         ├── discord/mod.rs          # Local Discord Rich Presence IPC
         └── scenery/mod.rs          # MSFS UserCfg.opt & installed airport scanner
 ```
@@ -216,3 +220,9 @@ Pushing a semantic version tag (`v*`, e.g. `git tag v0.2.5 && git push origin v0
 - **License:** [MIT License](LICENSE)
 - **Bundled Aircraft Profiles:** Adapted from [phpvms/acars-config](https://github.com/phpvms/acars-config) under the BSD 3-Clause License.
 - **Map, Weather & Terrain Data:** [MapLibre GL](https://maplibre.org/), [CARTO](https://carto.com/) / [OpenStreetMap](https://www.openstreetmap.org/), [RainViewer](https://www.rainviewer.com/), [Open-Meteo Elevation (Copernicus DEM)](https://open-meteo.com/), [VATSIM METAR](https://metar.vatsim.net/), [AviationWeather.gov](https://aviationweather.gov/), and [Hoppie ACARS](https://www.hoppie.nl/acars/).
+
+### Network D-ATIS
+
+In Briefing → Comms, leave D-ATIS source on Auto and choose the departure or arrival airport. ACARS reads the signed-in airline profile and checks its VATSIM CID and IVAO VID against current pilot connections. When several sources are active, select the one you are flying with. The briefing shows the returned station text, source and UTC retrieval time on desktop and the paired tablet.
+
+IVAO and VATSIM requests use your configured Hoppie logon.

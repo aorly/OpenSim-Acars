@@ -1,6 +1,6 @@
 [package]
 name = "jgo-acars"
-version = "0.3.0"
+version = "0.3.1"
 description = "OpenSim ACARS — Minimalistic, site-first open-source flight tracking client for Virtual Airlines"
 authors = ["OpenSim ACARS Contributors", "JetsGo Portugal"]
 edition = "2021"
@@ -15,7 +15,10 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.157"
+rcgen = "0.13"
+rustls = {version="0.23",default-features=false,features= ["std", "ring", "tls12"] }
+getrandom = "0.3"
 sha2 = "0.10"
 hex = "0.4"
 chrono = { version = "0.4", features = ["serde"] }
@@ -23,6 +26,8 @@ discord-rich-presence = "0.2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "json"] }
 
 [target.'cfg(windows)'.dependencies]
+keyring = { version="3", features= ["windows-native"] }
+windows-sys = {version="0.61",features= ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
 libloading = "0.8"
 tauri-plugin-updater = "2"
 

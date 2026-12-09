@@ -1,3 +1,7 @@
+## v0.3.1 security update — 9 December 2026
+
+This release follows v0.3.0. It adds HTTPS tablet pairing with revocable permissions, a shell-free Windows link opener, validated AIRAC downloads, Windows credential storage, scoped native HTTP and a production CSP. Release actions are pinned to commit SHAs. The signing job requires a version-matched tag on the default branch and uses the GitHub **release** environment. The environment and tag protection rules must also be enforced in GitHub settings. See [verification and deployment status](../SECURITY.md).
+
 ## v0.3.0 — 8 December 2026
 
 - Unified tablet workspace on Windows and in the LAN browser. Pair a tablet using the QR code in settings. Compact and mini modes have been retired.

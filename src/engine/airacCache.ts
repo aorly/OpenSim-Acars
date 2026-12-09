@@ -13,67 +13,48 @@ export interface LocalAiracPack {
   airports: AiracAirport[];
 }
 
-const AIRAC_STORAGE_KEY = "jgo_acars_airac_pack_v1";
-
-/**
- * Loads cached AIRAC pack from local storage for instant offline map rendering.
- */
-export function loadCachedAiracPack(): LocalAiracPack | null {
-  try {
-    const raw = localStorage.getItem(AIRAC_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as LocalAiracPack) : null;
-  } catch {
-    return null;
-  }
+const key=(base:string)=>'opensim_airac_v2:'+new URL(base).origin;
+const compressedLimit=16*1024*1024,expandedLimit=48*1024*1024;
+export function loadCachedAiracPack(base:string):LocalAiracPack|null {
+  try{return JSON.parse(localStorage.getItem(key(base))||'null')?.pack??null;}catch{return null;}
 }
-
-export function saveCachedAiracPack(pack: LocalAiracPack): void {
-  try {
-    localStorage.setItem(AIRAC_STORAGE_KEY, JSON.stringify(pack));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-/**
- * Fetches and decompresses the per-cycle gzipped AIRAC pack from the JGO API
- * (only when the server's cycle differs from the local cache).
- */
-export async function syncAiracPackIfNeeded(
-  cycle: string,
-  packUrl: string | null,
-  apiKey: string,
-): Promise<LocalAiracPack | null> {
-  const cached = loadCachedAiracPack();
-  if (cached && cached.cycle === cycle) {
-    return cached;
-  }
-  if (!packUrl) {
-    return cached;
-  }
-
-  try {
-    const res = await fetch(packUrl, {
-      headers: {
-        "X-API-Key": apiKey,
-        "X-ACARS-Version": "0.3.0",
-      },
-    });
-    if (!res.ok) return cached;
-
-    let text: string;
-    if (typeof DecompressionStream !== "undefined" && res.body) {
-      const ds = new DecompressionStream("gzip");
-      const decompressed = res.body.pipeThrough(ds);
-      text = await new Response(decompressed).text();
-    } else {
-      text = await res.text();
+async function bounded(stream:ReadableStream<Uint8Array>,limit:number){
+  const reader=stream.getReader(), chunks:ArrayBuffer[]=[];
+  let size=0;
+  try{
+    for(;;){
+      const {done,value}=await reader.read();if(done)break;
+      size+=value.length;
+      if(size>limit){await reader.cancel();throw Error('AIRAC pack too large');}
+      chunks.push(new Uint8Array(value).buffer);
     }
-
-    const parsed = JSON.parse(text) as LocalAiracPack;
-    saveCachedAiracPack(parsed);
-    return parsed;
-  } catch {
-    return cached;
-  }
+    return new Blob(chunks);
+  }finally{reader.releaseLock();}
+}
+export async function syncAiracPackIfNeeded(cycle:string,packUrl:string|null,apiKey:string,base:string,hash:string|null,expectedSize:number){
+  const cached=loadCachedAiracPack(base);
+  if(!packUrl)return cached;
+  try{
+    const origin=new URL(base).origin,url=new URL(packUrl,origin);
+    const digest=(hash||'').replace(/^sha256:/i,'').toLowerCase();
+    if(url.protocol!=='https:' || url.username || url.password || (digest && !/^[0-9a-f]{64}$/.test(digest)))return cached;
+    const internal=url.origin===origin;
+    if(!internal && !digest)return cached;
+    if(cached?.cycle===cycle && digest && JSON.parse(localStorage.getItem(key(base))||'null')?.digest===digest)return cached;
+    if(expectedSize>compressedLimit)return cached;
+    const response=await fetch(url,{headers:internal?{'X-API-Key':apiKey}:{},redirect:'error',credentials:'omit',signal:AbortSignal.timeout(20000)});
+    if(!response.ok || !response.body)return cached;
+    const bytes=await bounded(response.body,compressedLimit);
+    if(expectedSize>0 && bytes.size!==expectedSize)return cached;
+    if(digest){
+      const actual=new Uint8Array(await crypto.subtle.digest('SHA-256',await bytes.arrayBuffer()));
+      if(Array.from(actual,b=>b.toString(16).padStart(2,'0')).join('')!==digest)return cached;
+    }
+    const magic=new Uint8Array(await bytes.slice(0,2).arrayBuffer());
+    const decoded=magic[0]===31 && magic[1]===139?await bounded(bytes.stream().pipeThrough(new DecompressionStream('gzip')),expandedLimit):bytes;
+    const pack:LocalAiracPack=JSON.parse(await decoded.text());
+    if(pack.cycle!==cycle || !Array.isArray(pack.airports) || pack.airports.length>150000 || !pack.airports.every(a=>a && typeof a.icao==='string' && a.icao.length<=8 && Number.isFinite(a.lat) && Number.isFinite(a.lon) && Math.abs(a.lat)<=90 && Math.abs(a.lon)<=180))return cached;
+    try{localStorage.setItem(key(base),JSON.stringify({digest,pack}));}catch{/* Still usable for this session. */}
+    return pack;
+  }catch{return cached;}
 }

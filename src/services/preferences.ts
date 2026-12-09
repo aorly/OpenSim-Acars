@@ -23,7 +23,7 @@ export function normalizeApiUrl(value:string):string {
 export function loadConnection(storage:StorageReader,fallback:string,rememberKey:boolean):AirlineConnection {
  try {const value=JSON.parse(storage.getItem(credentialsKey)??"null");return {apiBaseUrl:typeof value?.apiBaseUrl==="string"?normalizeApiUrl(value.apiBaseUrl):fallback,apiKey:rememberKey&&typeof value?.apiKey==="string"?value.apiKey:"",rememberKey};}catch{return {apiBaseUrl:fallback,apiKey:"",rememberKey};}
 }
-export function saveConnection(storage:Pick<Storage,"setItem">,value:AirlineConnection){storage.setItem(credentialsKey,JSON.stringify({apiBaseUrl:normalizeApiUrl(value.apiBaseUrl),...(value.rememberKey?{apiKey:value.apiKey.trim()}:{})}));}
+export function saveConnection(storage:Pick<Storage,"setItem">,value:AirlineConnection){storage.setItem(credentialsKey,JSON.stringify({apiBaseUrl:normalizeApiUrl(value.apiBaseUrl)}));}
 
 /** Commit credentials only after all airline validation has succeeded. */
 export async function verifyAndSaveConnection<T>(storage:Pick<Storage,"setItem">,connection:AirlineConnection,verify:()=>Promise<T>):Promise<T>{

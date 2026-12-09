@@ -1,7 +1,9 @@
+import {useClearanceSync} from './services/clearanceSync';
+import {detectAtisNetwork,type AtisReport} from './services/networkAtis';
 import {fetchGroundLayout,type GroundLayout} from "./services/groundLayout";
 import { QRCodeSVG } from "qrcode.react";
 import {FlightRecovery} from "./components/FlightRecovery";
-import {recoveryIdentity,submissionReceipts,submitSavedRecording,type SubmissionReceipt} from "./services/flightRecovery";
+import {debriefLink,recoveryIdentity,submissionReceipts,submitSavedRecording,type SubmissionReceipt} from "./services/flightRecovery";
 import {LocalReplay} from "./components/LocalReplay";
 import {BriefingRevision} from "./components/BriefingRevision";
 import {briefingChanges,briefingSignature,canAcceptRevision,sameDispatch} from "./services/briefingRevision";
@@ -14,7 +16,7 @@ import {diagnosticEvent,diagnosticError,supportPackage,type DiagnosticEvent} fro
 import {FlightPackPanel} from "./components/FlightPackPanel";
 import {AtcClearanceCard} from "./components/AtcClearanceCard";
 import {accountScope,flightScope} from "./services/flightWorkspace";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   History,
   UploadCloud,
@@ -38,7 +40,7 @@ import {
 } from "lucide-react";
 import brand from "../brand.config.json";
 import {ConnectionSettings} from "./components/ConnectionSettings";
-import {defaultPreferences,loadPreferences,savePreferences,loadConnection,saveConnection,verifyAndSaveConnection,normalizeApiUrl,type AirlineConnection} from "./services/preferences";
+import {defaultPreferences,loadPreferences,savePreferences,loadConnection,saveConnection,normalizeApiUrl,type AirlineConnection} from "./services/preferences";
 import { SettingsWorkspace } from "./components/SettingsWorkspace";
 import { AircraftCompatibilityPanel } from "./components/AircraftCompatibilityPanel";
 import { TabletEfbView } from "./components/TabletEfbView";
@@ -222,10 +224,20 @@ export function App() {
       return "";
     }
   });
+  const [atisHistory,setAtisHistory]=useState<{scope:string;reports:AtisReport[]}>({scope:'',reports:[]});
+  const [vaultReady,setVaultReady]=useState(false);
+  useEffect(()=>{
+    if(!vaultReady || !("__TAURI_INTERNALS__" in window))return;
+    const t=setTimeout(()=>{void import("@tauri-apps/api/core").then(({invoke})=>invoke("secret_write",{name:"hoppie",value:hoppieLogon})).catch(()=>setPreferencesError("Hoppie credential could not be saved."));},250);
+    return ()=>clearTimeout(t);
+  },[hoppieLogon,vaultReady]);
+  useEffect(()=>{
+    if(vaultReady && !rememberKey && "__TAURI_INTERNALS__" in window)void import("@tauri-apps/api/core").then(({invoke})=>invoke("secret_write",{name:"airline",value:""})).catch(()=>setPreferencesError("Could not forget the saved airline key."));
+  },[rememberKey,vaultReady]);
   const [hoppieMessages, setHoppieMessages] = useState<HoppieMessage[]>([]);
 
   const [airacAirports, setAiracAirports] = useState<AiracAirport[]>(
-    () => loadCachedAiracPack()?.airports ?? [],
+    () => loadCachedAiracPack(initialConnection.apiBaseUrl)?.airports ?? [],
   );
   const [trackCoords, setTrackCoords] = useState<Array<[number, number]>>([]);
   const [sceneryFolder, setSceneryFolder] = useState(initialPreferences.sceneryFolder);
@@ -237,6 +249,7 @@ export function App() {
   const [tabletInfo, setTabletInfo] = useState<{
     running: boolean;
     port: number;
+    devices:[string,boolean][];fingerprint: string;
     lan_url: string;
     local_url: string;
   } | null>(null);
@@ -270,7 +283,7 @@ export function App() {
   }, [theme]);
 
   useEffect(()=>{
-    try{savePreferences(localStorage,{theme,autoStart,autoFile,audioEnabled,simProvider,discordRpcEnabled,sceneryFolder,alwaysOnTop,rememberKey});if(!rememberKey)saveConnection(localStorage,loadConnection(localStorage,brand.defaultApiBaseUrl,false));localStorage.setItem("jgo_acars_hoppie_logon",hoppieLogon);setPreferencesError(null);}
+    try{savePreferences(localStorage,{theme,autoStart,autoFile,audioEnabled,simProvider,discordRpcEnabled,sceneryFolder,alwaysOnTop,rememberKey});if(!rememberKey)saveConnection(localStorage,loadConnection(localStorage,brand.defaultApiBaseUrl,false));setPreferencesError(null);}
     catch{setPreferencesError("Preferences could not be saved on this PC. Check available storage before closing ACARS.");}
   },[theme,autoStart,autoFile,audioEnabled,simProvider,discordRpcEnabled,sceneryFolder,alwaysOnTop,rememberKey,hoppieLogon]);
   useEffect(()=>{audioRef.current.enabled=audioEnabled;},[audioEnabled]);
@@ -278,13 +291,33 @@ export function App() {
     if("__TAURI_INTERNALS__" in window){void import("@tauri-apps/api/core").then(async({invoke})=>{
       await invoke("set_always_on_top",{enabled:initialPreferences.alwaysOnTop});
     }).catch(()=>setError("Could not restore the saved window preferences."));}
-    if(initialConnection.apiKey)void connect(new JgoApiAdapter(initialConnection.apiBaseUrl,initialConnection.apiKey),false,initialConnection);
+    let cancelled=false;
+    void (async()=>{
+      const native="__TAURI_INTERNALS__" in window;
+      const {invoke}=await import("@tauri-apps/api/core");
+      const stored=native?await invoke<string>("secret_read",{name:"airline"}):"";
+      const storedH=native?await invoke<string>("secret_read",{name:"hoppie"}):"";
+      if(cancelled)return;
+      const previous=stored?JSON.parse(stored):null;
+      const key=initialConnection.rememberKey ? (previous?.url===initialConnection.apiBaseUrl?previous.key:initialConnection.apiKey) : "";
+      if(native && initialConnection.apiKey && key)await invoke("secret_write",{name:"airline",value:JSON.stringify({url:initialConnection.apiBaseUrl,key})});
+      if(native && !initialConnection.rememberKey)await invoke("secret_write",{name:"airline",value:""});
+      const legacyH=localStorage.getItem("jgo_acars_hoppie_logon")||"";
+      if(native && legacyH && !storedH)await invoke("secret_write",{name:"hoppie",value:legacyH});
+      if(cancelled)return;
+      localStorage.removeItem("jgo_acars_hoppie_logon");
+      saveConnection(localStorage,{...initialConnection,rememberKey:false});
+      setHoppieLogon(storedH||legacyH);setApiKey(key||"");setVaultReady(true);
+      if(key)void connect(new JgoApiAdapter(initialConnection.apiBaseUrl,key),false,{...initialConnection,apiKey:key});
+    })().catch(()=>{if(!cancelled)setPreferencesError("Could not restore saved credentials. Check Windows Credential Manager.");});
+    return ()=>{cancelled=true;};
   },[]);
 
   async function connect(nextAdapter:BackendAdapter,demo=false,connection:AirlineConnection={apiBaseUrl,apiKey,rememberKey}):Promise<boolean>{
     setBusy(true);setError(null);
     try{
       const verify=async()=>{
+        if(!demo && "__TAURI_INTERNALS__" in window)await (await import("@tauri-apps/api/core")).invoke("approve_airline",{base:connection.apiBaseUrl});
         const boot=await nextAdapter.bootstrap();
         const [ruleManifest,disp,saved]=await Promise.all([nextAdapter.getRules(),nextAdapter.getActiveDispatch(),loadInterruptedFlight()]);
         setSiteContact({success:Date.now(),failed:false});
@@ -294,11 +327,13 @@ export function App() {
         if(!demo&&saved?.api_base_url&&normalizeApiUrl(saved.api_base_url)!==normalizeApiUrl(connection.apiBaseUrl))throw new Error("Recover the saved flight using its original airline connection first.");
         return {boot,ruleManifest,disp,saved};
       };
-      const {boot,ruleManifest,disp,saved}=demo?await verify():await verifyAndSaveConnection(localStorage,connection,verify);
-      if(!demo){setApiBaseUrl(connection.apiBaseUrl);setApiKey(connection.apiKey);setRememberKey(connection.rememberKey);}
+      const {boot,ruleManifest,disp,saved}=await verify();
+      if(!demo){
+        if("__TAURI_INTERNALS__" in window)await (await import("@tauri-apps/api/core")).invoke("secret_write",{name:"airline",value:connection.rememberKey?JSON.stringify({url:connection.apiBaseUrl,key:connection.apiKey}):""});
+        saveConnection(localStorage,{...connection,rememberKey:false});setApiBaseUrl(connection.apiBaseUrl);setApiKey(connection.apiKey);setRememberKey(connection.rememberKey);}
       setAdapter(nextAdapter);setIsDemoMode(demo);setBootstrap(boot);setRules(ruleManifest);setDispatch(disp.dispatch);setInterrupted(saved);setRecoverySession(saved);setShowRecovery(Boolean(saved));
       setSiteDispatchUrl(disp.site_dispatch_url||(!demo?connection.apiBaseUrl.replace(/\/api(\/v1\/acars)?\/?$/i,""):brand.defaultSiteUrl));
-      if(!demo&&boot.airac.pack_url){void syncAiracPackIfNeeded(boot.airac.cycle,boot.airac.pack_url,connection.apiKey.trim()).then(pack=>{if(pack)setAiracAirports(pack.airports);});}
+      if(!demo&&boot.airac.pack_url){void syncAiracPackIfNeeded(boot.airac.cycle,boot.airac.pack_url,connection.apiKey.trim(),connection.apiBaseUrl,boot.airac.pack_sha256,boot.airac.pack_size_bytes).then(pack=>{if(pack)setAiracAirports(pack.airports);});}
       return true;
     }catch(err){setError(err instanceof Error?err.message:"Failed to connect to the airline API.");return false;}
     finally{setBusy(false);}
@@ -584,6 +619,17 @@ export function App() {
     return ()=>{cancelled=true;};
   },[tabletInfo?.running,ground]);
 
+  const atisScope=JSON.stringify([apiBaseUrl,bootstrap?.pilot.id,dispatch?.flight_id,dispatch?.bid_id,dispatch?.callsign]);
+  const atisReports=atisHistory.scope===atisScope?atisHistory.reports:[];
+  const atisScopeRef=useRef(atisScope);
+  atisScopeRef.current=atisScope;
+  function reportLink(result:FlightFinishResponse){
+    return debriefLink(apiBaseUrl,result.pirep_id,result.debrief_url);
+  }
+  const workspaceAccount=accountScope(apiBaseUrl,bootstrap?.pilot.id,isDemoMode);
+  const workspaceFlight=flightScope(workspaceAccount,dispatch);
+  const clearanceToken=useMemo(()=>workspaceFlight && tabletInfo?.running?crypto.randomUUID():'',[workspaceFlight,tabletInfo?.running]);
+  useClearanceSync(workspaceFlight,clearanceToken,true);
   // Keep Tablet EFB live state synced over LAN when server is running
   tabletStateRef.current = JSON.stringify({
     view,
@@ -599,12 +645,14 @@ export function App() {
     actionEvents,
     metars,
     hoppieMessages,
+    atisReports,
     trackCoords,
     departureMetrics: engineRef.current?.departureMetrics ?? null,
     landingMetrics: engineRef.current?.landingMetrics ?? null,
     airacCycle: bootstrap?.airac.cycle ?? null,
     isDemo: isDemoMode,
     pilotId: bootstrap?.pilot.id,
+    clearanceToken,
     sampledAt: Date.now(),
   });
 
@@ -956,8 +1004,6 @@ export function App() {
 
   const coachingInput={departure:engineRef.current?.departureMetrics??null,landing:engineRef.current?.landingMetrics??null,rules:ruleEvents,approachSamples:appSamples};
   function getSupportReport(){return supportPackage({version:brand.appVersion,provider:simProvider,sim,profileId:actionMonitorRef.current?.profile.meta.id??sim.aircraft_profile_id??'unknown',authenticated:!!bootstrap,connectionConfigured:!!apiBaseUrl,phase,pendingSubmission:!!pendingFinishRef.current,interrupted:!!interrupted,departureSamples:depSamples,approachSamples:appSamples,events:diagnosticEventsRef.current,rules:ruleEvents,error,demo:isDemoMode});}
-  const workspaceAccount=accountScope(apiBaseUrl,bootstrap?.pilot.id,isDemoMode);
-  const workspaceFlight=flightScope(workspaceAccount,dispatch);
   useEffect(()=>{setReceipts([]);if(bootstrap)try{setReceipts(submissionReceipts(localStorage,workspaceAccount));}catch(err){setError(err instanceof Error?err.message:"Saved receipts could not be loaded.");}},[workspaceAccount,Boolean(bootstrap)]);
   const preflight = dispatch ? evaluatePreflightChecks(dispatch, sim, detectedStand, isDemoMode) : null;
 
@@ -1086,7 +1132,7 @@ export function App() {
       <SoftwareUpdateBanner updater={softwareUpdater} blocked={updateInstallBlocked({active:view==="active",starting:busy,interrupted:Boolean(interrupted),submissionPending:submissionState!=="idle"||Boolean(pendingFinishRef.current)})}/>
 
       <div className="app-content">
-      {bootstrap&&showRecovery?<FlightRecovery demo={isDemoMode} session={interrupted??recoverySession} receipts={receipts} tracking={view==='active'} busy={busy} error={error} onResume={()=>void handleResumeInterrupted()} onRetry={()=>void retryRecoveryUpload()} onOpenReceipt={receipt=>void openExternalUrl(receipt.result.debrief_url)} onClose={()=>setShowRecovery(false)}/>:bootstrap&&showRevision&&revision?<BriefingRevision base={revision.base} incoming={revision.incoming} blocked={busy||!canAcceptRevision(dispatch,revision.base,revision.incoming,view==='active')} onAccept={acceptBriefingRevision} onKeep={keepSelectedBriefing}/>:bootstrap&&showReplay&&dispatch?<LocalReplay recording={engineRef.current?.checkpointRecording()??completedSession?.recording??interrupted?.recording??null} dispatch={dispatch} rules={ruleEvents} actions={actionEvents} theme={theme} demo={isDemoMode} onClose={()=>setShowReplay(false)}/>:showApproach && dispatch ? <ApproachWorkspace key={workspaceFlight} dispatch={dispatch} sim={sim} reports={metars} demo={isDemoMode} onClose={()=>setShowApproach(false)}/> : showPacks ? <FlightPackPanel account={bootstrap?workspaceAccount:null} scope={workspaceFlight} dispatch={dispatch} metars={metars} airac={bootstrap?.airac.cycle??""} demo={isDemoMode} onClose={()=>setShowPacks(false)}/> : !bootstrap ? (
+      {bootstrap&&showRecovery?<FlightRecovery demo={isDemoMode} session={interrupted??recoverySession} receipts={receipts} tracking={view==='active'} busy={busy} error={error} onResume={()=>void handleResumeInterrupted()} onRetry={()=>void retryRecoveryUpload()} onOpenReceipt={receipt=>void openExternalUrl(reportLink(receipt.result))} onClose={()=>setShowRecovery(false)}/>:bootstrap&&showRevision&&revision?<BriefingRevision base={revision.base} incoming={revision.incoming} blocked={busy||!canAcceptRevision(dispatch,revision.base,revision.incoming,view==='active')} onAccept={acceptBriefingRevision} onKeep={keepSelectedBriefing}/>:bootstrap&&showReplay&&dispatch?<LocalReplay recording={engineRef.current?.checkpointRecording()??completedSession?.recording??interrupted?.recording??null} dispatch={dispatch} rules={ruleEvents} actions={actionEvents} theme={theme} demo={isDemoMode} onClose={()=>setShowReplay(false)}/>:showApproach && dispatch ? <ApproachWorkspace key={workspaceFlight} dispatch={dispatch} sim={sim} reports={metars} demo={isDemoMode} onClose={()=>setShowApproach(false)}/> : showPacks ? <FlightPackPanel account={bootstrap?workspaceAccount:null} scope={workspaceFlight} dispatch={dispatch} metars={metars} airac={bootstrap?.airac.cycle??""} demo={isDemoMode} onClose={()=>setShowPacks(false)}/> : !bootstrap ? (
         <form className="connection-screen efb-connect-screen" onSubmit={(event) => {
           event.preventDefault();
           if (!busy && apiKey.trim()) {try{const url=normalizeApiUrl(apiBaseUrl);void connect(new JgoApiAdapter(url,apiKey.trim()),false,{apiBaseUrl:url,apiKey:apiKey.trim(),rememberKey});}catch(error){setError(error instanceof Error?error.message:"Invalid airline URL.");}}
@@ -1193,9 +1239,15 @@ export function App() {
             const msgs = await pollHoppieInbox(hoppieLogon, dispatch.callsign);
             if (msgs.length > 0) setHoppieMessages((prev) => [...msgs, ...prev]);
           }}
-          onRequestDatis={async (icao) => {
-            if (!dispatch || !hoppieLogon.trim()) return;
-            await requestHoppieDatis(hoppieLogon, dispatch.callsign, icao);
+          atisReports={atisReports}
+          onRequestDatis={async (icao,source) => {
+            if(!dispatch || !adapter || isDemoMode)throw new Error('Connect a pilot and select a flight.');
+            const network=source==='Auto'?await detectAtisNetwork(adapter):source;
+            if(!hoppieLogon.trim())throw new Error(network+' · Enter your Hoppie logon in Preferences.');
+            const text=await requestHoppieDatis(hoppieLogon,dispatch.callsign,icao,network);
+            if(atisScopeRef.current!==atisScope)return;
+            const report={icao,network,text,received:new Date().toISOString()};
+            setAtisHistory(old=>({scope:atisScope,reports:[report,...(old.scope===atisScope?old.reports:[]).filter(r=>r.icao!==icao)].slice(0,2)}));
           }}
           onSendLoadsheetTelex={async () => {
             if (!dispatch || !hoppieLogon.trim()) return;
@@ -1339,7 +1391,15 @@ export function App() {
                         level="M" title="Scan to open the Tablet EFB" />
                     )}
                     <div className="stack">
-                      <strong className="tabular">{tabletInfo.lan_url}</strong>
+                      <strong className="tabular">{tabletInfo.lan_url.split('#')[0]}</strong>
+                      <small>Verify the tablet’s certificate SHA-256 fingerprint before pairing: {tabletInfo.fingerprint}</small>
+                      <div className="row">{[false,true].map(edit=><button type="button" className="btn btn-secondary" key={String(edit)} onClick={async()=>{
+                        try{const {invoke}=await import('@tauri-apps/api/core');setTabletInfo(await invoke<NonNullable<typeof tabletInfo>>('tablet_invite',{edit}));setTabletCopied(false);}
+                        catch{setError('Could not create tablet invitation.');}
+                      }}>{edit?'Invite clearance editor':'Invite viewer'}</button>)}</div>
+                      <button type="button" className="btn btn-secondary" onClick={async()=>{const {invoke}=await import('@tauri-apps/api/core');setTabletInfo(await invoke<NonNullable<typeof tabletInfo>>('tablet_server_info'));}}>Refresh paired devices</button>
+                      {tabletInfo.devices.map(([id,edit])=><button type="button" className="btn btn-secondary" key={id} onClick={async()=>{const {invoke}=await import('@tauri-apps/api/core');setTabletInfo(await invoke<NonNullable<typeof tabletInfo>>('tablet_revoke',{device:id}));}}>Revoke {edit?'editor':'viewer'} {id}</button>)}
+                      <small>Each invitation pairs one device and expires after five minutes. Stop the server to revoke all devices.</small>
                       <span className="muted">
                         {tabletInfo.lan_url === tabletInfo.local_url
                           ? "Only this PC can connect. Connect to Wi-Fi or Ethernet and restart the tablet server."
@@ -1380,7 +1440,8 @@ export function App() {
                               const info = await invoke<{
                                 running: boolean;
                                 port: number;
-                                lan_url: string;
+                                devices:[string,boolean][];fingerprint: string;
+    lan_url: string;
                                 local_url: string;
                               }>("tablet_stop_server");
                               setTabletInfo(info);
@@ -1407,7 +1468,8 @@ export function App() {
                         const info = await invoke<{
                           running: boolean;
                           port: number;
-                          lan_url: string;
+                          devices:[string,boolean][];fingerprint: string;
+    lan_url: string;
                           local_url: string;
                         }>("tablet_start_server", { port: 17890 });
                         setTabletInfo(info);
@@ -1518,7 +1580,7 @@ export function App() {
                   <CheckCircle2 size={14} /> {isDemoMode ? "Demo report" : "PIREP Filed"}
                 </span>
                 <span className="tabular" style={{ fontWeight: 700 }}>
-                  Score {finishResult.score} pts
+                  {finishResult.trace_stored && !isDemoMode && "Detailed telemetry received · "}Score {finishResult.score} pts
                 </span>
               </div>
               {lastLandingSummary && (
@@ -1533,11 +1595,10 @@ export function App() {
                   type="button"
                   className="btn btn-primary"
                   onClick={() => {
-                    void openExternalUrl(finishResult.debrief_url);
-                    resetToDispatch();
+                    void openExternalUrl(reportLink(finishResult));
                   }}
                 >
-                  View Full Debrief on JGO <ExternalLink size={15} />
+                  Open flight debrief <ExternalLink size={15} />
                 </button>
                 <button type="button" className="btn btn-secondary" onClick={resetToDispatch}>
                   Back to Dispatch

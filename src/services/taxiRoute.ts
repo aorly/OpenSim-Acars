@@ -98,17 +98,18 @@ export function suggestTaxi(net:Network,inbound:boolean,stand:string,runway:stri
   }
   if(!prev.has(to))return {error:'These paths do not connect. Enter the route manually.'};
   if(costs[to]<5)return {error:'Already near the selected endpoint.'};
-  const names:string[]=[],path:Point[]=[points[to]];
+  const segments:string[]=[],names:string[]=[],path:Point[]=[points[to]];
   for(let id=to;id!==from;){
     const step=prev.get(id)!;
+    segments.unshift(step.name);
     if(step.name&&step.name!==names[0])names.unshift(step.name);
     id=step.id;path.unshift(points[id]);
   }
   if(requested.length && names.join(' ').toUpperCase()!==requested.join(' '))return {error:'Taxiways do not match a connected path in this order.'};
-  return {path,coordinates:path.map(net.lngLat),names,metres:Math.round(costs[to]),from:position?'Aircraft':stand,to:inbound?stand:'RWY '+runway+' vicinity'};
+  return {path,segments,coordinates:path.map(net.lngLat),names,metres:Math.round(costs[to]),from:position?'Aircraft':stand,to:inbound?stand:'RWY '+runway+' vicinity'};
 }
 
-export type TaxiMapRoute={icao:string;inbound:boolean;coordinates:Point[];label:string;preview:boolean};
+export type TaxiMapRoute={icao:string;inbound:boolean;coordinates:Point[];segments?:string[];label:string;preview:boolean};
 export function taxiOrigin(raw:string):Point|null {
   if(!raw)return null;
   try {
@@ -116,4 +117,33 @@ export function taxiOrigin(raw:string):Point|null {
     if(Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)&&Math.abs(p[0])<=180&&Math.abs(p[1])<=90)return [p[0],p[1]];
   } catch { /* Older notes have no recorded position. */ }
   return null;
+}
+
+function distanceToSegment(p:Point,a:Point,b:Point){
+  const dx=b[0]-a[0],dy=b[1]-a[1];
+  const t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1)));
+  return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy);
+}
+export function taxiProgress(net:Network,route:Pick<TaxiMapRoute,'coordinates'|'segments'>,position:Point){
+  if(!route.segments)return null;
+  const p=net.xy(position),points=route.coordinates.map(net.xy);
+  const legs=route.segments.map((name,i)=>({name,i,d:distanceToSegment(p,points[i],points[i+1])}))
+    .filter(leg=>distance(points[leg.i],points[leg.i+1])>1).sort((a,b)=>a.d-b.d);
+  const best=legs[0];
+  if(!best || best.d>28 || !best.name)return null;
+  if(net.edges.some(e=>e.name!==best.name && distanceToSegment(p,net.nodes[e.a],net.nodes[e.b])<best.d+8))return null;
+  let start=best.i,end=best.i+1;
+  while(start>0 && route.segments[start-1]===best.name)start--;
+  while(end<route.segments.length && route.segments[end]===best.name)end++;
+  const next=route.segments.slice(end).find(Boolean);
+  let turn='';
+  if(next && end<points.length-1){
+    const a=points[end-1],b=points[end],c=points[end+1];
+    const x=b[0]-a[0],y=b[1]-a[1],u=c[0]-b[0],v=c[1]-b[1];
+    if(Math.hypot(x,y)>1 && Math.hypot(u,v)>1){
+      const angle=Math.atan2(x*v-y*u,x*u+y*v)*180/Math.PI;
+      turn=Math.abs(angle)<20?'Ahead':Math.abs(angle)>150?'Reverse':angle>0?'Left':'Right';
+    }
+  }
+  return {current:best.name,next,turn,coordinates:route.coordinates.slice(start,end+1)};
 }

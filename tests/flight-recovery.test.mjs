@@ -1,6 +1,6 @@
 import test from "node:test";import assert from "node:assert/strict";import fs from "node:fs";import ts from "typescript";
 const source=fs.readFileSync(new URL('../src/services/flightRecovery.ts',import.meta.url),'utf8');const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {recoveryIdentity,submissionReceipts,saveSubmissionReceipt,submitSavedRecording}=await import('data:text/javascript;base64,'+Buffer.from(compiled).toString('base64'));
+const {debriefLink,recoveryIdentity,submissionReceipts,saveSubmissionReceipt,submitSavedRecording}=await import('data:text/javascript;base64,'+Buffer.from(compiled).toString('base64'));
 const store=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)}};
 const session=()=>({pirep_id:'report1',pilot_id:1,api_base_url:'https://airline.test/api/v1/acars',dispatch:{callsign:'TEST1',departure:{icao:'LPPT'},arrival:{icao:'LSGG'}},pending_finish_payload:{summary:{flight_time_sec:500},phase_traces:{recording_id:'original'}}});
 const result={pirep_id:'report1',trace_stored:true,score:95,state:1,debrief_url:'https://airline.test/report/report1'};
@@ -14,3 +14,12 @@ test('mismatched or missing recording receipts cannot destroy a saved submission
 test('a receipt storage failure keeps the recording and allows retry with the same report',async()=>{await assert.rejects(submitSavedRecording({session:session(),account:'p',storage:{getItem:()=>null,setItem:()=>{throw Error('quota exceeded')}},save:async()=>{},send:async()=>result,clear:async()=>assert.fail('cleared')}),/quota/);});
 test('cleanup failure retains the receipt so a later retry skips the server',async()=>{const storage=store();await assert.rejects(submitSavedRecording({session:session(),account:'p',storage,save:async()=>{},send:async()=>result,clear:async()=>{throw Error('locked')}}),/locked/);assert.equal(submissionReceipts(storage,'p').length,1);});
 test('unfinished recordings cannot be uploaded through retry and receipts stay bounded',async()=>{await assert.rejects(submitSavedRecording({session:{...session(),pending_finish_payload:undefined},account:'p',storage:store(),save:async()=>assert.fail(),send:async()=>assert.fail(),clear:async()=>assert.fail()}),/in progress/);const storage=store();for(let i=0;i<25;i++)saveSubmissionReceipt(storage,'p',{...session(),pirep_id:String(i)},{...result,pirep_id:String(i)},now);assert.equal(submissionReceipts(storage,'p').length,20);assert.equal(submissionReceipts(storage,'p')[0].pirep_id,'24');});
+
+test('current and saved JetsGo receipts use the React report for the filed PIREP',()=>{
+  const base='https://www.jetsgoportugal.pt/api/v1/acars';
+  for(const id of ['pGgNk66vxVyDpO2K','anotherFlight123']){
+    assert.equal(debriefLink(base,id,'https://www.jetsgoportugal.pt/pireps/'+id),
+      'https://www.jetsgoportugal.pt/explore-preview/report/'+id);
+  }
+  assert.equal(debriefLink(session().api_base_url,'report1',result.debrief_url),result.debrief_url);
+});

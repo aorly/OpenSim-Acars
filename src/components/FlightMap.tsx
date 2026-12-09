@@ -551,7 +551,7 @@ export function FlightMap({
     <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
       {mapNotice&&<div className="map-load-notice" role="status"><span>{mapNotice}</span><button type="button" className="map-pill-btn" onClick={()=>setRetryMap(v=>v+1)}>Retry map</button></div>}
-      {groundAirport?<AirportGroundOverlay key={workspaceKey+":"+groundAirport} inbound={groundAirport==="arrival"} workspaceKey={workspaceKey} taxiView={taxiView} provided={ground?.[dispatch[groundAirport].icao]} map={weatherMap} icao={dispatch[groundAirport].icao} apiBase={apiBaseUrl} apiKey={apiKey} dark={mapDark}/>:false}
+      {groundAirport?<AirportGroundOverlay position={sim.connected && sim.on_ground && validPosition(sim.lat,sim.lon)?[sim.lon,sim.lat]:null} key={workspaceKey+":"+groundAirport} inbound={groundAirport==="arrival"} workspaceKey={workspaceKey} taxiView={taxiView} provided={ground?.[dispatch[groundAirport].icao]} map={weatherMap} icao={dispatch[groundAirport].icao} apiBase={apiBaseUrl} apiKey={apiKey} dark={mapDark}/>:false}
 
       <RouteLayers map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
       <div className="map-controls-left">{!recorded&&<button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>}

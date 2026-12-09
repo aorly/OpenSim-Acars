@@ -11,17 +11,17 @@ const HOPPIE_URL = "https://www.hoppie.nl/acars/system/connect.html";
 
 async function hoppieCall(params: Record<string, string>): Promise<string> {
   const qs = new URLSearchParams(params).toString();
-  const fullUrl = `${HOPPIE_URL}?${qs}`;
+
 
   if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
     const { invoke } = await import("@tauri-apps/api/core");
     const res = await invoke<{ status: number; body: string }>("native_http_request", {
-      req: { url: fullUrl, method: "GET", headers: {}, body: null },
+      req: { url: HOPPIE_URL, method: "POST", headers: {"Content-Type":"application/x-www-form-urlencoded"}, body: qs },
     });
     return res.body.trim();
   }
 
-  const res = await fetch(fullUrl);
+  const res = await fetch(HOPPIE_URL,{method:"POST",body:new URLSearchParams(params),redirect:"error",credentials:"omit"});
   return (await res.text()).trim();
 }
 
@@ -82,8 +82,14 @@ export async function requestHoppieDatis(
   logon: string,
   callsign: string,
   icao: string,
+  network: "IVAO" | "VATSIM",
 ): Promise<string> {
-  return sendHoppieMessage(logon, callsign, "SERVER", "inforeq", `vatatis ${icao.trim().toUpperCase()}`);
+  const request = network === "IVAO" ? "ivaoatis" : "vatatis";
+  const raw = await sendHoppieMessage(logon, callsign, "SERVER", "inforeq", request+" "+icao.trim().toUpperCase());
+  if (!/^ok(?:\s|$)/i.test(raw)) throw new Error("Hoppie declined the D-ATIS request. Check your logon and callsign.");
+  const text = raw.slice(2).trim().replace(/^\{([\s\S]*)\}$/, "$1").trim();
+  if (!text) throw new Error("Hoppie returned no ATIS text for "+icao+".");
+  return text;
 }
 
 export function formatLoadsheetTelex(dispatch: ActiveDispatch): string {
