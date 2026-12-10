@@ -381,6 +381,9 @@ mod win_ffi {
     }
 
     pub fn nearby_airports() -> Result<Vec<crate::simulator_map::Airport>, &'static str> {
+        nearby_facilities(0)
+    }
+    pub fn nearby_facilities(kind:u32) -> Result<Vec<crate::simulator_map::Airport>, &'static str> {
         use std::{collections::BTreeMap, time::{Duration,Instant}};
         let lib=simconnect_library()?;
         unsafe {
@@ -394,7 +397,7 @@ mod win_ffi {
             struct Session(*mut c_void,FnClose);
             impl Drop for Session {fn drop(&mut self){unsafe{(self.1)(self.0);}}}
             let _session=Session(handle,close);
-            if request(handle,0,1)!=0{return Err("MSFS declined the nearby-airport request");}
+            if request(handle,kind,1)!=0{return Err("MSFS declined the nearby-airport request");}
             let deadline=Instant::now()+Duration::from_secs(8);
             let mut chunks=BTreeMap::new();
             while Instant::now()<deadline {
@@ -403,7 +406,7 @@ mod win_ffi {
                     std::thread::sleep(Duration::from_millis(20)); continue;
                 }
                 let bytes=std::slice::from_raw_parts(packet.cast::<u8>(),size as usize);
-                if let Some((page,total,airports))=crate::simulator_map::decode(bytes) {
+                if let Some((page,total,airports))=crate::simulator_map::decode_list(bytes,kind) {
                     chunks.insert(page,airports);
                     if chunks.len()==total as usize{return Ok(chunks.into_values().flatten().collect());}
                 }
@@ -735,4 +738,4 @@ mod packet_layout_tests {
 }
 
 #[cfg(windows)]
-pub use win_ffi::{nearby_airports,read_ground};
+pub use win_ffi::{nearby_airports,nearby_facilities,read_ground};

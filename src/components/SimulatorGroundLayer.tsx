@@ -12,9 +12,9 @@ interface Ground {
   paths:{kind:number;start:number;end:number;width:number;center_line:boolean;name_index:number}[];
   runways:{lat:number;lon:number;heading:number;length:number;width:number}[];
 }
-interface Props { airport:string; refresh:number; range:number; project:(lon:number,lat:number)=>{x:number;y:number} }
+interface Props { database:string|null; live:boolean; airport:string; refresh:number; range:number; project:(lon:number,lat:number)=>{x:number;y:number} }
 
-export function GroundLayer({airport,refresh,range,project}:Props){
+export function GroundLayer({airport,refresh,range,project,database,live}:Props){
   const [data,setData]=useState<Ground|null>(null);
   const [outlines,setOutlines]=useState<{kind:string;rings:XY[][]}[]>([]);
   useEffect(()=>{
@@ -27,11 +27,18 @@ export function GroundLayer({airport,refresh,range,project}:Props){
   useEffect(()=>{
     let current=true;
     setData(null);setMessage("Reading airport layout…");
-    invoke<Ground>("sim_airport_ground",{ident:airport}).then(result=>{
+    async function read(){
+      if(database){
+        try{return await invoke<Ground>("local_ground",{choice:database,ident:airport});}
+        catch(error){if(!live)throw error;}
+      }
+      return invoke<Ground>("sim_airport_ground",{ident:airport});
+    }
+    read().then(result=>{
       if(current){setData(result);setMessage("");}
     },error=>{if(current)setMessage(String(error));});
     return ()=>{current=false;};
-  },[airport,refresh]);
+  },[airport,refresh,database,live]);
   if(!data)return <text x="12" y="426" fill="currentColor" fontSize="12" role="status">{airport} · {message}</text>;
   const scale=210/(range*1852);
   const origin=project(data.origin[1],data.origin[0]);

@@ -1,6 +1,7 @@
 mod datis;
 mod simulator_map;
 mod simulator_ground;
+mod local_nav;
 mod security;
 pub mod discord;
 pub mod flight;
@@ -243,6 +244,9 @@ pub fn run() {
             get_sim_snapshot,
             simulator_map::nearby_sim_airports,
             simulator_ground::sim_airport_ground,
+            local_nav::local_navigation,
+            local_nav::sim_navigation,
+            local_nav::local_ground,
             scenery::footprints::sim_scenery_outlines,
             detect_scenery_folders,
             scan_installed_airports,
