@@ -1,4 +1,4 @@
-//! Read local MSFS placement and model-library sections. Only projected envelopes leave this module.
+use i_overlay::{core::fill_rule::FillRule, float::simplify::SimplifyShape};
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -17,7 +17,7 @@ const ID: Matrix = [
 #[derive(Serialize)]
 pub struct Outline {
     kind: String,
-    rings: Vec<Vec<Point>>,
+    polygons: Polygons,
 }
 struct Placement {
     id: Guid,
@@ -76,86 +76,53 @@ fn transform(n: &Value) -> Matrix {
     }
     m
 }
-// Project mesh triangles onto metre-wide rows. Disconnected wings and courtyards
-// stay separate even when a scenery author packs them into one model.
+// Work in model-local metres. A common winding lets overlapping roof, floor
+// and facade faces contribute to the same silhouette. Batch before combining
+// detailed meshes to bound the number of intersecting edges in each pass.
+type Polygons = Vec<Vec<Vec<Point>>>;
 #[derive(Default)]
 struct Silhouette {
-    rows: std::collections::BTreeMap<i32, Vec<(i32, i32)>>,
-    samples: usize,
+    triangles: Vec<Vec<Point>>,
+    parts: Polygons,
+    count: usize,
 }
 impl Silhouette {
-    fn triangle(&mut self, pts: [Point; 3]) -> Option<()> {
-        let low = pts.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
-        let high = pts.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
-        for y in (low - 0.5).ceil() as i32..(high - 0.5).ceil() as i32 {
-            self.samples += 1;
-            if self.samples > 4_000_000 {
-                return None;
-            }
-            let scan = y as f64 + 0.5;
-            let mut xs = [0.; 2];
-            let mut n = 0;
-            for k in 0..3 {
-                let [x1, y1] = pts[k];
-                let [x2, y2] = pts[(k + 1) % 3];
-                if (y1 > scan) != (y2 > scan) {
-                    xs[n] = x1 + (scan - y1) * (x2 - x1) / (y2 - y1);
-                    n += 1;
-                }
-            }
-            if n == 2 {
-                let left = (xs[0].min(xs[1]) - 0.5).ceil() as i32;
-                let right = (xs[0].max(xs[1]) - 0.5).ceil() as i32;
-                if right > left {
-                    self.rows.entry(y).or_default().push((left, right));
-                }
-            }
+    fn triangle(&mut self, mut p: [Point; 3]) -> Option<()> {
+        self.count += 1;
+        if self.count > 500_000 {
+            return None;
+        }
+        for coord in p.iter_mut().flatten() {
+            *coord = (*coord * 20.).round() / 20.;
+        }
+        let area =
+            (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+        if area.abs() < 0.0001 {
+            return Some(());
+        }
+        if area < 0. {
+            p.swap(1, 2);
+        }
+        self.triangles.push(p.to_vec());
+        if self.triangles.len() >= 1024 {
+            self.flush();
         }
         Some(())
     }
-    fn finish(self) -> Vec<Vec<Point>> {
-        let mut rings: Vec<Vec<Point>> = Vec::new();
-        let mut previous = HashMap::new();
-        for (y, mut spans) in self.rows {
-            spans.sort_unstable();
-            let mut merged: Vec<(i32, i32)> = Vec::new();
-            for (l, r) in spans {
-                if let Some(last) = merged.last_mut() {
-                    if l <= last.1 {
-                        last.1 = last.1.max(r);
-                        continue;
-                    }
-                }
-                merged.push((l, r));
-            }
-            let mut current = HashMap::new();
-            for (l, r) in merged {
-                let top = (y + 1) as f64;
-                let index = match previous.get(&(l, r, y)).copied() {
-                    Some(idx) => {
-                        let rect: &mut Vec<Point> = &mut rings[idx];
-                        rect[2][1] = top;
-                        rect[3][1] = top;
-                        idx
-                    }
-                    None => {
-                        rings.push(vec![
-                            [l as f64, y as f64],
-                            [r as f64, y as f64],
-                            [r as f64, top],
-                            [l as f64, top],
-                        ]);
-                        rings.len() - 1
-                    }
-                };
-                current.insert((l, r, y + 1), index);
-            }
-            previous = current;
+    fn flush(&mut self) {
+        if self.triangles.is_empty() {
+            return;
         }
-        rings
+        self.parts
+            .extend(self.triangles.simplify_shape(FillRule::NonZero));
+        self.triangles.clear();
+    }
+    fn finish(mut self) -> Polygons {
+        self.flush();
+        self.parts.simplify_shape(FillRule::NonZero)
     }
 }
-fn model(b: &[u8]) -> Option<Vec<Vec<Point>>> {
+fn model(b: &[u8]) -> Option<Polygons> {
     let g = b.windows(4).position(|w| w == b"glTF")?;
     let b = &b[g..];
     if word(b, 4)? != 2 || b.get(16..20)? != b"JSON" {
@@ -275,7 +242,7 @@ fn model(b: &[u8]) -> Option<Vec<Vec<Point>>> {
     let rings = silhouette.finish();
     (!rings.is_empty()).then_some(rings)
 }
-type Models = HashMap<Guid, (String, Vec<Vec<Point>>)>;
+type Models = HashMap<Guid, (String, Polygons)>;
 fn parse_bgl(path: &Path, placements: &mut Vec<Placement>, models: &mut Models) -> Option<()> {
     let mut f = File::open(path).ok()?;
     let h = block(&mut f, 0, 56)?;
@@ -390,24 +357,20 @@ fn scan(root: &Path) -> Vec<Outline> {
         .filter_map(|p| {
             let (kind, shape) = models.get(&p.id)?;
             let (s, c) = p.heading.sin_cos();
-            let rings = shape
-                .iter()
-                .map(|part| {
-                    part.iter()
-                        .map(|[x, y]| {
-                            [
-                                p.lon
-                                    + (x * c + y * s) * p.scale
-                                        / (111120. * p.lat.to_radians().cos()),
-                                p.lat + (y * c - x * s) * p.scale / 111120.,
-                            ]
-                        })
-                        .collect()
-                })
-                .collect();
+            let mut polygons = shape.clone();
+            for ring in polygons.iter_mut().flatten() {
+                for point in ring.iter_mut() {
+                    let [x, y] = *point;
+                    *point = [
+                        p.lon + (x * c + y * s) * p.scale / (111120. * p.lat.to_radians().cos()),
+                        p.lat + (y * c - x * s) * p.scale / 111120.,
+                    ];
+                }
+                ring.push(ring[0]);
+            }
             Some(Outline {
                 kind: kind.clone(),
-                rings,
+                polygons,
             })
         })
         .collect()
@@ -450,6 +413,24 @@ pub async fn sim_scenery_outlines(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn union_preserves_courtyard_and_detached_wing() {
+        let mut mesh = super::Silhouette::default();
+        for [l, b, r, t] in [
+            [0., 0., 10., 2.],
+            [0., 8., 10., 10.],
+            [0., 2., 2., 8.],
+            [8., 2., 10., 8.],
+            [12., 0., 14., 2.],
+        ] {
+            mesh.triangle([[l, b], [r, b], [r, t]]).unwrap();
+            mesh.triangle([[l, b], [l, t], [r, t]]).unwrap();
+            mesh.flush();
+        }
+        let shapes = mesh.finish();
+        assert_eq!(shapes.len(), 2);
+        assert!(shapes.iter().any(|poly| poly.len() == 2));
+    }
+    #[test]
     #[ignore = "requires local airport scenery"]
     fn installed_buildings() {
         let p = std::env::var("ACARS_TEST_SCENERY").unwrap();
@@ -459,9 +440,10 @@ mod tests {
             println!("{kind}: {n}");
             assert!(n > 0);
         }
-        assert!(shapes.iter().all(|s| !s.rings.is_empty()
-            && s.rings
+        assert!(shapes.iter().all(|s| !s.polygons.is_empty()
+            && s.polygons
                 .iter()
+                .flatten()
                 .flatten()
                 .all(|p| p[0].is_finite() && p[1].is_finite())));
     }

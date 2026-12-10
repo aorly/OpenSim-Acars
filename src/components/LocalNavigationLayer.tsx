@@ -8,7 +8,7 @@ import type {NavSource} from "../services/localMapGround";
 
 type Facility={ident:string;kind:string;lat:number;lon:number};
 type LocalView={points:Facility[];source:string;cycle:string|null};
-export function LocalNavigationLayer({map,source,live,icao,status}:{map:FlightMap|null;source:NavSource;live:boolean;icao?:string;status:(s:string)=>void}){
+export function LocalNavigationLayer({map,source,live,icao,status,dark}:{dark:boolean;map:FlightMap|null;source:NavSource;live:boolean;icao?:string;status:(s:string)=>void}){
  useEffect(()=>{
    if(!map)return;
    let closed=false,revision=0,timer:ReturnType<typeof setTimeout>;
@@ -59,15 +59,16 @@ export function LocalNavigationLayer({map,source,live,icao,status}:{map:FlightMa
    if(!map||!icao)return;
    let active=true;const id="installed-airport-buildings";
    type XY=[number,number];
-   const shapes=invoke<{kind:string;rings:XY[][]}[]>("sim_scenery_outlines",{ident:icao,community:loadPreferences(localStorage).sceneryFolder||null}).catch(()=>[]);
+   const shapes=invoke<{kind:string;polygons:XY[][][]}[]>("sim_scenery_outlines",{ident:icao,community:loadPreferences(localStorage).sceneryFolder||null}).catch(()=>[]);
    const draw=async()=>{
      const result=await shapes;
      if(!active||!map.getLayer("planned-route-casing")||map.getSource(id))return;
-     const data:FeatureCollection<MultiPolygon>={type:"FeatureCollection",features:result.map(s=>({type:"Feature",properties:{kind:s.kind},geometry:{type:"MultiPolygon",coordinates:s.rings.filter(r=>r.length>=3).map(r=>[[...r,r[0]]])}}))};
-     map.addSource(id,{type:"geojson",data});map.addLayer({id,source:id,type:"fill",minzoom:12,paint:{"fill-color":"#66839a","fill-opacity":.66}},"planned-route-casing");
+     const data:FeatureCollection<MultiPolygon>={type:"FeatureCollection",features:result.map(s=>({type:"Feature",properties:{kind:s.kind},geometry:{type:"MultiPolygon",coordinates:s.polygons}}))};
+     map.addSource(id,{type:"geojson",data});map.addLayer({id,source:id,type:"fill",minzoom:12,paint:{"fill-color":["match",["get","kind"],"Terminal",dark?"#60798d":"#abbdca",dark?"#545e70":"#bdc1ca"],"fill-opacity":.95}},"planned-route-casing");
+     map.addLayer({id:id+"-edge",source:id,type:"line",minzoom:13,layout:{"line-join":"round"},paint:{"line-color":dark?"#a8b7c1":"#596b7b","line-width":["interpolate",["linear"],["zoom"],13,.45,17,1.25]}},"planned-route-casing");
    };
    void draw();map.on("style.load",draw);
-   return()=>{active=false;map.off("style.load",draw);if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);};
- },[map,icao]);
+   return()=>{active=false;map.off("style.load",draw);if(map.getLayer(id+"-edge"))map.removeLayer(id+"-edge");if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);};
+ },[map,icao,dark]);
  return null;
 }

@@ -16,7 +16,7 @@ interface Props { database:string|null; live:boolean; airport:string; refresh:nu
 
 export function GroundLayer({airport,refresh,range,project,database,live}:Props){
   const [data,setData]=useState<Ground|null>(null);
-  const [outlines,setOutlines]=useState<{kind:string;rings:XY[][]}[]>([]);
+  const [outlines,setOutlines]=useState<{kind:string;polygons:XY[][][]}[]>([]);
   useEffect(()=>{
     let current=true;
     setOutlines([]);
@@ -57,7 +57,7 @@ export function GroundLayer({airport,refresh,range,project,database,live}:Props)
     labels.push({x,y,name});
   }
   return <g aria-label={airport+" ground layout"}>
-    {outlines.map((o,i)=><path key={i} d={o.rings.map(r=>"M"+r.map(([lon,lat])=>{const p=project(lon,lat);return p.x.toFixed(2)+","+p.y.toFixed(2)}).join("L")+"Z").join("")} fill={o.kind==="Terminal"?"#4a6779":"#585e70"} stroke="none"><title>{o.kind} · estimated model outline</title></path>)}
+    {outlines.map((o,i)=><path key={i} d={o.polygons.flat().map(r=>"M"+r.map(([lon,lat])=>{const p=project(lon,lat);return p.x.toFixed(2)+","+p.y.toFixed(2)}).join("L")+"Z").join("")} fill={o.kind==="Terminal"?"#4a6779":"#585e70"} fillRule="evenodd" stroke="#99aab7" strokeWidth=".55" strokeLinejoin="round"><title>{o.kind} · estimated model outline</title></path>)}
     {segments.filter(s=>s.p.kind!==8).map(({i,start,end,p})=><line key={i} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={p.kind===5?"#985f59":"#545963"} strokeWidth={Math.max(.7,p.width*scale)} strokeLinecap="round"/>)}
     {range<=2&&segments.filter(s=>s.p.center_line||s.p.kind===8).map(({i,start,end})=><line key={i} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="#f4c664" strokeWidth=".85"/> )}
     {data.runways.map((r,i)=>{
