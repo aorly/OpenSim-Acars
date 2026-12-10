@@ -184,8 +184,9 @@ fn model(b: &[u8]) -> Option<Polygons> {
                 let f = |i| word(data, i).map(|v| f32::from_bits(v as u32) as f64);
                 let (x, y, z) = (f(s)?, f(s + 4)?, f(s + 8)?);
                 let pt = [
-                    m[0] * x + m[4] * y + m[8] * z + m[12],
-                    -(m[2] * x + m[6] * y + m[10] * z + m[14]),
+                    // The placed model faces +Z. At heading zero, -X is east and +Z north.
+                    -(m[0] * x + m[4] * y + m[8] * z + m[12]),
+                    m[2] * x + m[6] * y + m[10] * z + m[14],
                 ];
                 if pt.iter().all(|v| v.is_finite() && v.abs() < 5000.) {
                     points.push(pt)
@@ -429,6 +430,43 @@ mod tests {
         let shapes = mesh.finish();
         assert_eq!(shapes.len(), 2);
         assert!(shapes.iter().any(|poly| poly.len() == 2));
+    }
+    #[test]
+    #[ignore = "requires installed TMS Porto scenery"]
+    fn porto_terminal_beside_apron() {
+        let path = std::env::var("ACARS_TEST_PORTO").unwrap();
+        let shapes = super::scan(std::path::Path::new(&path));
+        let extents: Vec<_> = shapes
+            .iter()
+            .filter(|s| s.kind == "Terminal")
+            .map(|s| {
+                s.polygons.iter().flatten().flatten().fold(
+                    [
+                        f64::INFINITY,
+                        f64::INFINITY,
+                        f64::NEG_INFINITY,
+                        f64::NEG_INFINITY,
+                    ],
+                    |b, p| {
+                        [
+                            b[0].min(p[0]),
+                            b[1].min(p[1]),
+                            b[2].max(p[0]),
+                            b[3].max(p[1]),
+                        ]
+                    },
+                )
+            })
+            .collect();
+        println!("Porto terminal extents: {extents:?}");
+        println!(
+            "Identified hangars: {}",
+            shapes.iter().filter(|s| s.kind == "Hangar").count()
+        );
+        // The large terminal spans the row of independently placed gate modules.
+        assert!(extents
+            .iter()
+            .any(|b| b[0] < -8.6699 && b[2] > -8.6699 && b[1] < 41.2365 && b[3] > 41.2377));
     }
     #[test]
     #[ignore = "requires local airport scenery"]
