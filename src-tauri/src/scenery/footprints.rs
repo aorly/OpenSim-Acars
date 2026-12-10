@@ -316,7 +316,7 @@ fn parse_bgl(path: &Path, placements: &mut Vec<Placement>, models: &mut Models) 
                     } else {
                         continue;
                     };
-                    if ["interior", "_night", "sign", "light"]
+                    if ["interior", "-inter-", "_night", "sign", "light"]
                         .iter()
                         .any(|k| name.contains(k))
                     {
@@ -353,7 +353,7 @@ fn scan(root: &Path) -> Vec<Outline> {
             }
         }
     }
-    placed
+    let pieces: Vec<_> = placed
         .iter()
         .filter_map(|p| {
             let (kind, shape) = models.get(&p.id)?;
@@ -373,6 +373,26 @@ fn scan(root: &Path) -> Vec<Outline> {
                 kind: kind.clone(),
                 polygons,
             })
+        })
+        .collect();
+    // Adjacent scenery modules often share a roof or overlap. Outline their combined
+    // footprint so the building does not acquire a second perimeter at each seam.
+    let mut groups: std::collections::BTreeMap<String, Polygons> = Default::default();
+    for piece in pieces {
+        groups.entry(piece.kind).or_default().extend(piece.polygons);
+    }
+    groups
+        .into_iter()
+        .filter_map(|(kind, pieces)| {
+            let mut polygons = pieces.simplify_shape(FillRule::NonZero);
+            for polygon in &mut polygons {
+                for ring in polygon {
+                    if ring.first() != ring.last() {
+                        ring.push(ring[0]);
+                    }
+                }
+            }
+            (!polygons.is_empty()).then_some(Outline { kind, polygons })
         })
         .collect()
 }

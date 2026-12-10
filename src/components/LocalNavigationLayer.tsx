@@ -64,8 +64,8 @@ export function LocalNavigationLayer({map,source,live,icao,status,dark}:{dark:bo
      const result=await shapes;
      if(!active||!map.getLayer("planned-route-casing")||map.getSource(id))return;
      const data:FeatureCollection<MultiPolygon>={type:"FeatureCollection",features:result.map(s=>({type:"Feature",properties:{kind:s.kind},geometry:{type:"MultiPolygon",coordinates:s.polygons}}))};
-     map.addSource(id,{type:"geojson",data});map.addLayer({id,source:id,type:"fill",minzoom:12,paint:{"fill-color":["match",["get","kind"],"Terminal",dark?"#60798d":"#abbdca",dark?"#545e70":"#bdc1ca"],"fill-opacity":.95}},"planned-route-casing");
-     map.addLayer({id:id+"-edge",source:id,type:"line",minzoom:13,layout:{"line-join":"round"},paint:{"line-color":dark?"#a8b7c1":"#596b7b","line-width":["interpolate",["linear"],["zoom"],13,.45,17,1.25]}},"planned-route-casing");
+     map.addSource(id,{type:"geojson",data,maxzoom:20,tolerance:0.25});map.addLayer({id,source:id,type:"fill",minzoom:12,paint:{"fill-color":["match",["get","kind"],"Terminal",dark?"#60798d":"#abbdca",dark?"#545e70":"#bdc1ca"],"fill-opacity":1,"fill-antialias":false}},"planned-route-casing");
+     map.addLayer({id:id+"-edge",source:id,type:"line",minzoom:13,layout:{"line-join":"round"},paint:{"line-color":dark?"#a8b7c1":"#596b7b","line-width":["interpolate",["linear"],["zoom"],13,.35,17,.75,20,1.0]}},"planned-route-casing");
    };
    void draw();map.on("style.load",draw);
    return()=>{active=false;map.off("style.load",draw);if(map.getLayer(id+"-edge"))map.removeLayer(id+"-edge");if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);};

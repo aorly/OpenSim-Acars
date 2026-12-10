@@ -23,14 +23,22 @@ export function AirportGroundOverlay({map,icao,apiBase,apiKey,dark,position,prov
  const clearMarkers=()=>{markers.current.forEach(marker=>marker.remove());markers.current=[];};
  const labels=()=>{clearMarkers();if(removed||map.getZoom()<13)return;const bounds=map.getBounds(),names=new Set<string>();let count=0;
  for(const layer of ["runways","taxiways","stands"] as const){if(!visible[layer])continue;for(const feature of layout.layers[layer]){if(count>=80)break;const name=String(feature.properties?.name??"");if(!name||names.has(`${layer}:${name}`))continue;const geometry=feature.geometry;const coordinate=geometry.type==="Point"?geometry.coordinates:geometry.type==="LineString"?geometry.coordinates[Math.floor(geometry.coordinates.length/2)]:null;if(!coordinate||!bounds.contains([coordinate[0],coordinate[1]]))continue;names.add(`${layer}:${name}`);count++;const el=document.createElement("span");el.className="ground-feature-label";el.style.color=groundColors[dark?"dark":"light"][layer];el.textContent=name;el.title=`${layer}: ${name}`;markers.current.push(new maplibregl.Marker({element:el,anchor:"center"}).setLngLat([coordinate[0],coordinate[1]]).addTo(map));}}};
- const draw=()=>{if(removed)return;for(const layer of ["aprons","runways","taxiways","helipads","stands"] as const){const id=prefix+layer;if(!map.getSource(id))map.addSource(id,{type:"geojson",data:{type:"FeatureCollection",features:layout.layers[layer]}});if(map.getLayer(id))continue;
+ // Both sources have centre lines. Give the active airport's local taxi network priority.
+ const extent=groundExtent(layout);
+ const maskTaxiways=()=>{
+   if(!visible.taxiways||!layout.layers.taxiways.length||!extent||!map.getLayer("aeroway-line"))return;
+   const [[w,s],[e,n]]=extent, pad=.003;
+   const airport={type:"Polygon" as const,coordinates:[[[w-pad,s-pad],[e+pad,s-pad],[e+pad,n+pad],[w-pad,n+pad],[w-pad,s-pad]]]};
+   map.setPaintProperty("aeroway-line","line-opacity",["case",["all",["in",["get","class"],["literal",["taxiway","taxilane"]]],["within",airport]],0,1]);
+ };
+ const draw=()=>{if(removed)return;maskTaxiways();for(const layer of ["aprons","runways","taxiways","helipads","stands"] as const){const id=prefix+layer;if(!map.getSource(id))map.addSource(id,{type:"geojson",data:{type:"FeatureCollection",features:layout.layers[layer]}});if(map.getLayer(id))continue;
  const color=groundColors[dark ? "dark" : "light"][layer];
  if(layer==="aprons")map.addLayer({id,source:id,type:"fill",paint:{"fill-color":color,"fill-opacity":.45},layout:{visibility:visible[layer]?"visible":"none"}});
  else if(layer==="stands"||layer==="helipads")map.addLayer({id,source:id,type:"circle",paint:{"circle-radius":4,"circle-color":color},layout:{visibility:visible[layer]?"visible":"none"}});
  else map.addLayer({id,source:id,type:"line",paint:{"line-color":color,"line-width":layer==="runways"?5:2},layout:{visibility:visible[layer]?"visible":"none"}});
  }setRendered(true);labels();};
  if(map.getLayer("planned-route-line"))draw();map.on("style.load",draw);map.on("load",draw);map.on("moveend",labels);
- return()=>{removed=true;map.off("style.load",draw);map.off("load",draw);map.off("moveend",labels);clearMarkers();try{for(const layer of [...groundLayers].reverse()){const id=prefix+layer;if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);}}catch{/* Map may already have been disposed by its parent. */}};
+ return()=>{removed=true;map.off("style.load",draw);map.off("load",draw);map.off("moveend",labels);clearMarkers();try{if(map.getLayer("aeroway-line"))map.setPaintProperty("aeroway-line","line-opacity",1);for(const layer of [...groundLayers].reverse()){const id=prefix+layer;if(map.getLayer(id))map.removeLayer(id);if(map.getSource(id))map.removeSource(id);}}catch{/* Map may already have been disposed by its parent. */}};
  },[map,layout,dark,visible,icao]);
  const current=layout?.icao===icao ? layout : null;
  const [revision,refresh]=useState(0);
