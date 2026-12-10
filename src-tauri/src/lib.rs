@@ -247,6 +247,7 @@ pub fn run() {
             local_nav::local_navigation,
             local_nav::sim_navigation,
             local_nav::local_ground,
+            local_nav::local_procedure,
             scenery::footprints::sim_scenery_outlines,
             detect_scenery_folders,
             scan_installed_airports,

@@ -1,5 +1,6 @@
 import {useClearanceSync} from './services/clearanceSync';
 import {detectAtisNetwork,type AtisReport} from './services/networkAtis';
+import {desktopGround,navSource} from "./services/localMapGround";
 import {fetchGroundLayout,type GroundLayout} from "./services/groundLayout";
 import { QRCodeSVG } from "qrcode.react";
 import {FlightRecovery} from "./components/FlightRecovery";
@@ -592,24 +593,26 @@ export function App() {
   // Share validated airport paths separately from the high-frequency telemetry feed.
   const [ground,setGround]=useState<Record<string,GroundLayout|null>>({});
   const [groundRetry,retryGround]=useState(0);
-  const needGround=!!(showClearance||tabletInfo?.running);
+  const desktopNav="__TAURI_INTERNALS__" in window;
+  const needGround=!!(desktopNav||showClearance||tabletInfo?.running);
+  useEffect(()=>{const changed=()=>retryGround(n=>n+1);window.addEventListener("opensim:nav-source",changed);return()=>window.removeEventListener("opensim:nav-source",changed);},[]);
   const dep=dispatch?.departure.icao,arr=dispatch?.arrival.icao;
   useEffect(()=>{
     setGround({});
     if(!needGround||!dep||!arr||isDemoMode)return;
-    if(!apiKey){setGround({[dep]:null,[arr]:null});return;}
+    if(!desktopNav&&!apiKey){setGround({[dep]:null,[arr]:null});return;}
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),20000);
     let disposed=false;
     for(const icao of new Set([dep,arr])){
-      fetchGroundLayout(apiBaseUrl,apiKey,icao,controller.signal).catch(()=>null).then(layout=>{
+      (desktopNav?desktopGround(icao,navSource(),sim.connected&&simProvider==="msfs"):fetchGroundLayout(apiBaseUrl,apiKey,icao,controller.signal)).catch(()=>null).then(layout=>{
         if(disposed)return;
         if(layout){layout.layers.aprons=[];layout.layers.helipads=[];}
         setGround(previous=>({...previous,[icao]:layout}));
       });
     }
     return ()=>{disposed=true;clearTimeout(timer);controller.abort();};
-  },[needGround,dep,arr,apiBaseUrl,apiKey,isDemoMode,groundRetry]);
+  },[needGround,dep,arr,apiBaseUrl,apiKey,isDemoMode,groundRetry,desktopNav,sim.connected,simProvider]);
   useEffect(()=>{
     if(!tabletInfo?.running)return;
     let cancelled=false;
@@ -1184,7 +1187,7 @@ export function App() {
           </div>
         </form>
       ) : !showSettings && view !== "finished" ? (
-        <TabletEfbView
+        <TabletEfbView ground={ground}
           siteContact={siteContact}
           lastSimSample={lastSimSample}
           onOpenReplay={()=>setShowReplay(true)}

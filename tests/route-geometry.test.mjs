@@ -9,3 +9,9 @@ test('alternate route distinguishes supplied fixes, direct reference and unavail
 test('SID and STAR use inbound via tags without coloring the following enroute or final airport connection',()=>{const d=dispatch([{ident:'S1',lat:0,lon:.5,via:'SID1',is_sid_star:true},{ident:'ENR',lat:1,lon:1,via:'A1'},{ident:'T1',lat:1.5,lon:1.5,via:'STAR1',is_sid_star:true}]);d.simbrief.sid='SID1';d.simbrief.star='STAR1';const s=procedureSegments(d,routePoints(d));assert.deepEqual(s.map(s=>s.kind),['SID','STAR']);assert.equal(procedureSegments({...d,simbrief:{...d.simbrief,waypoints:[]}},routePoints({...d,simbrief:{waypoints:[]}})).length,0);});
 
 test('map geometry and bounds unwrap dateline legs into one longitude world',()=>{assert.deepEqual(unwrapCoordinates([[179,0],[-179,0],[-178,1]]),[[179,0],[181,0],[182,1]]);});
+
+test('unnamed procedure flags before arrival identify the STAR without extending to the airport',()=>{
+ const d=dispatch([{ident:'MID',lat:1,lon:.8},{ident:'IN1',lat:1.5,lon:1.5,is_sid_star:true}]);
+ d.simbrief.star='ARR1';
+ assert.deepEqual(procedureSegments(d,routePoints(d)).map(s=>[s.kind,s.coordinates]),[['STAR',[[.8,1],[1.5,1.5]]]]);
+});

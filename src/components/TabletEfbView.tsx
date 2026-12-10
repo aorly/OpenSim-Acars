@@ -54,7 +54,7 @@ import type {
   SimSnapshot,
 } from "../types/acars";
 
-type EfbStage = "sim-map" | "summary" | "briefing" | "map" | "checklist" | "log";
+type EfbStage = "summary" | "briefing" | "map" | "checklist" | "log";
 type BriefFilter = "summary" | "metar" | "taf" | "ofp" | "load" | "hoppie";
 type MapPanel = null | "ofp" | "waypoints" | "airfields" | "radios";
 
@@ -809,11 +809,11 @@ export function TabletEfbView({
           </div>
         )}
 
-        {stage === "sim-map" && !lan && <SimulatorMap sim={sim} track={trackCoords} demo={isDemo}/>}
+
         {stage === "map" && <div className="efb-map-workspace">
           <div className="map-workspace-toolbar"><select aria-label="Map area" value={groundAirport??"route"} onChange={e=>{setTaxiView(null);setGroundAirport(e.target.value==="route"?null:e.target.value as "departure"|"arrival");}}><option value="route">Flight route</option><option value="departure" disabled={dispatch?.departure.lat==null||dispatch.departure.lon==null}>Departure ground</option><option value="arrival" disabled={dispatch?.arrival.lat==null||dispatch.arrival.lon==null}>Arrival ground</option></select><button type="button" className="efb-pill-btn" disabled={!dispatch} onClick={onOpenApproach}><Navigation size={15}/>Approach</button><nav className="map-inspector-tabs" aria-label="Map information">{([["ofp","Route",FileText],["waypoints","Waypoints",Compass],["airfields","Airports",Plane],["radios","Radios",Radio]] as const).map(([id,label,Icon])=><button type="button" key={id} aria-pressed={mapPanel===id} aria-controls="map-inspector" className={mapPanel===id?"active":""} onClick={()=>setMapPanel(current=>current===id?null:id)}><Icon size={17}/>{label}</button>)}</nav><button type="button" className={`efb-pill-btn ${profileVisible?"active":""}`} aria-expanded={profileVisible} aria-controls="map-vertical-profile" onClick={()=>{const next=!profileVisible;setProfileVisible(next);try{localStorage.setItem("opensim-efb-profile",next?"shown":"hidden");}catch{}}}>{profileVisible?<ChevronDown size={16}/>:<ChevronUp size={16}/>}Vertical profile</button></div>
           <div className={`map-workspace-body ${mapPanel?"has-inspector":""}`}>
-            <div className="efb-map-canvas"><div className="map-flight-canvas">{dispatch?<FlightMap key={mapRevision} workspaceKey={workspaceKey} taxiView={taxiView} ground={ground} groundAirport={groundAirport} onGroundChange={setGroundAirport} onHealth={value=>setMapHealth(current=>({...value,success:value.success??current.success}))} ownPilotId={ownPilotId} ownPirepId={ownPirepId} theme={theme} dispatch={dispatch} sim={sim} trackCoords={trackCoords} airacAirports={airacAirports} pmtilesUrl={pmtilesUrl} cartoKey={cartoKey} apiBaseUrl={apiBaseUrl} apiKey={apiKey} efbMode/>:<div className="brief-empty"><MapIcon size={32}/><h2>No route selected</h2><p>Choose a flight to see its route and airport context.</p></div>}
+            <div className="efb-map-canvas"><div className="map-flight-canvas">{dispatch?<FlightMap key={mapRevision} workspaceKey={workspaceKey} taxiView={taxiView} ground={ground} groundAirport={groundAirport} onGroundChange={setGroundAirport} onHealth={value=>setMapHealth(current=>({...value,success:value.success??current.success}))} ownPilotId={ownPilotId} ownPirepId={ownPirepId} theme={theme} dispatch={dispatch} sim={sim} trackCoords={trackCoords} airacAirports={airacAirports} pmtilesUrl={pmtilesUrl} cartoKey={cartoKey} apiBaseUrl={apiBaseUrl} apiKey={apiKey} efbMode/>:!lan&&!isDemo?<SimulatorMap sim={sim} track={trackCoords} demo={isDemo}/>:<div className="brief-empty"><MapIcon size={32}/><h2>No route selected</h2><p>Choose a flight to see its route and airport context.</p></div>}
               {dispatch && <div className="efb-map-hud tabular"><span>ALT {hasReadings?`${Math.round(sim.altitude_msl_ft).toLocaleString()} ft`:"—"}</span><span>GS {hasReadings?`${Math.round(sim.gs_kt)} kt`:"—"}</span><span>HDG {hasReadings?`${String(Math.round(sim.heading_true)).padStart(3,"0")}°`:"—"}</span>{hasReadings && sim.wind_speed_kt!=null && <span>Wind {sim.wind_dir_deg!=null?`${Math.round(sim.wind_dir_deg)}° / `:""}{Math.round(sim.wind_speed_kt)} kt</span>}</div>}
             </div>{dispatch && profileVisible && <div id="map-vertical-profile"><VerticalProfile isDemo={isDemo} dispatch={dispatch} sim={sim}/></div>}</div>
             {!mapPanel && dispatch && !groundAirport && <aside className="route-stats">
@@ -990,11 +990,11 @@ export function TabletEfbView({
             ["summary", "Flight", Plane],
             ["briefing", "Briefing", BookOpen],
             ["map", "Map", MapIcon],
-            ["sim-map", "Sim map β", Compass],
+
             ["checklist", "Checklist", ListChecks],
             ["log", "Log", History],
           ] as const
-        ).filter(([id])=>!lan||id!=="sim-map").map(([id, label, Icon]) => (
+        ).map(([id, label, Icon]) => (
           <button
             key={id}
             type="button"

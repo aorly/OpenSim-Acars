@@ -164,8 +164,8 @@ fn ground(choice: &str, ident: &str) -> Result<Value, String> {
             )
             .optional()?
             .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-        let mut q=db.prepare("SELECT laty,lonx,heading,length*0.3048,width*0.3048 FROM runway WHERE airport_id=?1 LIMIT 128")?;
-        let runs=q.query_map([id],|r|Ok(json!({"lat":r.get::<_,f64>(0)?,"lon":r.get::<_,f64>(1)?,"heading":r.get::<_,f64>(2)?,"length":r.get::<_,f64>(3)?,"width":r.get::<_,f64>(4)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut q=db.prepare("SELECT r.laty,r.lonx,r.heading,r.length*0.3048,r.width*0.3048,coalesce(p.name,'')||'/'||coalesce(s.name,'') FROM runway r LEFT JOIN runway_end p ON p.runway_end_id=r.primary_end_id LEFT JOIN runway_end s ON s.runway_end_id=r.secondary_end_id WHERE r.airport_id=?1 LIMIT 128")?;
+        let runs=q.query_map([id],|r|Ok(json!({"lat":r.get::<_,f64>(0)?,"lon":r.get::<_,f64>(1)?,"heading":r.get::<_,f64>(2)?,"length":r.get::<_,f64>(3)?,"width":r.get::<_,f64>(4)?,"ends":r.get::<_,String>(5)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
         let xy = |x: f64, y: f64| {
             [
                 ((x - lon + 540.).rem_euclid(360.) - 180.) * 111120. * lat.to_radians().cos(),
@@ -179,7 +179,7 @@ fn ground(choice: &str, ident: &str) -> Result<Value, String> {
         let mut rows = q.query([id])?;
         while let Some(r) = rows.next()? {
             let t: String = r.get(6)?;
-            if matches!(t.as_str(), "VE" | "RD" | "RW") {
+            if !matches!(t.as_str(), "T" | "P" | "PT" | "TAXI" | "PATH" | "PARKING") {
                 continue;
             }
             let i = points.len();
@@ -204,6 +204,34 @@ pub async fn local_ground(choice: String, ident: String) -> Result<Value, String
     tauri::async_runtime::spawn_blocking(move || ground(&choice, &ident))
         .await
         .map_err(|_| "Ground reader interrupted".to_owned())?
+}
+/// Trace unambiguous consecutive fix legs of the filed procedure. Vectors, holds
+/// and curved legs break the trace rather than creating a spurious straight leg.
+#[tauri::command]
+pub async fn local_procedure(
+    choice: String,
+    icao: String,
+    name: String,
+    runway: String,
+    arrival: bool,
+) -> Result<Vec<Vec<[f64; 2]>>, String> {
+    tauri::async_runtime::spawn_blocking(move||{
+    let db=database(&choice)?;
+    let read=||->rusqlite::Result<Vec<Vec<[f64;2]>>>{
+      let mut q=db.prepare("SELECT approach_id FROM approach WHERE airport_ident=?1 AND (suffix=?2 OR type=?3) AND (fix_ident=?4 OR arinc_name=?4) AND (?5='' OR coalesce(runway_name,'') IN ('',?5)) ORDER BY (runway_name=?5) DESC LIMIT 2")?;
+      let ids=q.query_map(params![icao,if arrival{"A"}else{"D"},if arrival{"STAR"}else{"SID"},name,runway],|r|r.get::<_,i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+      if ids.len()!=1{return Ok(vec![])}
+      let mut legs=db.prepare("SELECT type,fix_lonx,fix_laty FROM approach_leg WHERE approach_id=?1 AND coalesce(is_missed,0)=0 ORDER BY approach_leg_id")?;
+      let mut rows=legs.query([ids[0]])?;let mut lines=Vec::new();let mut previous=None;
+      while let Some(r)=rows.next()?{
+        let kind:String=r.get(0)?;let x:Option<f64>=r.get(1)?;let y:Option<f64>=r.get(2)?;
+        let point=x.zip(y).filter(|(x,y)|x.abs()<=180. && y.abs()<=90.).map(|(x,y)|[x,y]);
+        if matches!(kind.as_str(),"TF"|"DF"){if let(Some(a),Some(b))=(previous,point){if a!=b{lines.push(vec![a,b]);}}}
+        previous=point;
+      }
+      Ok(lines)
+    };read().map_err(|e|e.to_string())
+ }).await.map_err(|_|"Procedure reader interrupted".to_string())?
 }
 #[cfg(test)]
 mod tests {

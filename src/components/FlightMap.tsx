@@ -103,6 +103,7 @@ export function FlightMap({
   ownPilotId,
   ownPirepId,
 }: FlightMapProps) {
+  const desktopNav=efbMode&&!recorded&&"__TAURI_INTERNALS__" in window;
   const healthCallback=useRef(onHealth);healthCallback.current=onHealth;
   const groundRef=useRef(groundAirport);groundRef.current=groundAirport;
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -115,6 +116,20 @@ export function FlightMap({
   const [followPlane, setFollowPlane] = useState(!efbMode);
   const [mapDark, setMapDark] = useState(theme === "dark");
   const [weatherMap,setWeatherMap]=useState<maplibregl.Map|null>(null);
+  const [nearbySurface,setNearbySurface]=useState<"departure"|"arrival"|null>(null);
+  useEffect(()=>{
+    if(!weatherMap||!efbMode||recorded||!("__TAURI_INTERNALS__" in window))return;
+    const update=()=>{
+      const center=weatherMap.getCenter();
+      const closest=(["departure","arrival"] as const).flatMap(side=>{
+        const a=dispatch[side];
+        return a.lat!=null&&a.lon!=null?[{side,d:center.distanceTo(new maplibregl.LngLat(a.lon,a.lat))}]:[];
+      }).sort((a,b)=>a.d-b.d)[0];
+      setNearbySurface(weatherMap.getZoom()>=12&&closest&&closest.d<9000?closest.side:null);
+    };
+    update();weatherMap.on("moveend",update);return()=>{weatherMap.off("moveend",update);};
+  },[weatherMap,efbMode,recorded,dispatch.departure,dispatch.arrival]);
+  const surfaceAirport=groundAirport??nearbySurface;
   const [showWeather,setShowWeather]=useState(false);
   const [showRadar, setShowRadar] = useState(false);
   const [showTraffic, setShowTraffic] = useState(efbMode&&!recorded);
@@ -297,7 +312,7 @@ export function FlightMap({
         })),
       ];
 
-      if (allRunways.length > 0) {
+      if (!desktopNav && allRunways.length > 0) {
         map.addSource("airac-runways", {
           type: "geojson",
           data: {
@@ -346,7 +361,7 @@ export function FlightMap({
         },
       });
 
-      if (airacAirports.length > 0) {
+      if (!desktopNav && airacAirports.length > 0) {
         const airportFeatures = airacAirports
           .filter((a) => a.icao !== dispatch.departure.icao && a.icao !== dispatch.arrival.icao)
           .slice(0, 300)
@@ -551,9 +566,9 @@ export function FlightMap({
     <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
       {mapNotice&&<div className="map-load-notice" role="status"><span>{mapNotice}</span><button type="button" className="map-pill-btn" onClick={()=>setRetryMap(v=>v+1)}>Retry map</button></div>}
-      {groundAirport?<AirportGroundOverlay position={sim.connected && sim.on_ground && validPosition(sim.lat,sim.lon)?[sim.lon,sim.lat]:null} key={workspaceKey+":"+groundAirport} inbound={groundAirport==="arrival"} workspaceKey={workspaceKey} taxiView={taxiView} provided={ground?.[dispatch[groundAirport].icao]} map={weatherMap} icao={dispatch[groundAirport].icao} apiBase={apiBaseUrl} apiKey={apiKey} dark={mapDark}/>:false}
+      {surfaceAirport?<AirportGroundOverlay position={sim.connected && sim.on_ground && validPosition(sim.lat,sim.lon)?[sim.lon,sim.lat]:null} key={workspaceKey+":"+surfaceAirport} inbound={surfaceAirport==="arrival"} workspaceKey={workspaceKey} taxiView={taxiView} provided={ground?.[dispatch[surfaceAirport].icao]} map={weatherMap} icao={dispatch[surfaceAirport].icao} apiBase={apiBaseUrl} apiKey={apiKey} dark={mapDark}/>:false}
 
-      <RouteLayers map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
+      <RouteLayers desktop={desktopNav} live={sim.connected&&sim.simulator.toLowerCase().includes("msfs")} icao={surfaceAirport?dispatch[surfaceAirport].icao:undefined} map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
       <div className="map-controls-left">{!recorded&&<button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>}
         <button
           type="button"

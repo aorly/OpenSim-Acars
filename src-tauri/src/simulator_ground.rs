@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 pub const FIELDS: &[&str] = &[
     "OPEN AIRPORT", "LATITUDE", "LONGITUDE",
-    "OPEN RUNWAY", "LATITUDE", "LONGITUDE", "HEADING", "LENGTH", "WIDTH", "CLOSE RUNWAY",
+    "OPEN RUNWAY", "LATITUDE", "LONGITUDE", "HEADING", "LENGTH", "WIDTH", "PRIMARY_NUMBER", "PRIMARY_DESIGNATOR", "SECONDARY_NUMBER", "SECONDARY_DESIGNATOR", "CLOSE RUNWAY",
     "OPEN TAXI_POINT", "BIAS_X", "BIAS_Z", "CLOSE TAXI_POINT",
     "OPEN TAXI_PARKING", "BIAS_X", "BIAS_Z", "RADIUS", "NUMBER", "NAME", "TYPE", "CLOSE TAXI_PARKING",
     "OPEN TAXI_PATH", "START", "END", "TYPE", "WIDTH", "CENTER_LINE", "NAME_INDEX", "CLOSE TAXI_PATH",
@@ -20,11 +20,13 @@ pub struct Ground {
     names: BTreeMap<u32,String>,
 }
 #[derive(Serialize)]
-struct Runway { lat:f64, lon:f64, heading:f32, length:f32, width:f32 }
+struct Runway { lat:f64, lon:f64, heading:f32, length:f32, width:f32, ends:String }
 #[derive(Serialize)]
 struct Stand { pos:[f32;2], radius:f32, number:u32, name:u32, kind:u32 }
 #[derive(Serialize)]
 struct Path { start:u32, end:u32, kind:u32, width:f32, center_line:bool, name_index:u32 }
+
+fn runway_name(n:u32,d:u32)->String { if !(1..=36).contains(&n){return String::new()} format!("{n:02}{}",["","L","R","C","W","A","B"].get(d as usize).unwrap_or(&"")) }
 
 impl Ground {
     pub fn complete(&self)->bool { self.origin.is_some() }
@@ -37,7 +39,7 @@ impl Ground {
         if (u(24)?!=0 && index>100000) || self.paths.len()>100000 || self.runways.len()>256 {return Err("Airport geometry exceeds supported size");}
         match u(24)? {
             0=>self.origin=Some([d(40)?,d(48)?]),
-            1=>self.runways.push(Runway{lat:d(40)?,lon:d(48)?,heading:f(56)?,length:f(60)?,width:f(64)?}),
+            1=>self.runways.push(Runway{lat:d(40)?,lon:d(48)?,heading:f(56)?,length:f(60)?,width:f(64)?, ends:format!("{}/{}",runway_name(u(68)?,u(72)?),runway_name(u(76)?,u(80)?))}),
             14=>{self.points.insert(index,[f(40)?,f(44)?]);},
             15=>{self.stands.insert(index,Stand{pos:[f(40)?,f(44)?],radius:f(48)?,number:u(52)?,name:u(56)?,kind:u(60)?});},
             16=>self.paths.push(Path{start:u(40)?,end:u(44)?,kind:u(48)?,width:f(52)?, center_line:u(56)?!=0, name_index:u(60)?}),

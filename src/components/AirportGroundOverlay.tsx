@@ -16,6 +16,7 @@ export function AirportGroundOverlay({map,icao,apiBase,apiKey,dark,position,prov
  const [rendered,setRendered]=useState(false);
  const markers=useRef<maplibregl.Marker[]>([]);
  useEffect(()=>{if(provided){setLayout(provided);setError("");setLoading(false);return;}const abort=new AbortController();let cancelled=false;setLayout(null);setError("");setLoading(true);const timeout=setTimeout(()=>{if(!cancelled){abort.abort();setError("Ground layout request timed out. Retry when connected.");setLoading(false);cancelled=true;}},20000);
+ if("__TAURI_INTERNALS__" in window){setLoading(provided===undefined);setError(provided===null?"No local airport layout available.":"");clearTimeout(timeout);return()=>abort.abort();}
  if(!apiBase||!apiKey){setLoading(false);setError("Connect to the airline to load recorded taxiways and stands.");clearTimeout(timeout);return()=>abort.abort();}
  fetchGroundLayout(apiBase,apiKey,icao,abort.signal).then(result=>{if(!cancelled)setLayout(result);}).catch(error=>{if(!cancelled)setError(error instanceof Error?error.message:"Ground layout unavailable.");}).finally(()=>{if(!cancelled)setLoading(false);clearTimeout(timeout);});return()=>{cancelled=true;abort.abort();clearTimeout(timeout);};},[icao,apiBase,apiKey,retry,provided]);
  useEffect(()=>{setRendered(false);if(!map||!layout||layout.icao!==icao)return;const prefix="airport-ground-";let removed=false;

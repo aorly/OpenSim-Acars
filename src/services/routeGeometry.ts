@@ -21,7 +21,7 @@ export function projectRoute(points:RoutePoint[],position:{lat:number;lon:number
 }
 export function procedureSegments(dispatch:ActiveDispatch,points:RoutePoint[]){
  const sid=dispatch.simbrief.sid?.toUpperCase(),star=dispatch.simbrief.star?.toUpperCase();const found:{kind:'SID'|'STAR';name:string;coordinates:[number,number][]}[]=[];
- const prefix=new Set<number>(),suffix=new Set<number>();for(let i=1;i<points.length&&points[i].procedure;i++)prefix.add(i);for(let i=points.length-1;i>=1&&points[i].procedure;i--)suffix.add(i);
+ const prefix=new Set<number>(),suffix=new Set<number>();for(let i=1;i<points.length&&points[i].procedure;i++)prefix.add(i);for(let i=points.length-2;i>=1&&points[i].procedure;i--)suffix.add(i);
  // Via belongs to the inbound leg. Untagged airport connections are not procedure geometry.
  for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];let kind:'SID'|'STAR'|null=null;
   if(sid&&b.via.toUpperCase()===sid)kind='SID';else if(star&&b.via.toUpperCase()===star)kind='STAR';
