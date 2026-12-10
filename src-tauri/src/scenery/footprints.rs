@@ -1,0 +1,355 @@
+//! Read local MSFS placement and model-library sections. Only projected envelopes leave this module.
+use serde::Serialize;
+use serde_json::Value;
+use std::{
+    collections::HashMap,
+    fs::{self, File},
+    io::{Read, Seek, SeekFrom},
+    path::Path,
+};
+
+type Point = [f64; 2];
+type Matrix = [f64; 16];
+type Guid = [u8; 16];
+const ID: Matrix = [
+    1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+];
+#[derive(Serialize)]
+pub struct Outline {
+    kind: String,
+    ring: Vec<Point>,
+}
+struct Placement {
+    id: Guid,
+    lon: f64,
+    lat: f64,
+    heading: f64,
+    scale: f64,
+}
+
+fn word(b: &[u8], i: usize) -> Option<usize> {
+    Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?) as usize)
+}
+fn block(f: &mut File, offset: usize, len: usize) -> Option<Vec<u8>> {
+    if len > 32 * 1024 * 1024 || offset.checked_add(len)? as u64 > f.metadata().ok()?.len() {
+        return None;
+    }
+    f.seek(SeekFrom::Start(offset as u64)).ok()?;
+    let mut b = vec![0; len];
+    f.read_exact(&mut b).ok()?;
+    Some(b)
+}
+fn mul(a: Matrix, b: Matrix) -> Matrix {
+    std::array::from_fn(|i| (0..4).map(|k| a[i % 4 + 4 * k] * b[4 * (i / 4) + k]).sum())
+}
+fn transform(n: &Value) -> Matrix {
+    if let Some(a) = n["matrix"].as_array().filter(|a| a.len() == 16) {
+        return std::array::from_fn(|i| a[i].as_f64().unwrap_or(ID[i]));
+    }
+    let v = |key: &str, i: usize, d: f64| n[key][i].as_f64().unwrap_or(d);
+    let (x, y, z, w) = (
+        v("rotation", 0, 0.),
+        v("rotation", 1, 0.),
+        v("rotation", 2, 0.),
+        v("rotation", 3, 1.),
+    );
+    let mut m = [
+        1. - 2. * (y * y + z * z),
+        2. * (x * y + z * w),
+        2. * (x * z - y * w),
+        0.,
+        2. * (x * y - z * w),
+        1. - 2. * (x * x + z * z),
+        2. * (y * z + x * w),
+        0.,
+        2. * (x * z + y * w),
+        2. * (y * z - x * w),
+        1. - 2. * (x * x + y * y),
+        0.,
+        v("translation", 0, 0.),
+        v("translation", 1, 0.),
+        v("translation", 2, 0.),
+        1.,
+    ];
+    for i in 0..12 {
+        m[i] *= v("scale", i / 4, 1.)
+    }
+    m
+}
+fn hull(mut pts: Vec<Point>) -> Vec<Point> {
+    pts.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    pts.dedup();
+    if pts.len() < 3 {
+        return vec![];
+    }
+    let turn = |a: Point, b: Point, c: Point| {
+        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+    };
+    let mut h = Vec::new();
+    for rev in [false, true] {
+        let first = h.len();
+        for i in 0..pts.len() {
+            let p = pts[if rev { pts.len() - 1 - i } else { i }];
+            while h.len() >= first + 2 && turn(h[h.len() - 2], h[h.len() - 1], p) <= 0. {
+                h.pop();
+            }
+            h.push(p);
+        }
+        h.pop();
+    }
+    h
+}
+fn model(b: &[u8]) -> Option<Vec<Point>> {
+    let g = b.windows(4).position(|w| w == b"glTF")?;
+    let b = &b[g..];
+    if word(b, 4)? != 2 || b.get(16..20)? != b"JSON" {
+        return None;
+    }
+    let end = 20 + word(b, 12)?;
+    let json = b.get(20..end)?;
+    let j: Value = serde_json::from_slice(&json[..json.iter().rposition(|v| *v != 0)? + 1]).ok()?;
+    if b.get(end + 4..end + 8)? != b"BIN\0" {
+        return None;
+    }
+    let bin = b.get(end + 8..end + 8 + word(b, end)?)?;
+    let nodes = j["nodes"].as_array()?;
+    let mut stack: Vec<_> = j["scenes"][j["scene"].as_u64().unwrap_or(0) as usize]["nodes"]
+        .as_array()?
+        .iter()
+        .filter_map(|v| Some((v.as_u64()? as usize, ID)))
+        .collect();
+    let mut visited = 0;
+    let mut points = vec![];
+    while let Some((i, parent)) = stack.pop() {
+        visited += 1;
+        if visited > nodes.len() {
+            return None;
+        }
+        let n = nodes.get(i)?;
+        let m = mul(parent, transform(n));
+        if let Some(children) = n["children"].as_array() {
+            for c in children {
+                stack.push((c.as_u64()? as usize, m));
+            }
+        }
+        let Some(mesh) = n["mesh"].as_u64() else {
+            continue;
+        };
+        for p in j["meshes"][mesh as usize]["primitives"].as_array()? {
+            let a = &j["accessors"][p["attributes"]["POSITION"].as_u64()? as usize];
+            if a["componentType"] != 5126 || a["type"] != "VEC3" {
+                continue;
+            }
+            let v = &j["bufferViews"][a["bufferView"].as_u64()? as usize];
+            if v["buffer"] != 0 {
+                continue;
+            }
+            let base = v["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let data = bin.get(base..base.checked_add(v["byteLength"].as_u64()? as usize)?)?;
+            let off = a["byteOffset"].as_u64().unwrap_or(0) as usize;
+            let stride = v["byteStride"].as_u64().unwrap_or(12) as usize;
+            let count = a["count"].as_u64()? as usize;
+            if stride < 12 || count > 500000 || points.len() + count > 1000000 {
+                return None;
+            }
+            for k in 0..count {
+                let s = off.checked_add(k.checked_mul(stride)?)?;
+                let f = |i| word(data, i).map(|v| f32::from_bits(v as u32) as f64);
+                let (x, y, z) = (f(s)?, f(s + 4)?, f(s + 8)?);
+                let pt = [
+                    m[0] * x + m[4] * y + m[8] * z + m[12],
+                    -(m[2] * x + m[6] * y + m[10] * z + m[14]),
+                ];
+                if pt.iter().all(|v| v.is_finite() && v.abs() < 5000.) {
+                    points.push(pt)
+                }
+            }
+        }
+    }
+    let h = hull(points);
+    (h.len() >= 3).then_some(h)
+}
+type Models = HashMap<Guid, (String, Vec<Point>)>;
+fn parse_bgl(path: &Path, placements: &mut Vec<Placement>, models: &mut Models) -> Option<()> {
+    let mut f = File::open(path).ok()?;
+    let h = block(&mut f, 0, 56)?;
+    if word(&h, 0)? != 0x19920201 || word(&h, 4)? != 56 {
+        return None;
+    }
+    let n = word(&h, 20)?;
+    if n > 1024 {
+        return None;
+    }
+    for sec in block(&mut f, 56, n * 20)?.chunks_exact(20) {
+        let t = word(sec, 0)?;
+        if t != 37 && t != 43 {
+            continue;
+        }
+        let subs = block(&mut f, word(sec, 12)?, word(sec, 16)?)?;
+        for sub in subs.chunks_exact(16) {
+            let off = word(sub, 8)?;
+            let count = word(sub, 4)?;
+            if t == 37 {
+                let b = block(&mut f, off, word(sub, 12)?)?;
+                let mut p = 0;
+                for _ in 0..count {
+                    let rec = b.get(p..)?;
+                    let size = u16::from_le_bytes(rec.get(2..4)?.try_into().ok()?) as usize;
+                    if size < 4 {
+                        return None;
+                    }
+                    let r = rec.get(..size)?;
+                    p += size;
+                    if r.len() != 64 || r[0..2] != [11, 0] {
+                        continue;
+                    }
+                    let scale = f32::from_bits(word(r, 60)? as u32) as f64;
+                    if scale > 0. && scale < 100. && placements.len() < 200000 {
+                        placements.push(Placement {
+                            id: r[44..60].try_into().ok()?,
+                            lon: word(r, 4)? as f64 * 360. / 805306368. - 180.,
+                            lat: 90. - word(r, 8)? as f64 * 180. / 536870912.,
+                            heading: u16::from_le_bytes([r[22], r[23]]) as f64
+                                * std::f64::consts::TAU
+                                / 65536.,
+                            scale,
+                        });
+                    }
+                }
+            } else {
+                if count > 50000 {
+                    return None;
+                }
+                let table = block(&mut f, off, count * 24)?;
+                for e in table.chunks_exact(24) {
+                    let pos = off + word(e, 16)?;
+                    let len = word(e, 20)?;
+                    let header = block(&mut f, pos, len.min(1024))?;
+                    let header = String::from_utf8_lossy(&header).to_ascii_lowercase();
+                    let Some(name) = header
+                        .split("<modelinfo")
+                        .nth(1)
+                        .and_then(|v| v.split('>').next())
+                        .and_then(|v| v.split("name=\"").nth(1))
+                        .and_then(|v| v.split('"').next())
+                    else {
+                        continue;
+                    };
+                    let kind = if name.contains("hangar") {
+                        "Hangar"
+                    } else if name.contains("terminal") {
+                        "Terminal"
+                    } else {
+                        continue;
+                    };
+                    if ["interior", "_night", "sign", "light"]
+                        .iter()
+                        .any(|k| name.contains(k))
+                    {
+                        continue;
+                    }
+                    if let Some(h) = block(&mut f, pos, len).and_then(|b| model(&b)) {
+                        models.insert(e[..16].try_into().ok()?, (kind.into(), h));
+                    }
+                }
+            }
+        }
+    }
+    Some(())
+}
+fn scan(root: &Path) -> Vec<Outline> {
+    let mut models = Models::new();
+    let mut placed = Vec::new();
+    let mut dirs = vec![(root.join("scenery"), 0)];
+    while let Some((dir, d)) = dirs.pop() {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if let Ok(t) = e.file_type() {
+                    if t.is_dir() && d < 6 {
+                        dirs.push((p, d + 1));
+                    } else if t.is_file()
+                        && p.extension()
+                            .and_then(|s| s.to_str())
+                            .is_some_and(|s| s.eq_ignore_ascii_case("bgl"))
+                    {
+                        parse_bgl(&p, &mut placed, &mut models);
+                    }
+                }
+            }
+        }
+    }
+    placed
+        .iter()
+        .filter_map(|p| {
+            let (kind, shape) = models.get(&p.id)?;
+            let (s, c) = p.heading.sin_cos();
+            let ring = shape
+                .iter()
+                .map(|[x, y]| {
+                    [
+                        p.lon + (x * c + y * s) * p.scale / (111120. * p.lat.to_radians().cos()),
+                        p.lat + (y * c - x * s) * p.scale / 111120.,
+                    ]
+                })
+                .collect();
+            Some(Outline {
+                kind: kind.clone(),
+                ring,
+            })
+        })
+        .collect()
+}
+#[tauri::command]
+pub async fn sim_scenery_outlines(
+    ident: String,
+    community: Option<String>,
+) -> Result<Vec<Outline>, String> {
+    if ident.len() != 4 || !ident.bytes().all(|c| c.is_ascii_alphanumeric()) {
+        return Ok(vec![]);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let detected = super::detect_msfs_community_folders();
+        let roots = community
+            .into_iter()
+            .filter(|s| Path::new(s).is_absolute())
+            .chain(detected);
+        for folder in roots {
+            if let Ok(entries) = fs::read_dir(folder) {
+                for e in entries.flatten() {
+                    if e.file_name()
+                        .to_string_lossy()
+                        .split(|c: char| !c.is_ascii_alphanumeric())
+                        .any(|s| s.eq_ignore_ascii_case(&ident))
+                    {
+                        let shapes = scan(&e.path());
+                        if !shapes.is_empty() {
+                            return shapes;
+                        }
+                    }
+                }
+            }
+        }
+        vec![]
+    })
+    .await
+    .map_err(|_| "Scenery reader interrupted".into())
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "requires local airport scenery"]
+    fn installed_buildings() {
+        let p = std::env::var("ACARS_TEST_SCENERY").unwrap();
+        let shapes = super::scan(std::path::Path::new(&p));
+        for kind in ["Hangar", "Terminal"] {
+            let n = shapes.iter().filter(|s| s.kind == kind).count();
+            println!("{kind}: {n}");
+            assert!(n > 0);
+        }
+        assert!(shapes
+            .iter()
+            .all(|s| s.ring.len() >= 3
+                && s.ring.iter().all(|p| p[0].is_finite() && p[1].is_finite())));
+    }
+}

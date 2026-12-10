@@ -6,7 +6,8 @@ pub const FIELDS: &[&str] = &[
     "OPEN RUNWAY", "LATITUDE", "LONGITUDE", "HEADING", "LENGTH", "WIDTH", "CLOSE RUNWAY",
     "OPEN TAXI_POINT", "BIAS_X", "BIAS_Z", "CLOSE TAXI_POINT",
     "OPEN TAXI_PARKING", "BIAS_X", "BIAS_Z", "RADIUS", "NUMBER", "NAME", "TYPE", "CLOSE TAXI_PARKING",
-    "OPEN TAXI_PATH", "START", "END", "TYPE", "WIDTH", "CLOSE TAXI_PATH", "CLOSE AIRPORT",
+    "OPEN TAXI_PATH", "START", "END", "TYPE", "WIDTH", "CENTER_LINE", "NAME_INDEX", "CLOSE TAXI_PATH",
+    "OPEN TAXI_NAME", "NAME", "CLOSE TAXI_NAME", "CLOSE AIRPORT",
 ];
 
 #[derive(Default,Serialize)]
@@ -16,13 +17,14 @@ pub struct Ground {
     points: BTreeMap<u32,[f32;2]>,
     stands: BTreeMap<u32,Stand>,
     paths: Vec<Path>,
+    names: BTreeMap<u32,String>,
 }
 #[derive(Serialize)]
 struct Runway { lat:f64, lon:f64, heading:f32, length:f32, width:f32 }
 #[derive(Serialize)]
 struct Stand { pos:[f32;2], radius:f32, number:u32, name:u32, kind:u32 }
 #[derive(Serialize)]
-struct Path { start:u32, end:u32, kind:u32, width:f32 }
+struct Path { start:u32, end:u32, kind:u32, width:f32, center_line:bool, name_index:u32 }
 
 impl Ground {
     pub fn complete(&self)->bool { self.origin.is_some() }
@@ -38,7 +40,8 @@ impl Ground {
             1=>self.runways.push(Runway{lat:d(40)?,lon:d(48)?,heading:f(56)?,length:f(60)?,width:f(64)?}),
             14=>{self.points.insert(index,[f(40)?,f(44)?]);},
             15=>{self.stands.insert(index,Stand{pos:[f(40)?,f(44)?],radius:f(48)?,number:u(52)?,name:u(56)?,kind:u(60)?});},
-            16=>self.paths.push(Path{start:u(40)?,end:u(44)?,kind:u(48)?,width:f(52)?}),
+            16=>self.paths.push(Path{start:u(40)?,end:u(44)?,kind:u(48)?,width:f(52)?, center_line:u(56)?!=0, name_index:u(60)?}),
+            17=>{let raw=packet.get(40..72).ok_or(INVALID)?; let end=raw.iter().position(|b|*b==0).unwrap_or(raw.len()); self.names.insert(index,String::from_utf8_lossy(&raw[..end]).trim().to_owned());},
             _=>{}
         }
         Ok(())
@@ -73,5 +76,6 @@ fn live_ground_layout() {
     let data=crate::sim::simconnect::read_ground(&airport).expect("live airport request");
     let linked=data.paths.iter().filter(|p|data.points.contains_key(&p.start) && if p.kind==3 {data.stands.contains_key(&p.end)} else {data.points.contains_key(&p.end)}).count();
     println!("{airport}: {} runways, {} taxi nodes, {} of {} links resolved, {} stands",data.runways.len(),data.points.len(),linked,data.paths.len(),data.stands.len());
+    println!("{} taxi names, {} named links, {} marked centrelines",data.names.len(),data.paths.iter().filter(|p|data.names.get(&p.name_index).is_some_and(|s|!s.is_empty())).count(),data.paths.iter().filter(|p|p.center_line).count());
     assert!(data.complete() && !data.runways.is_empty() && linked>0 && !data.stands.is_empty());
 }

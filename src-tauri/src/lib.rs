@@ -243,6 +243,7 @@ pub fn run() {
             get_sim_snapshot,
             simulator_map::nearby_sim_airports,
             simulator_ground::sim_airport_ground,
+            scenery::footprints::sim_scenery_outlines,
             detect_scenery_folders,
             scan_installed_airports,
             journal_append,
