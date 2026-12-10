@@ -76,6 +76,7 @@ fn live_ground_layout() {
     let data=crate::sim::simconnect::read_ground(&airport).expect("live airport request");
     let linked=data.paths.iter().filter(|p|data.points.contains_key(&p.start) && if p.kind==3 {data.stands.contains_key(&p.end)} else {data.points.contains_key(&p.end)}).count();
     println!("{airport}: {} runways, {} taxi nodes, {} of {} links resolved, {} stands",data.runways.len(),data.points.len(),linked,data.paths.len(),data.stands.len());
+    println!("Taxi names: {:?}", data.names.values().filter(|n|!n.trim().is_empty()).collect::<Vec<_>>());
     println!("{} taxi names, {} named links, {} marked centrelines",data.names.len(),data.paths.iter().filter(|p|data.names.get(&p.name_index).is_some_and(|s|!s.is_empty())).count(),data.paths.iter().filter(|p|p.center_line).count());
     assert!(data.complete() && !data.runways.is_empty() && linked>0 && !data.stands.is_empty());
 }

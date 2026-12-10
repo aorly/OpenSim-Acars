@@ -16,7 +16,7 @@ interface Props { airport:string; refresh:number; range:number; project:(lon:num
 
 export function GroundLayer({airport,refresh,range,project}:Props){
   const [data,setData]=useState<Ground|null>(null);
-  const [outlines,setOutlines]=useState<{kind:string;ring:XY[]}[]>([]);
+  const [outlines,setOutlines]=useState<{kind:string;rings:XY[][]}[]>([]);
   useEffect(()=>{
     let current=true;
     setOutlines([]);
@@ -43,14 +43,14 @@ export function GroundLayer({airport,refresh,range,project}:Props){
     return [{i,p,start,end,length:Math.hypot(end.x-start.x,end.y-start.y),name:data.names[p.name_index]}];
   });
   const labels:{x:number;y:number;name:string}[]=[];
-  if(range<=2)for(const {start,end,length,name,p} of [...segments].sort((a,b)=>b.length-a.length)){
+  if(range<=10)for(const {start,end,length,name,p} of [...segments].sort((a,b)=>b.length-a.length)){
     const x=(start.x+end.x)/2,y=(start.y+end.y)/2;
-    if(!name||p.kind!==1||length<5||x<15||x>625||y<12||y>426)continue;
-    if(labels.some(l=>Math.hypot(l.x-x,l.y-y)<(l.name===name?110:32)))continue;
+    if(!name?.trim()||![1,4,8].includes(p.kind)||length<0.25||x<15||x>625||y<12||y>426)continue;
+    if(labels.some(l=>Math.hypot(l.x-x,l.y-y)<(l.name===name?115:21)))continue;
     labels.push({x,y,name});
   }
   return <g aria-label={airport+" ground layout"}>
-    {outlines.map((o,i)=><polygon key={i} points={o.ring.map(([lon,lat])=>{const p=project(lon,lat);return p.x+","+p.y}).join(" ")} fill={o.kind==="Terminal"?"#4a6779":"#585e70"} stroke="#9cabb8" strokeWidth=".7"><title>{o.kind} · estimated model outline</title></polygon>)}
+    {outlines.map((o,i)=><path key={i} d={o.rings.map(r=>"M"+r.map(([lon,lat])=>{const p=project(lon,lat);return p.x.toFixed(2)+","+p.y.toFixed(2)}).join("L")+"Z").join("")} fill={o.kind==="Terminal"?"#4a6779":"#585e70"} stroke="none"><title>{o.kind} · estimated model outline</title></path>)}
     {segments.filter(s=>s.p.kind!==8).map(({i,start,end,p})=><line key={i} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={p.kind===5?"#985f59":"#545963"} strokeWidth={Math.max(.7,p.width*scale)} strokeLinecap="round"/>)}
     {range<=2&&segments.filter(s=>s.p.center_line||s.p.kind===8).map(({i,start,end})=><line key={i} x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="#f4c664" strokeWidth=".85"/> )}
     {data.runways.map((r,i)=>{
@@ -63,6 +63,6 @@ export function GroundLayer({airport,refresh,range,project}:Props){
       const p=xy(s.pos),label=(s.name>=12&&s.name<=37?String.fromCharCode(65+s.name-12):"")+s.number;
       return <g key={id}><title>Stand {label}</title><circle cx={p.x} cy={p.y} r={Math.max(1.3,s.radius*scale)} fill="none" stroke="#4299a2"/>{range<=.5&&<text x={p.x+2} y={p.y-2} fontSize="7" fill="currentColor">{label}</text>}</g>;
     })}
-    {labels.map(l=><text key={l.name+l.x+","+l.y} x={l.x} y={l.y} textAnchor="middle" paintOrder="stroke" stroke="#181d27" strokeWidth="3" fill="#ffda77" fontSize="8" fontWeight="bold">{l.name}</text>)}
+    {labels.map(l=><g key={l.name+l.x+","+l.y} transform={`translate(${l.x} ${l.y})`}><rect x={-(l.name.length*3.1+3)} y="-6" width={l.name.length*6.2+6} height="12" rx="2" fill="#222530" stroke="#e9b955" strokeWidth=".7"/><text y="3" textAnchor="middle" fill="#ffda77" fontSize="9" fontWeight="bold">{l.name}</text></g>)}
   </g>;
 }

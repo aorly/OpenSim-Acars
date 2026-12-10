@@ -17,7 +17,7 @@ const ID: Matrix = [
 #[derive(Serialize)]
 pub struct Outline {
     kind: String,
-    ring: Vec<Point>,
+    rings: Vec<Vec<Point>>,
 }
 struct Placement {
     id: Guid,
@@ -76,30 +76,86 @@ fn transform(n: &Value) -> Matrix {
     }
     m
 }
-fn hull(mut pts: Vec<Point>) -> Vec<Point> {
-    pts.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
-    pts.dedup();
-    if pts.len() < 3 {
-        return vec![];
-    }
-    let turn = |a: Point, b: Point, c: Point| {
-        (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-    };
-    let mut h = Vec::new();
-    for rev in [false, true] {
-        let first = h.len();
-        for i in 0..pts.len() {
-            let p = pts[if rev { pts.len() - 1 - i } else { i }];
-            while h.len() >= first + 2 && turn(h[h.len() - 2], h[h.len() - 1], p) <= 0. {
-                h.pop();
-            }
-            h.push(p);
-        }
-        h.pop();
-    }
-    h
+// Project mesh triangles onto metre-wide rows. Disconnected wings and courtyards
+// stay separate even when a scenery author packs them into one model.
+#[derive(Default)]
+struct Silhouette {
+    rows: std::collections::BTreeMap<i32, Vec<(i32, i32)>>,
+    samples: usize,
 }
-fn model(b: &[u8]) -> Option<Vec<Point>> {
+impl Silhouette {
+    fn triangle(&mut self, pts: [Point; 3]) -> Option<()> {
+        let low = pts.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+        let high = pts.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+        for y in (low - 0.5).ceil() as i32..(high - 0.5).ceil() as i32 {
+            self.samples += 1;
+            if self.samples > 4_000_000 {
+                return None;
+            }
+            let scan = y as f64 + 0.5;
+            let mut xs = [0.; 2];
+            let mut n = 0;
+            for k in 0..3 {
+                let [x1, y1] = pts[k];
+                let [x2, y2] = pts[(k + 1) % 3];
+                if (y1 > scan) != (y2 > scan) {
+                    xs[n] = x1 + (scan - y1) * (x2 - x1) / (y2 - y1);
+                    n += 1;
+                }
+            }
+            if n == 2 {
+                let left = (xs[0].min(xs[1]) - 0.5).ceil() as i32;
+                let right = (xs[0].max(xs[1]) - 0.5).ceil() as i32;
+                if right > left {
+                    self.rows.entry(y).or_default().push((left, right));
+                }
+            }
+        }
+        Some(())
+    }
+    fn finish(self) -> Vec<Vec<Point>> {
+        let mut rings: Vec<Vec<Point>> = Vec::new();
+        let mut previous = HashMap::new();
+        for (y, mut spans) in self.rows {
+            spans.sort_unstable();
+            let mut merged: Vec<(i32, i32)> = Vec::new();
+            for (l, r) in spans {
+                if let Some(last) = merged.last_mut() {
+                    if l <= last.1 {
+                        last.1 = last.1.max(r);
+                        continue;
+                    }
+                }
+                merged.push((l, r));
+            }
+            let mut current = HashMap::new();
+            for (l, r) in merged {
+                let top = (y + 1) as f64;
+                let index = match previous.get(&(l, r, y)).copied() {
+                    Some(idx) => {
+                        let rect: &mut Vec<Point> = &mut rings[idx];
+                        rect[2][1] = top;
+                        rect[3][1] = top;
+                        idx
+                    }
+                    None => {
+                        rings.push(vec![
+                            [l as f64, y as f64],
+                            [r as f64, y as f64],
+                            [r as f64, top],
+                            [l as f64, top],
+                        ]);
+                        rings.len() - 1
+                    }
+                };
+                current.insert((l, r, y + 1), index);
+            }
+            previous = current;
+        }
+        rings
+    }
+}
+fn model(b: &[u8]) -> Option<Vec<Vec<Point>>> {
     let g = b.windows(4).position(|w| w == b"glTF")?;
     let b = &b[g..];
     if word(b, 4)? != 2 || b.get(16..20)? != b"JSON" {
@@ -119,7 +175,7 @@ fn model(b: &[u8]) -> Option<Vec<Point>> {
         .filter_map(|v| Some((v.as_u64()? as usize, ID)))
         .collect();
     let mut visited = 0;
-    let mut points = vec![];
+    let mut silhouette = Silhouette::default();
     while let Some((i, parent)) = stack.pop() {
         visited += 1;
         if visited > nodes.len() {
@@ -136,6 +192,10 @@ fn model(b: &[u8]) -> Option<Vec<Point>> {
             continue;
         };
         for p in j["meshes"][mesh as usize]["primitives"].as_array()? {
+            if p["mode"].as_u64().unwrap_or(4) != 4 {
+                continue;
+            }
+            let mut points = Vec::new();
             let a = &j["accessors"][p["attributes"]["POSITION"].as_u64()? as usize];
             if a["componentType"] != 5126 || a["type"] != "VEC3" {
                 continue;
@@ -149,7 +209,7 @@ fn model(b: &[u8]) -> Option<Vec<Point>> {
             let off = a["byteOffset"].as_u64().unwrap_or(0) as usize;
             let stride = v["byteStride"].as_u64().unwrap_or(12) as usize;
             let count = a["count"].as_u64()? as usize;
-            if stride < 12 || count > 500000 || points.len() + count > 1000000 {
+            if stride < 12 || count > 500000 {
                 return None;
             }
             for k in 0..count {
@@ -162,14 +222,60 @@ fn model(b: &[u8]) -> Option<Vec<Point>> {
                 ];
                 if pt.iter().all(|v| v.is_finite() && v.abs() < 5000.) {
                     points.push(pt)
+                } else {
+                    return None;
                 }
+            }
+            let ex = &p["extras"]["ASOBO_primitive"];
+            let start = ex["StartIndex"].as_u64().unwrap_or(0) as usize;
+            let base_vertex = ex["BaseVertexIndex"].as_u64().unwrap_or(0) as usize;
+            let mut indices: Vec<usize> = Vec::new();
+            if let Some(ai) = p["indices"].as_u64() {
+                let acc = &j["accessors"][ai as usize];
+                let v = &j["bufferViews"][acc["bufferView"].as_u64()? as usize];
+                if v["buffer"] != 0 {
+                    continue;
+                }
+                let base = v["byteOffset"].as_u64().unwrap_or(0) as usize;
+                let data = bin.get(base..base.checked_add(v["byteLength"].as_u64()? as usize)?)?;
+                let off = acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+                let count = acc["count"].as_u64()? as usize;
+                if count > 3000000 {
+                    return None;
+                }
+                let width = match acc["componentType"].as_u64()? {
+                    5121 => 1,
+                    5123 => 2,
+                    5125 => 4,
+                    _ => continue,
+                };
+                let data = data.get(off..off.checked_add(count.checked_mul(width)?)?)?;
+                for bytes in data.chunks_exact(width) {
+                    let mut raw = [0; 4];
+                    raw[..width].copy_from_slice(bytes);
+                    indices.push(u32::from_le_bytes(raw) as usize);
+                }
+            } else {
+                indices.extend(0..count);
+            }
+            let available = indices.get(start..)?;
+            let n = ex["PrimitiveCount"]
+                .as_u64()
+                .map(|n| (n as usize).checked_mul(3))
+                .unwrap_or(Some(available.len()))?;
+            for tri in available.get(..n)?.chunks_exact(3) {
+                silhouette.triangle([
+                    *points.get(base_vertex.checked_add(tri[0])?)?,
+                    *points.get(base_vertex.checked_add(tri[1])?)?,
+                    *points.get(base_vertex.checked_add(tri[2])?)?,
+                ])?;
             }
         }
     }
-    let h = hull(points);
-    (h.len() >= 3).then_some(h)
+    let rings = silhouette.finish();
+    (!rings.is_empty()).then_some(rings)
 }
-type Models = HashMap<Guid, (String, Vec<Point>)>;
+type Models = HashMap<Guid, (String, Vec<Vec<Point>>)>;
 fn parse_bgl(path: &Path, placements: &mut Vec<Placement>, models: &mut Models) -> Option<()> {
     let mut f = File::open(path).ok()?;
     let h = block(&mut f, 0, 56)?;
@@ -284,18 +390,24 @@ fn scan(root: &Path) -> Vec<Outline> {
         .filter_map(|p| {
             let (kind, shape) = models.get(&p.id)?;
             let (s, c) = p.heading.sin_cos();
-            let ring = shape
+            let rings = shape
                 .iter()
-                .map(|[x, y]| {
-                    [
-                        p.lon + (x * c + y * s) * p.scale / (111120. * p.lat.to_radians().cos()),
-                        p.lat + (y * c - x * s) * p.scale / 111120.,
-                    ]
+                .map(|part| {
+                    part.iter()
+                        .map(|[x, y]| {
+                            [
+                                p.lon
+                                    + (x * c + y * s) * p.scale
+                                        / (111120. * p.lat.to_radians().cos()),
+                                p.lat + (y * c - x * s) * p.scale / 111120.,
+                            ]
+                        })
+                        .collect()
                 })
                 .collect();
             Some(Outline {
                 kind: kind.clone(),
-                ring,
+                rings,
             })
         })
         .collect()
@@ -347,9 +459,10 @@ mod tests {
             println!("{kind}: {n}");
             assert!(n > 0);
         }
-        assert!(shapes
-            .iter()
-            .all(|s| s.ring.len() >= 3
-                && s.ring.iter().all(|p| p[0].is_finite() && p[1].is_finite())));
+        assert!(shapes.iter().all(|s| !s.rings.is_empty()
+            && s.rings
+                .iter()
+                .flatten()
+                .all(|p| p[0].is_finite() && p[1].is_finite())));
     }
 }
