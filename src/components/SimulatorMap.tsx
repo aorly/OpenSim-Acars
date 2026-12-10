@@ -1,3 +1,4 @@
+import {GroundLayer} from "./SimulatorGroundLayer";
 import {useEffect,useState} from "react";
 import {invoke} from "@tauri-apps/api/core";
 import type {SimSnapshot} from "../types/acars";
@@ -5,6 +6,7 @@ import type {SimSnapshot} from "../types/acars";
 type Airport={ident:string;lat:number;lon:number};
 
 export function SimulatorMap({sim,track,demo}:{sim:SimSnapshot;track:[number,number][];demo:boolean}){
+  const [selected,setSelected]=useState("");
   const [radius,setRadius]=useState(40);
   const [airports,setAirports]=useState<Airport[]>([]);
   const [status,setStatus]=useState("");
@@ -26,21 +28,27 @@ export function SimulatorMap({sim,track,demo}:{sim:SimSnapshot;track:[number,num
     return ()=>{active=false;clearTimeout(timer);};
   },[live,refresh]);
   if(!live || !Number.isFinite(sim.lat)||!Number.isFinite(sim.lon))return <section className="sim-map-beta"><h2>Simulator map β</h2><p>Connect ACARS to a live MSFS flight to see its local airport map.</p></section>;
+  const airport=airports.find(a=>a.ident===selected);
+  const center=airport??sim;
   function project(lon:number,lat:number){
-    const east=((lon-sim.lon+540)%360-180)*60*Math.cos(sim.lat*Math.PI/180);
-    const north=(lat-sim.lat)*60;
+    const east=((lon-center.lon+540)%360-180)*60*Math.cos(center.lat*Math.PI/180);
+    const north=(lat-center.lat)*60;
     return {x:320+east/radius*210,y:220-north/radius*210,distance:Math.hypot(east,north)};
   }
   const visible=airports.map(a=>({...a,...project(a.lon,a.lat)})).filter(a=>a.distance<=radius).sort((a,b)=>a.distance-b.distance);
+  const own=project(sim.lon,sim.lat);
   const path=track.map(([lon,lat])=>project(lon,lat)).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)).map(p=>p.x+','+p.y).join(' ');
   return <section className="sim-map-beta"><header><div><h2>Simulator map β</h2><small>MSFS facilities · north up</small></div>
-    <label>Range <select value={radius} onChange={e=>setRadius(Number(e.target.value))}>{[5,10,20,40,80].map(n=><option key={n} value={n}>{n} NM</option>)}</select></label>
+    <label>Ground layout <select value={airport?.ident??""} onChange={e=>{setSelected(e.target.value);setRadius(e.target.value?2:40);}}>
+      <option value="">Follow aircraft</option>{airports.slice().sort((a,b)=>a.ident.localeCompare(b.ident)).map((a,i)=><option key={a.ident+i} value={a.ident}>{a.ident}</option>)}</select></label>
+    <label>Range <select value={radius} onChange={e=>setRadius(Number(e.target.value))}>{[.25,.5,1,2,5,10,20,40,80].map(n=><option key={n} value={n}>{n} NM</option>)}</select></label>
     <button className="efb-pill-btn" disabled={status==="Reading nearby airports…"} onClick={()=>setRefresh(n=>n+1)}>Refresh airports</button></header>
     <svg viewBox="0 0 640 440" role="img" aria-label={'Aircraft track and '+visible.length+' nearby simulator airports'}>
       {[105,210].map(r=><circle key={r} cx="320" cy="220" r={r} fill="none" stroke="currentColor" opacity=".23"/>)}
       <text x="320" y="12" textAnchor="middle" fill="currentColor">N</text>
+      {airport&&<GroundLayer key={airport.ident} airport={airport.ident} range={radius} refresh={refresh} project={project}/>}
       <polyline points={path} fill="none" stroke="#52baca" strokeWidth="2"/>
-      {visible.map((a,i)=><g key={a.ident+'-'+i}><title>{a.ident} · {a.distance.toFixed(1)} NM</title><circle cx={a.x} cy={a.y} r="3" fill="currentColor"/>{i<12&&<text x={a.x+5} y={a.y-4} fill="currentColor" fontSize="11">{a.ident}</text>}</g>)}
-      <path d="M0 -10 L6 8 L0 5 L-6 8 Z" transform={'translate(320 220) rotate('+(sim.heading_true||0)+')'} fill="#ffbf46" stroke="#28222d"/>
+      {visible.filter(a=>a!==undefined && a.ident!==airport?.ident).map((a,i)=><g key={a.ident+'-'+i}><title>{a.ident} · {a.distance.toFixed(1)} NM</title><circle cx={a.x} cy={a.y} r="3" fill="currentColor"/>{i<12&&<text x={a.x+5} y={a.y-4} fill="currentColor" fontSize="11">{a.ident}</text>}</g>)}
+      <path d="M0 -10 L6 8 L0 5 L-6 8 Z" transform={'translate('+own.x+' '+own.y+') rotate('+(sim.heading_true||0)+')'} fill="#ffbf46" stroke="#28222d"/>
     </svg><p role="status">{status||visible.length+' airports in range'} · {sim.lat.toFixed(3)}°, {sim.lon.toFixed(3)}°</p></section>;
 }

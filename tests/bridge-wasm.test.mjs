@@ -38,7 +38,7 @@ test('compiled simulator module reads real zeros, marks missing vars and never c
 
 // Guard the native bridge boundary as well as the compiled companion above.
 test('native simulator readers import only the telemetry API surface',()=>{
- const allowed=new Set(['SimConnect_Open','SimConnect_Close','SimConnect_AddToDataDefinition','SimConnect_RequestDataOnSimObject','SimConnect_GetNextDispatch','SimConnect_RequestFacilitiesList_EX1','SimConnect_MapClientDataNameToID','SimConnect_AddToClientDataDefinition','SimConnect_RequestClientData','SimConnect_SetClientData']);
+ const allowed=new Set(['SimConnect_Open','SimConnect_Close','SimConnect_AddToDataDefinition','SimConnect_RequestDataOnSimObject','SimConnect_GetNextDispatch','SimConnect_RequestFacilitiesList_EX1','SimConnect_AddToFacilityDefinition','SimConnect_RequestFacilityData','SimConnect_MapClientDataNameToID','SimConnect_AddToClientDataDefinition','SimConnect_RequestClientData','SimConnect_SetClientData']);
  for(const name of ['simconnect.rs','read_only_lvars.rs','mobiflight.rs']){
   const source=fs.readFileSync(new URL('../src-tauri/src/sim/'+name,root),'utf8');
   const imports=[...source.matchAll(/b"(SimConnect_[^"]+)"/g)].map(m=>m[1]);

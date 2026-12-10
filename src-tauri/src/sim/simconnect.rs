@@ -338,6 +338,48 @@ mod win_ffi {
             Ok(LIBRARY.get_or_init(||loaded))
     }
 
+    pub fn read_ground(ident:&str)->Result<crate::simulator_ground::Ground,&'static str>{
+        use std::time::{Duration,Instant};
+        type AddField=unsafe extern "system" fn(*mut c_void,u32,*const c_char)->i32;
+        type Request=unsafe extern "system" fn(*mut c_void,u32,u32,*const c_char,*const c_char)->i32;
+        let lib=simconnect_library()?;
+        let airport=CString::new(ident).map_err(|_|"Invalid airport identifier")?;
+        unsafe {
+            let open=lib.get::<FnOpen>(b"SimConnect_Open").map_err(|_|"SimConnect unavailable")?;
+            let close=*lib.get::<FnClose>(b"SimConnect_Close").map_err(|_|"SimConnect unavailable")?;
+            let next=lib.get::<FnGetNextDispatch>(b"SimConnect_GetNextDispatch").map_err(|_|"SimConnect unavailable")?;
+            let add=lib.get::<AddField>(b"SimConnect_AddToFacilityDefinition").map_err(|_|"Airport geometry is unavailable in this SimConnect version")?;
+            let request=lib.get::<Request>(b"SimConnect_RequestFacilityData").map_err(|_|"Airport geometry is unavailable in this SimConnect version")?;
+            let mut handle=std::ptr::null_mut();
+            if open(&mut handle,c"OpenSim Ground Map".as_ptr(),std::ptr::null_mut(),0,std::ptr::null_mut(),0)!=0 || handle.is_null(){return Err("MSFS is disconnected");}
+            struct Session(*mut c_void,FnClose);
+            impl Drop for Session{fn drop(&mut self){unsafe{(self.1)(self.0);}}}
+            let _guard=Session(handle,close);
+            for name in crate::simulator_ground::FIELDS {
+                let field=CString::new(*name).unwrap();
+                if add(handle,1,field.as_ptr())!=0{return Err("MSFS rejected the airport definition");}
+            }
+            if request(handle,1,2,airport.as_ptr(),c"".as_ptr())!=0{return Err("Airport request declined");}
+            let mut result=crate::simulator_ground::Ground::default();
+            let deadline=Instant::now()+Duration::from_secs(12);
+            while Instant::now()<deadline {
+                let mut packet=std::ptr::null_mut();let mut size=0;
+                if next(handle,&mut packet,&mut size)!=0 || packet.is_null(){std::thread::sleep(Duration::from_millis(10));continue;}
+                let bytes=std::slice::from_raw_parts(packet.cast::<u8>(),size as usize);
+                if bytes.len()<16 {continue;}
+                let kind=u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+                if kind==1 {return Err("MSFS rejected the airport geometry request");}
+                if bytes[12..16]!=2u32.to_le_bytes(){continue;}
+                match kind {
+                    28=>result.receive(bytes)?,
+                    29=>return if result.complete(){Ok(result)}else{Err("No airport geometry returned")},
+                    _=>{}
+                }
+            }
+            Err("Airport geometry request timed out")
+        }
+    }
+
     pub fn nearby_airports() -> Result<Vec<crate::simulator_map::Airport>, &'static str> {
         use std::{collections::BTreeMap, time::{Duration,Instant}};
         let lib=simconnect_library()?;
@@ -693,4 +735,4 @@ mod packet_layout_tests {
 }
 
 #[cfg(windows)]
-pub use win_ffi::nearby_airports;
+pub use win_ffi::{nearby_airports,read_ground};

@@ -1,5 +1,6 @@
 mod datis;
 mod simulator_map;
+mod simulator_ground;
 mod security;
 pub mod discord;
 pub mod flight;
@@ -241,6 +242,7 @@ pub fn run() {
             open_external_url,
             get_sim_snapshot,
             simulator_map::nearby_sim_airports,
+            simulator_ground::sim_airport_ground,
             detect_scenery_folders,
             scan_installed_airports,
             journal_append,
