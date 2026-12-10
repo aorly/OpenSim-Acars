@@ -76,7 +76,7 @@ export function SimulatorMap({sim,track,demo}:{sim:SimSnapshot;track:[number,num
   useEffect(()=>{
     setLocal(null);setError("");if(!useLocal||lat===null||lon===null)return;
     let active=true;
-    const timer=setTimeout(()=>{invoke<LocalView>("local_navigation",{choice:db,lat,lon,radius:radius*1.6+10,ident:null})
+    const timer=setTimeout(()=>{invoke<LocalView>("local_navigation",{path:localStorage.getItem("lnm-db-path"),choice:db,lat,lon,radius:radius*1.6+10,ident:null})
       .then(result=>{if(active)setLocal(result)},err=>{if(active)setError(String(err))});},120);
     return ()=>{active=false;clearTimeout(timer);};
   },[useLocal,db,lat,lon,radius,refresh]);
@@ -100,7 +100,7 @@ export function SimulatorMap({sim,track,demo}:{sim:SimSnapshot;track:[number,num
     e.preventDefault();const ident=search.trim().toUpperCase(),version=++searchVersion.current;setSearchError("");
     let match=airports.find(a=>a.ident===ident);
     if(!match&&useLocal){
-      try{const v=await invoke<LocalView>("local_navigation",{choice:db,lat:null,lon:null,radius:2,ident});match={ident,kind:"airport",lat:v.center[0],lon:v.center[1]};}
+      try{const v=await invoke<LocalView>("local_navigation",{path:localStorage.getItem("lnm-db-path"),choice:db,lat:null,lon:null,radius:2,ident});match={ident,kind:"airport",lat:v.center[0],lon:v.center[1]};}
       catch(err){if(searchVersion.current===version)setSearchError(String(err));return;}
     }
     if(version!==searchVersion.current)return;

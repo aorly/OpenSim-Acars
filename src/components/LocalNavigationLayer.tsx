@@ -26,7 +26,7 @@ export function LocalNavigationLayer({map,source,live,icao,status}:{map:FlightMa
        rows=(await cache).filter(p=>bounds.contains([p.lon,p.lat]));label="MSFS navigation";
      }
      if(source!=="ground"&&!rows.length){
-       try{const data=await invoke<LocalView>("local_navigation",{choice:source==="scenery"?"scenery":"local",lat:center.lat,lon:center.lng,radius,ident:null});
+       try{const data=await invoke<LocalView>("local_navigation",{path:localStorage.getItem("lnm-db-path"),choice:source==="scenery"?"scenery":"local",lat:center.lat,lon:center.lng,radius,ident:null});
           rows=data.points;label=[data.source,data.cycle&&"AIRAC "+data.cycle].filter(Boolean).join(" · ");
        }catch{label="Local navigation unavailable";}
      }
@@ -50,9 +50,9 @@ export function LocalNavigationLayer({map,source,live,icao,status}:{map:FlightMa
      map.addLayer({id:layers[0],type:"circle",source:sourceId,minzoom:6,paint:{"circle-radius":2,"circle-color":["match",["get","kind"],"fix","#aa8ce1","#4aa4ab"]}},"planned-route-casing");
    }
    const schedule=()=>{revision++;clearTimeout(timer);timer=setTimeout(()=>void load(),160);};
-   schedule();map.on("moveend",schedule);map.on("style.load",schedule);
+   schedule();window.addEventListener("opensim:nav-source",schedule);map.on("moveend",schedule);map.on("style.load",schedule);
    const interval=setInterval(schedule,60000);
-   return()=>{closed=true;clearTimeout(timer);clearInterval(interval);map.off("moveend",schedule);map.off("style.load",schedule);if(map.getStyle())clear();};
+   return()=>{closed=true;window.removeEventListener("opensim:nav-source",schedule);clearTimeout(timer);clearInterval(interval);map.off("moveend",schedule);map.off("style.load",schedule);if(map.getStyle())clear();};
  },[map,source,live,status]);
 
  useEffect(()=>{

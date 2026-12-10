@@ -1,3 +1,5 @@
+import {invoke} from "@tauri-apps/api/core";
+import {navSource} from "../services/localMapGround";
 import {recordClearanceEdit} from '../services/clearanceSync';
 import type {GroundLayout} from "../services/groundLayout";
 import {TaxiPlanner} from "./TaxiPlanner";
@@ -114,6 +116,7 @@ function ClearanceSheet({scope,onClose,ground,retryGround,open,storageScope,page
       setDraft(next.draft);
       setNotice('');
       onEdit(false);
+      if(page==='departure'||page==='arrival')window.dispatchEvent(new CustomEvent('opensim:procedure-clearance',{detail:storageScope}));
       if(taxi)window.dispatchEvent(new Event('opensim:taxi-change'));
     } catch {
       setDraft(value);
@@ -126,14 +129,24 @@ function ClearanceSheet({scope,onClose,ground,retryGround,open,storageScope,page
   const sb=dispatch.simbrief;
   const suggestions=planSuggestions(page,sb,draft);
   const station=useNav(adapter,page==='departure'||page==='arrival'?airport.icao:'');
-  const nav=station.result;
+  const localPicker=!demo&&"__TAURI_INTERNALS__" in window&&(page==="departure"||page==="arrival");
+  const [catalog,setCatalog]=useState<ClearanceNav|null>(null),[catalogError,setCatalogError]=useState("");
+  useEffect(()=>{
+    if(!localPicker||!open)return;
+    let version=0;
+    const load=()=>{const v=++version;setCatalog(null);setCatalogError("");
+      invoke<ClearanceNav>("local_catalog",{choice:navSource()==="scenery"?"scenery":"local",icao:airport.icao,path:localStorage.getItem("lnm-db-path")}).then(data=>{if(v===version)setCatalog(data);},e=>{if(v===version)setCatalogError(String(e));});
+    };load();window.addEventListener("opensim:nav-source",load);return()=>{version++;window.removeEventListener("opensim:nav-source",load)};
+  },[airport.icao,localPicker,open]);
+  const nav=localPicker?{...station.result,...catalog,sids:catalog?.sids,stars:catalog?.stars}:station.result;
   const direct=['enroute','arrival','missed','departure'].includes(page);
   const search=useNav(adapter,direct?airport.icao:'',draft.direct.trim().toUpperCase());
   const taxi=page==='taxiOut'||page==='taxiIn';
   const layout=ground[airport.icao];
   const runways=new Set([...(layout?.layers.runways??[]).flatMap(f=>String(f.properties?.name??'').split('/').map(runwayId)),...(nav?.runways??[]).map(r=>runwayId(r.name)),
     ...(airport.runways??[]).map(r=>runwayId(r.ident))].filter(Boolean));
-  const fits=(r:{runway_name?:string|null})=>!draft.runway || !r.runway_name || runwayId(r.runway_name)===runwayId(draft.runway);
+  const effectiveRunway=runwayId(draft.runway|| (page==="arrival"?sb.arrival_rwy:sb.departure_rwy));
+  const fits=(r:{runway_name?:string|null})=>!effectiveRunway || !r.runway_name || runwayId(r.runway_name)===effectiveRunway;
   const procedures=page==='departure'?nav?.sids:page==='arrival'?nav?.stars:undefined;
   const names=new Set(procedures?.filter(fits).map(r=>r.name).filter(Boolean));
   const approachName=(r:NonNullable<ClearanceNav['approaches']>[number])=>[r.type,r.arinc_name||r.runway_name].filter(Boolean).join(' ');
@@ -155,6 +168,12 @@ function ClearanceSheet({scope,onClose,ground,retryGround,open,storageScope,page
     {reviewRunway && <p role="status">Check the procedure. AIRAC lists it for a different runway.</p>}
     {taxi && open && <TaxiPlanner inbound={page==='taxiIn'} icao={airport.icao} layout={layout} sim={sim}
       demo={demo} retry={retryGround} draft={draft} edit={edit} update={update} onClose={onClose}/>}
+    {localPicker&&<div className="clearance-fields">
+      <label className="field">Cleared runway<select value={effectiveRunway} onChange={e=>{const runway=e.target.value;const valid=procedures?.some(p=>p.name===draft.instruction&&(!p.runway_name||runwayId(p.runway_name)===runway));update({...draft,runway,instruction:valid?draft.instruction:""});}}>
+        <option value="">Choose runway</option>{[...new Set([...runways,effectiveRunway])].filter(Boolean).sort().map(v=><option key={v}>{v}</option>)}</select></label>
+      <label className="field">{page==="departure"?"Local SID":"Local STAR"}<select disabled={!effectiveRunway||!names.size} value={names.has(draft.instruction)?draft.instruction:""} onChange={e=>update({...draft,runway:effectiveRunway,instruction:e.target.value})}><option value="">Choose procedure</option>{[...names].sort().map(v=><option key={v}>{v}</option>)}</select>
+      <small role="status">{catalogError||(!effectiveRunway?"Choose a runway first.":catalog?(names.size+" procedures · Little Navmap"+(catalog.cycle?" · AIRAC "+catalog.cycle:"")):"Reading local database…")}</small></label>
+    </div>}
     {!taxi && <div className="clearance-fields">
       <label className="field">{plan.instruction}
         <input list={procedures?'atc-procedures':undefined} value={draft.instruction} maxLength={220} onChange={e=>edit('instruction',e.target.value)}/>
@@ -176,7 +195,7 @@ function ClearanceSheet({scope,onClose,ground,retryGround,open,storageScope,page
       </label>}
     </div>}
     <datalist id="atc-runways">{[...runways].map(id=><option key={id} value={id}/>)}</datalist>
-    <div className="clearance-fields">{plan.fields.map(key=><div key={key} className="field">
+    <div className="clearance-fields">{plan.fields.filter(key=>!localPicker||key!=="runway").map(key=><div key={key} className="field">
       <label htmlFor={'clearance-'+key}>{labels[key]}</label>
       <div className="clearance-input">
         <input list={key==='runway'?'atc-runways':undefined} id={'clearance-'+key} value={draft[key]} inputMode={key==='runway'?'text':key==='frequency'?'decimal':'numeric'}

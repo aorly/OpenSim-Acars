@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-fn database(choice: &str) -> Result<Connection, String> {
+fn database(choice: &str, path: Option<&str>) -> Result<Connection, String> {
     let dir =
         PathBuf::from(std::env::var_os("APPDATA").ok_or("Little Navmap profile unavailable")?)
             .join("ABarthel/little_navmap_db");
@@ -17,13 +17,41 @@ fn database(choice: &str) -> Result<Connection, String> {
         "scenery" => vec!["little_navmap_msfs24.sqlite", "little_navmap_msfs.sqlite"],
         _ => return Err("Unknown navigation database".into()),
     };
-    for name in names {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(raw) = path.filter(|s| !s.trim().is_empty()) {
+        let p = PathBuf::from(raw);
+        if !p.is_absolute() {
+            return Err("Enter an absolute Little Navmap database path.".into());
+        }
+        if p.is_file() {
+            if !p
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|s| s.eq_ignore_ascii_case("sqlite"))
+            {
+                return Err("Choose a Little Navmap .sqlite database.".into());
+            }
+            if choice == "local" {
+                candidates.push(p.clone());
+            }
+            if choice == "scenery" {
+                if let Some(dir) = p.parent() {
+                    candidates.extend(names.iter().map(|n| dir.join(n)));
+                }
+            }
+        } else {
+            candidates.extend(names.iter().map(|n| p.join(n)));
+        }
+    } else {
+        candidates.extend(names.iter().map(|n| dir.join(n)));
+    }
+    for candidate in candidates {
         if let Ok(db) = Connection::open_with_flags(
-            dir.join(name),
+            candidate,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         ) {
             if db
-                .query_row("SELECT 1 FROM airport LIMIT 1", [], |row| {
+                .query_row("SELECT 1 FROM airport,metadata WHERE airport.laty IS NOT NULL AND metadata.db_version_major IS NOT NULL LIMIT 1", [], |row| {
                     row.get::<_, i64>(0)
                 })
                 .is_ok()
@@ -32,7 +60,7 @@ fn database(choice: &str) -> Result<Connection, String> {
             }
         }
     }
-    Err("No populated Little Navmap database found in the local profile.".into())
+    Err("No populated Little Navmap database found at the selected path.".into())
 }
 #[derive(Serialize)]
 pub struct View {
@@ -43,12 +71,13 @@ pub struct View {
 }
 fn view(
     choice: &str,
+    path: Option<&str>,
     lat: Option<f64>,
     lon: Option<f64>,
     radius: f64,
     ident: Option<String>,
 ) -> Result<View, String> {
-    let db = database(choice)?;
+    let db = database(choice, path)?;
     let result = (|| -> rusqlite::Result<View> {
         let (source, cycle) = db.query_row(
             "SELECT COALESCE(data_source,'Little Navmap'),airac_cycle FROM metadata LIMIT 1",
@@ -119,14 +148,17 @@ fn view(
 #[tauri::command]
 pub async fn local_navigation(
     choice: String,
+    path: Option<String>,
     lat: Option<f64>,
     lon: Option<f64>,
     radius: f64,
     ident: Option<String>,
 ) -> Result<View, String> {
-    tauri::async_runtime::spawn_blocking(move || view(&choice, lat, lon, radius, ident))
-        .await
-        .map_err(|_| "Navigation reader interrupted".to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        view(&choice, path.as_deref(), lat, lon, radius, ident)
+    })
+    .await
+    .map_err(|_| "Navigation reader interrupted".to_string())?
 }
 #[tauri::command]
 pub async fn sim_navigation() -> Result<Vec<Airport>, String> {
@@ -153,8 +185,8 @@ pub async fn sim_navigation() -> Result<Vec<Airport>, String> {
         Err("MSFS requires Windows".into())
     }
 }
-fn ground(choice: &str, ident: &str) -> Result<Value, String> {
-    let db = database(choice)?;
+fn ground(choice: &str, path: Option<&str>, ident: &str) -> Result<Value, String> {
+    let db = database(choice, path)?;
     let read = || -> rusqlite::Result<Value> {
         let (id, lat, lon): (i64, f64, f64) = db
             .query_row(
@@ -200,8 +232,12 @@ fn ground(choice: &str, ident: &str) -> Result<Value, String> {
     read().map_err(|e| format!("Local airport layout unavailable: {e}"))
 }
 #[tauri::command]
-pub async fn local_ground(choice: String, ident: String) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || ground(&choice, &ident))
+pub async fn local_ground(
+    choice: String,
+    path: Option<String>,
+    ident: String,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || ground(&choice, path.as_deref(), &ident))
         .await
         .map_err(|_| "Ground reader interrupted".to_owned())?
 }
@@ -210,19 +246,20 @@ pub async fn local_ground(choice: String, ident: String) -> Result<Value, String
 #[tauri::command]
 pub async fn local_procedure(
     choice: String,
+    path: Option<String>,
     icao: String,
     name: String,
     runway: String,
     arrival: bool,
 ) -> Result<Vec<Vec<[f64; 2]>>, String> {
     tauri::async_runtime::spawn_blocking(move||{
-    let db=database(&choice)?;
+    let db=database(&choice,path.as_deref())?;
     let read=||->rusqlite::Result<Vec<Vec<[f64;2]>>>{
-      let mut q=db.prepare("SELECT approach_id FROM approach WHERE airport_ident=?1 AND (suffix=?2 OR type=?3) AND (fix_ident=?4 OR arinc_name=?4) AND (?5='' OR coalesce(runway_name,'') IN ('',?5)) ORDER BY (runway_name=?5) DESC LIMIT 2")?;
-      let ids=q.query_map(params![icao,if arrival{"A"}else{"D"},if arrival{"STAR"}else{"SID"},name,runway],|r|r.get::<_,i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-      if ids.len()!=1{return Ok(vec![])}
+      let mut q=db.prepare("SELECT approach_id,coalesce(runway_name,'') FROM approach WHERE airport_ident=?1 AND ((type='GPS' AND suffix=?2) OR type=?3) AND (fix_ident=?4 OR arinc_name=?4) AND (?5='' OR coalesce(runway_name,'') IN ('',?5)) ORDER BY (runway_name=?5) DESC LIMIT 2")?;
+      let ids=q.query_map(params![icao,if arrival{"A"}else{"D"},if arrival{"STAR"}else{"SID"},name,runway],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+      if ids.is_empty() || (ids.len()>1 && (runway.is_empty() || ids[0].1==ids[1].1)){return Ok(vec![])}
       let mut legs=db.prepare("SELECT type,fix_lonx,fix_laty FROM approach_leg WHERE approach_id=?1 AND coalesce(is_missed,0)=0 ORDER BY approach_leg_id")?;
-      let mut rows=legs.query([ids[0]])?;let mut lines=Vec::new();let mut previous=None;
+      let mut rows=legs.query([ids[0].0])?;let mut lines=Vec::new();let mut previous=None;
       while let Some(r)=rows.next()?{
         let kind:String=r.get(0)?;let x:Option<f64>=r.get(1)?;let y:Option<f64>=r.get(2)?;
         let point=x.zip(y).filter(|(x,y)|x.abs()<=180. && y.abs()<=90.).map(|(x,y)|[x,y]);
@@ -232,6 +269,29 @@ pub async fn local_procedure(
       Ok(lines)
     };read().map_err(|e|e.to_string())
  }).await.map_err(|_|"Procedure reader interrupted".to_string())?
+}
+
+#[tauri::command]
+pub async fn local_catalog(
+    path: Option<String>,
+    choice: String,
+    icao: Option<String>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move||{
+    let db=database(&choice,path.as_deref())?;
+    let read=||->rusqlite::Result<Value>{
+       let (provider,cycle):(Option<String>,Option<String>)=db.query_row("SELECT data_source,airac_cycle FROM metadata LIMIT 1",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+       let mut sids=vec![];let mut stars=vec![];let mut runways=vec![];
+       let mut q=db.prepare("SELECT DISTINCT coalesce(nullif(fix_ident,''),arinc_name),coalesce(runway_name,''),CASE WHEN suffix='D' OR type='SID' THEN 1 ELSE 0 END FROM approach WHERE airport_ident=?1 AND ((type='GPS' AND suffix IN ('D','A')) OR type IN ('SID','STAR')) ORDER BY 1,2")?;
+       if let Some(id)=icao.as_deref(){
+        let mut rows=q.query([id])?;
+        while let Some(r)=rows.next()?{let name:Option<String>=r.get(0)?;if let Some(n)=name{let p=json!({"name":n,"runway_name":r.get::<_,String>(1)?});if r.get::<_,bool>(2)?{sids.push(p)}else{stars.push(p)}}}
+        let mut rw=db.prepare("SELECT DISTINCT e.name FROM runway_end e JOIN runway r ON e.runway_end_id IN(r.primary_end_id,r.secondary_end_id) JOIN airport a ON a.airport_id=r.airport_id WHERE a.ident=?1 ORDER BY e.name")?;
+        for name in rw.query_map([id],|r|r.get::<_,String>(0))?{runways.push(json!({"name":name?}));}
+       }
+       Ok(json!({"icao":icao,"cycle":cycle,"provider":provider,"sids":sids,"stars":stars,"runways":runways}))
+    };read().map_err(|e|e.to_string())
+ }).await.map_err(|_|"Local database reader interrupted".to_string())?
 }
 #[cfg(test)]
 mod tests {
@@ -250,10 +310,46 @@ mod tests {
     #[test]
     #[ignore = "uses the pilot's installed Little Navmap databases"]
     fn installed_local_navigation() {
+        let dir = std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap())
+            .join("ABarthel/little_navmap_db");
+        for path in [dir.clone(), dir.join("little_navmap_navigraph.sqlite")] {
+            let path = Some(path.to_string_lossy().to_string());
+            let cat = tauri::async_runtime::block_on(super::local_catalog(
+                path.clone(),
+                "local".into(),
+                Some("LPPR".into()),
+            ))
+            .unwrap();
+            for (list, arrival) in [("sids", false), ("stars", true)] {
+                let options = cat[list]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|v| v["runway_name"] == "17");
+                let mut traced = 0;
+                for option in options {
+                    let name = option["name"].as_str().unwrap();
+                    let legs = tauri::async_runtime::block_on(super::local_procedure(
+                        "local".into(),
+                        path.clone(),
+                        "LPPR".into(),
+                        name.into(),
+                        "17".into(),
+                        arrival,
+                    ))
+                    .unwrap();
+                    if !legs.is_empty() {
+                        traced += 1;
+                    }
+                }
+                println!("LPPR 17: {traced} drawable {list}");
+                assert!(traced > 0);
+            }
+        }
         for choice in ["local", "scenery"] {
-            let v = super::view(choice, None, None, 30., Some("LPPT".into())).unwrap();
+            let v = super::view(choice, None, None, None, 30., Some("LPPT".into())).unwrap();
             assert!(v.points.iter().any(|a| a.kind == "fix"));
-            let g = super::ground(choice, "LPPT").unwrap();
+            let g = super::ground(choice, None, "LPPT").unwrap();
             println!(
                 "{choice}: {} {:?}, {} facilities and {} runways",
                 v.source,

@@ -1,3 +1,4 @@
+import {LocalDatabaseSettings} from "./components/LocalDatabaseSettings";
 import {useClearanceSync} from './services/clearanceSync';
 import {detectAtisNetwork,type AtisReport} from './services/networkAtis';
 import {desktopGround,navSource} from "./services/localMapGround";
@@ -1499,8 +1500,9 @@ export function App() {
               )}
 
 </>},
- {id:"airports",label:"Installed airports",description:"Sync your installed scenery with the airline's airport catalogue.",content:<>
+ {id:"airports",label:"Airports & navigation",description:"Sync your installed scenery with the airline's airport catalogue.",content:<>
               <div className="field">
+                <LocalDatabaseSettings/>
                 <label htmlFor="scenery-folder">Installed Airport Scanner (MSFS Community)</label>
                 <input
                   id="scenery-folder"

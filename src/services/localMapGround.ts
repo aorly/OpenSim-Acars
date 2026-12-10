@@ -34,7 +34,7 @@ export async function desktopGround(icao:string,source:NavSource,connected:boole
  let partial:GroundLayout|undefined;
  for(const id of order){
    try{
-     const raw=await invoke<Ground>(id==="sim"?"sim_airport_ground":"local_ground",{ident:icao,choice:id});
+     const raw=await invoke<Ground>(id==="sim"?"sim_airport_ground":"local_ground",{path:localStorage.getItem("lnm-db-path"),ident:icao,choice:id});
      const layout=toTaxiLayout(raw,icao,id==="sim"?"MSFS scenery":"Little Navmap · "+(id==="scenery"?"simulator database":"navigation database"));
      if(layout.layers.taxiways.length&&layout.layers.runways.length)return layout;
      partial??=layout;

@@ -29,7 +29,7 @@ export function GroundLayer({airport,refresh,range,project,database,live}:Props)
     setData(null);setMessage("Reading airport layout…");
     async function read(){
       if(database){
-        try{return await invoke<Ground>("local_ground",{choice:database,ident:airport});}
+        try{return await invoke<Ground>("local_ground",{path:localStorage.getItem("lnm-db-path"),choice:database,ident:airport});}
         catch(error){if(!live)throw error;}
       }
       return invoke<Ground>("sim_airport_ground",{ident:airport});

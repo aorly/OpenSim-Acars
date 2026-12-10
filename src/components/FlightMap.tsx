@@ -262,9 +262,9 @@ export function FlightMap({
           type: "geojson",
           data: {
             type: "FeatureCollection",
-            features: waypoints.map((w) => ({
+            features: waypoints.map((w,index) => ({
               type: "Feature" as const,
-              properties: { ident: w.ident, isSidStar: Boolean(w.is_sid_star) },
+              properties: { index, ident: w.ident, isSidStar: Boolean(w.is_sid_star) },
               geometry: { type: "Point" as const, coordinates: [w.lon, w.lat] },
             })),
           },
@@ -289,6 +289,7 @@ export function FlightMap({
             const pill = document.createElement("div");
             pill.className = "map-wpt-pill";
             pill.textContent = w.ident;
+            pill.dataset.filedFix = idx.toString();
             pill.title = `${w.ident}${w.via ? ` via ${w.via}` : ""}`;
             const mk = new maplibregl.Marker({ element: pill, anchor: "bottom", offset: [0, -5] })
               .setLngLat([w.lon, w.lat])
@@ -568,7 +569,7 @@ export function FlightMap({
       {mapNotice&&<div className="map-load-notice" role="status"><span>{mapNotice}</span><button type="button" className="map-pill-btn" onClick={()=>setRetryMap(v=>v+1)}>Retry map</button></div>}
       {surfaceAirport?<AirportGroundOverlay position={sim.connected && sim.on_ground && validPosition(sim.lat,sim.lon)?[sim.lon,sim.lat]:null} key={workspaceKey+":"+surfaceAirport} inbound={surfaceAirport==="arrival"} workspaceKey={workspaceKey} taxiView={taxiView} provided={ground?.[dispatch[surfaceAirport].icao]} map={weatherMap} icao={dispatch[surfaceAirport].icao} apiBase={apiBaseUrl} apiKey={apiKey} dark={mapDark}/>:false}
 
-      <RouteLayers desktop={desktopNav} live={sim.connected&&sim.simulator.toLowerCase().includes("msfs")} icao={surfaceAirport?dispatch[surfaceAirport].icao:undefined} map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
+      <RouteLayers workspaceKey={workspaceKey} basemap={pmtilesUrl?"PMTiles archive":"OpenFreeMap · OpenStreetMap"} desktop={desktopNav} live={sim.connected&&sim.simulator.toLowerCase().includes("msfs")} icao={surfaceAirport?dispatch[surfaceAirport].icao:undefined} map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
       <div className="map-controls-left">{!recorded&&<button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>}
         <button
           type="button"
