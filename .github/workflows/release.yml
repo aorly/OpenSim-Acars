@@ -62,9 +62,9 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
           releaseBody: |
-            - Tablet EFB connections now use HTTPS. Pair again in Settings and verify the certificate fingerprint on your desktop. Choose view-only or editing access per device.
-            - The Windows client moves remembered airline and Hoppie credentials into Credential Manager.
-            - The client validates AIRAC downloads and restricts external links and native network requests.
+            - View simulator airport geometry and local Little Navmap data on the EFB map. Select runway-specific procedures in ATC clearance and display the updated route.
+            - Installed scenery terminals and hangars use corrected placement. Overlapping terminal modules share outlines across zoom levels.
+            - Local taxiways take priority over duplicate basemap lines around the selected airport.
 
             Signed updates install only at a safe restart. Active, interrupted and unsubmitted recordings prevent installation. Application identity and update-signing key are unchanged. Windows updater signatures are separate from Authenticode/SmartScreen reputation.
 
