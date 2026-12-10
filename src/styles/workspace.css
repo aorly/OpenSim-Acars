@@ -286,3 +286,8 @@
 .app-shell .btn-danger {background:var(--watermelon);color:#090918}
 .app-shell .btn-danger:hover {background:#b32343;color:white}
 .app-shell .map-card .map-pill-btn.active {background:var(--dark-ultramarine);color:var(--sunflower-gold)}
+
+.sim-map-beta{padding:1rem;display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%;min-height:0}
+.sim-map-beta header{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+.sim-map-beta header>div{margin-right:auto}.sim-map-beta h2,.sim-map-beta p{margin:.25rem 0}
+.sim-map-beta svg{height:100%;max-height:65vh;min-height:160px;width:100%;display:block}

@@ -1,3 +1,4 @@
+import {SimulatorMap} from "./SimulatorMap";
 import type {AtisReport,AtisNetwork} from '../services/networkAtis';
 import type {GroundLayout} from '../services/groundLayout';
 import type {TaxiMapRoute} from '../services/taxiRoute';
@@ -53,7 +54,7 @@ import type {
   SimSnapshot,
 } from "../types/acars";
 
-type EfbStage = "summary" | "briefing" | "map" | "checklist" | "log";
+type EfbStage = "sim-map" | "summary" | "briefing" | "map" | "checklist" | "log";
 type BriefFilter = "summary" | "metar" | "taf" | "ofp" | "load" | "hoppie";
 type MapPanel = null | "ofp" | "waypoints" | "airfields" | "radios";
 
@@ -808,6 +809,7 @@ export function TabletEfbView({
           </div>
         )}
 
+        {stage === "sim-map" && !lan && <SimulatorMap sim={sim} track={trackCoords} demo={isDemo}/>}
         {stage === "map" && <div className="efb-map-workspace">
           <div className="map-workspace-toolbar"><select aria-label="Map area" value={groundAirport??"route"} onChange={e=>{setTaxiView(null);setGroundAirport(e.target.value==="route"?null:e.target.value as "departure"|"arrival");}}><option value="route">Flight route</option><option value="departure" disabled={dispatch?.departure.lat==null||dispatch.departure.lon==null}>Departure ground</option><option value="arrival" disabled={dispatch?.arrival.lat==null||dispatch.arrival.lon==null}>Arrival ground</option></select><button type="button" className="efb-pill-btn" disabled={!dispatch} onClick={onOpenApproach}><Navigation size={15}/>Approach</button><nav className="map-inspector-tabs" aria-label="Map information">{([["ofp","Route",FileText],["waypoints","Waypoints",Compass],["airfields","Airports",Plane],["radios","Radios",Radio]] as const).map(([id,label,Icon])=><button type="button" key={id} aria-pressed={mapPanel===id} aria-controls="map-inspector" className={mapPanel===id?"active":""} onClick={()=>setMapPanel(current=>current===id?null:id)}><Icon size={17}/>{label}</button>)}</nav><button type="button" className={`efb-pill-btn ${profileVisible?"active":""}`} aria-expanded={profileVisible} aria-controls="map-vertical-profile" onClick={()=>{const next=!profileVisible;setProfileVisible(next);try{localStorage.setItem("opensim-efb-profile",next?"shown":"hidden");}catch{}}}>{profileVisible?<ChevronDown size={16}/>:<ChevronUp size={16}/>}Vertical profile</button></div>
           <div className={`map-workspace-body ${mapPanel?"has-inspector":""}`}>
@@ -988,10 +990,11 @@ export function TabletEfbView({
             ["summary", "Flight", Plane],
             ["briefing", "Briefing", BookOpen],
             ["map", "Map", MapIcon],
+            ["sim-map", "Sim map β", Compass],
             ["checklist", "Checklist", ListChecks],
             ["log", "Log", History],
           ] as const
-        ).map(([id, label, Icon]) => (
+        ).filter(([id])=>!lan||id!=="sim-map").map(([id, label, Icon]) => (
           <button
             key={id}
             type="button"

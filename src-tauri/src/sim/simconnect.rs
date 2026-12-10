@@ -338,6 +338,38 @@ mod win_ffi {
             Ok(LIBRARY.get_or_init(||loaded))
     }
 
+    pub fn nearby_airports() -> Result<Vec<crate::simulator_map::Airport>, &'static str> {
+        use std::{collections::BTreeMap, time::{Duration,Instant}};
+        let lib=simconnect_library()?;
+        unsafe {
+            let open=lib.get::<FnOpen>(b"SimConnect_Open").map_err(|_|"SimConnect unavailable")?;
+            let close=*lib.get::<FnClose>(b"SimConnect_Close").map_err(|_|"SimConnect unavailable")?;
+            let next=lib.get::<FnGetNextDispatch>(b"SimConnect_GetNextDispatch").map_err(|_|"SimConnect unavailable")?;
+            type Request=unsafe extern "system" fn(*mut c_void,u32,u32)->i32;
+            let request=lib.get::<Request>(b"SimConnect_RequestFacilitiesList_EX1").map_err(|_|"This SimConnect version lacks the nearby-airport API")?;
+            let mut handle=std::ptr::null_mut();
+            if open(&mut handle,c"OpenSim EFB Map".as_ptr(),std::ptr::null_mut(),0,std::ptr::null_mut(),0)!=0 || handle.is_null(){return Err("Could not connect to MSFS");}
+            struct Session(*mut c_void,FnClose);
+            impl Drop for Session {fn drop(&mut self){unsafe{(self.1)(self.0);}}}
+            let _session=Session(handle,close);
+            if request(handle,0,1)!=0{return Err("MSFS declined the nearby-airport request");}
+            let deadline=Instant::now()+Duration::from_secs(8);
+            let mut chunks=BTreeMap::new();
+            while Instant::now()<deadline {
+                let mut packet=std::ptr::null_mut();let mut size=0;
+                if next(handle,&mut packet,&mut size)!=0 || packet.is_null(){
+                    std::thread::sleep(Duration::from_millis(20)); continue;
+                }
+                let bytes=std::slice::from_raw_parts(packet.cast::<u8>(),size as usize);
+                if let Some((page,total,airports))=crate::simulator_map::decode(bytes) {
+                    chunks.insert(page,airports);
+                    if chunks.len()==total as usize{return Ok(chunks.into_values().flatten().collect());}
+                }
+            }
+            Err("MSFS did not return a complete airport list in time")
+        }
+    }
+
     impl DynamicSimConnect {
         pub fn try_connect() -> Result<Self, &'static str> {
             let lib=simconnect_library()?;
@@ -659,3 +691,6 @@ mod packet_layout_tests {
         let heading=d.heading_magnetic;assert_eq!(heading,270.0);
     }
 }
+
+#[cfg(windows)]
+pub use win_ffi::nearby_airports;
