@@ -122,7 +122,7 @@ impl Silhouette {
         self.parts.simplify_shape(FillRule::NonZero)
     }
 }
-fn model(b: &[u8]) -> Option<Polygons> {
+fn model(b: &[u8], selected_nodes: &[&str]) -> Option<Polygons> {
     let g = b.windows(4).position(|w| w == b"glTF")?;
     let b = &b[g..];
     if word(b, 4)? != 2 || b.get(16..20)? != b"JSON" {
@@ -154,6 +154,10 @@ fn model(b: &[u8]) -> Option<Polygons> {
             for c in children {
                 stack.push((c.as_u64()? as usize, m));
             }
+        }
+        if !selected_nodes.is_empty() && !selected_nodes.contains(&n["name"].as_str().unwrap_or(""))
+        {
+            continue;
         }
         let Some(mesh) = n["mesh"].as_u64() else {
             continue;
@@ -309,7 +313,20 @@ fn parse_bgl(path: &Path, placements: &mut Vec<Placement>, models: &mut Models) 
                     else {
                         continue;
                     };
-                    let kind = if name.contains("hangar") {
+                    // TMS Porto groups the Newport Maintenance Center with unrelated objects.
+                    // Match its library ID and just the two exterior meshes at the west apron.
+                    let porto_maintenance = name == "nghia-dhl"
+                        && e[..16]
+                            == [
+                                0x3e, 0xc2, 0xa1, 0x72, 0xa1, 0x76, 0xcf, 0x41, 0x88, 0x10, 0x75,
+                                0xdb, 0x55, 0xdd, 0xeb, 0x86,
+                            ];
+                    let nodes: &[&str] = if porto_maintenance {
+                        &["Cube.006", "Cube.169"]
+                    } else {
+                        &[]
+                    };
+                    let kind = if porto_maintenance || name.contains("hangar") {
                         "Hangar"
                     } else if name.contains("terminal") {
                         "Terminal"
@@ -322,7 +339,7 @@ fn parse_bgl(path: &Path, placements: &mut Vec<Placement>, models: &mut Models) 
                     {
                         continue;
                     }
-                    if let Some(h) = block(&mut f, pos, len).and_then(|b| model(&b)) {
+                    if let Some(h) = block(&mut f, pos, len).and_then(|b| model(&b, nodes)) {
                         models.insert(e[..16].try_into().ok()?, (kind.into(), h));
                     }
                 }
@@ -479,6 +496,33 @@ mod tests {
             })
             .collect();
         println!("Porto terminal extents: {extents:?}");
+        let hangar = shapes
+            .iter()
+            .find(|s| s.kind == "Hangar")
+            .expect("Porto west apron hangar");
+        // Independent check inside the Newport building (OSM way 407996122).
+        let (x, y) = (-8.68675, 41.23711);
+        let inside = |ring: &Vec<super::Point>| {
+            ring.windows(2)
+                .filter(|edge| {
+                    let ([x1, y1], [x2, y2]) = (edge[0], edge[1]);
+                    (y1 > y) != (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1
+                })
+                .count()
+                % 2
+                == 1
+        };
+        assert!(hangar
+            .polygons
+            .iter()
+            .any(|poly| inside(&poly[0]) && !poly.iter().skip(1).any(inside)));
+        assert!(hangar
+            .polygons
+            .iter()
+            .flatten()
+            .flatten()
+            .all(|p| (-8.6876..-8.6859).contains(&p[0]) && (41.2366..41.2377).contains(&p[1])));
+
         println!(
             "Identified hangars: {}",
             shapes.iter().filter(|s| s.kind == "Hangar").count()
