@@ -1,5 +1,7 @@
 # OpenSim ACARS
 
+[Join OpenSim on Discord](https://discord.gg/gE32mte4E) for flight tracking help, tablet setup and beta testing.
+
 <p align="center">
   <strong>Minimalistic, site-first, open-source flight tracking &amp; Tablet EFB client for Virtual Airlines</strong><br/>
   Built for <strong>JetsGo Portugal</strong> and compatible with <strong>phpVMS v7</strong> — powered by <strong>Tauri v2 (Rust + React 19 + TypeScript)</strong>.
