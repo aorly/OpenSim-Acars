@@ -1,3 +1,5 @@
+![ACARS Desktop](docs/previews/banner.png)
+
 # OpenSim ACARS
 
 [Join OpenSim on Discord](https://discord.gg/gE32mte4E) for flight tracking help, tablet setup and beta testing.
@@ -16,6 +18,19 @@
 </p>
 
 ---
+
+Captured in the desktop app’s demo mode.
+
+![Preflight dashboard](docs/previews/dispatch.png)
+
+<details>
+<summary>View descent tracking and the landing report</summary>
+
+![Descent into Porto](docs/previews/tracking.png)
+
+![Landing review after the demo flight](docs/previews/landing.png)
+
+</details>
 
 ## Security and tablet access
 
