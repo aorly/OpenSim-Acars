@@ -161,7 +161,7 @@ export class JgoApiAdapter implements BackendAdapter {
       return data;
     } catch (err) {
       const status = (err as Error & { status?: number }).status;
-      // Fallback to standard phpVMS v7 /api/user if JetsGoAcars module isn't deployed yet
+      // Fallback to standard phpVMS v7 /api/user if OpenSimAcarsServer module isn't deployed yet
       if (status === 404 || status === 405) {
         const { data } = await this.rawRequest<{
           data: {
