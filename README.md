@@ -126,7 +126,7 @@ Starting with v0.2.7, the Windows app checks for updates at startup and every si
 
 OpenSim ACARS works out of the box in two modes:
 
-1. **Full VA Module (`/api/v1/acars/*`):** Connects to a dedicated phpVMS v7 module (such as `JetsGoAcars`) providing `/bootstrap`, `/rules` (ETag), `/dispatch/active` (SimBrief Loadsheet, waypoints with altitude/MORA, full OFP text, runways), `/stand`, `/pilot/scenery`, and `/flights/{start,position,finish,cancel}` with gzipped HD phase traces and native phpVMS `acars` log writing (`AcarsType::LOG`).
+1. **Full VA Module (`/api/v1/acars/*`):** Connects to a dedicated phpVMS v7 module (such as `OpenSimAcarsServer`) providing `/bootstrap`, `/rules` (ETag), `/dispatch/active` (SimBrief Loadsheet, waypoints with altitude/MORA, full OFP text, runways), `/stand`, `/pilot/scenery`, and `/flights/{start,position,finish,cancel}` with gzipped HD phase traces and native phpVMS `acars` log writing (`AcarsType::LOG`).
 2. **Stock phpVMS v7 Fallback (`/api/*`):** Automatically falls back to standard phpVMS v7 REST endpoints if the extended module is not present.
 
 ---
