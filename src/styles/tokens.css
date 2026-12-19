@@ -864,3 +864,6 @@ summary { cursor:pointer;color:var(--pilot-ink-muted);font-size:12px; }
 .taxi-suggestion {padding:12px;background:var(--pilot-selected);color:var(--pilot-selected-ink);border-radius:12px;margin-bottom:12px;font-size:13px}
 .taxi-suggestion svg {display:block;width:100%;margin:6px 0}
 .taxi-suggestion .taxi-source {margin:0 0 4px;overflow-wrap:anywhere}
+
+.software-update-preferences .update-channel { display:flex; flex-wrap:wrap; align-items:center; gap:12px; font-size:14px; font-weight:600; }
+.software-update-preferences .update-channel select { width:auto; min-height:40px; max-width:100%; }
