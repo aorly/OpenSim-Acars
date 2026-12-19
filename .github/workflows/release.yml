@@ -62,17 +62,13 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
           releaseBody: |
-            - View simulator airport geometry and local Little Navmap data on the EFB map. Select runway-specific procedures in ATC clearance and display the updated route.
-            - Installed scenery terminals and hangars use corrected placement. Overlapping terminal modules share outlines across zoom levels.
-            - Local taxiways take priority over duplicate basemap lines around the selected airport.
+            In **Settings → App & support → App updates**, choose **Beta** to receive signed preview builds automatically. Stable is the default on each PC. The setting is shared by pilots using the same Windows account. Changing channel checks immediately. ACARS also checks on startup and every six hours.
 
-            Signed updates install only at a safe restart. Active, interrupted and unsubmitted recordings prevent installation. Application identity and update-signing key are unchanged. Windows updater signatures are separate from Authenticode/SmartScreen reputation.
+            Switching to **Stable** clears a queued preview and waits for a newer stable version. It keeps the installed app and saved settings. Updates install at a safe restart after flights are submitted. Finish all flights before installing manually.
 
-            Flight workspace: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/FLIGHT_WORKSPACE.md
-            Updates: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/UPDATES.md
-            Companion: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/msfs-bridge/README.md
+            This maintenance release keeps the 0.3.2 feature set. Pilots on 0.3.3-beta.1 can select Beta after this update to continue testing the preview features.
           releaseDraft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
 

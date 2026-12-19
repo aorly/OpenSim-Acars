@@ -153,7 +153,7 @@ export class JgoApiAdapter implements BackendAdapter {
     try {
       const { data } = await this.rawRequest<BootstrapResponse>(`${this.acarsBase}/bootstrap`, {
         headers: {
-          "X-ACARS-Version": "0.3.1",
+          "X-ACARS-Version": "0.3.3",
           "X-ACARS-Platform": "windows-x64",
         },
       });

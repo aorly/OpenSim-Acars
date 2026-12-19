@@ -1,5 +1,9 @@
 # OpenSim ACARS
 
+[Download stable for Windows](https://github.com/aorly/OpenSim-Acars/releases/latest) · [Browse prereleases](https://github.com/aorly/OpenSim-Acars/releases)
+
+From 0.3.3, select **Settings → App & support → App updates → Beta** for automatic preview updates. Stable is the default. Switching back waits for a newer stable build without downgrading.
+
 <p align="center">
   <strong>Minimalistic, site-first, open-source flight tracking &amp; Tablet EFB client for Virtual Airlines</strong><br/>
   Built for <strong>JetsGo Portugal</strong> and compatible with <strong>phpVMS v7</strong> — powered by <strong>Tauri v2 (Rust + React 19 + TypeScript)</strong>.
