@@ -1,4 +1,8 @@
+![ACARS Desktop](docs/previews/banner.png)
+
 # OpenSim ACARS
+
+[Join OpenSim on Discord](https://discord.gg/gE32mte4E) for flight tracking help, tablet setup and beta testing.
 
 <p align="center">
   <strong>Minimalistic, site-first, open-source flight tracking &amp; Tablet EFB client for Virtual Airlines</strong><br/>
@@ -14,6 +18,19 @@
 </p>
 
 ---
+
+Captured in the desktop app’s demo mode.
+
+![Preflight dashboard](docs/previews/dispatch.png)
+
+<details>
+<summary>View descent tracking and the landing report</summary>
+
+![Descent into Porto](docs/previews/tracking.png)
+
+![Landing review after the demo flight](docs/previews/landing.png)
+
+</details>
 
 ## Security and tablet access
 
@@ -109,7 +126,7 @@ Starting with v0.2.7, the Windows app checks for updates at startup and every si
 
 OpenSim ACARS works out of the box in two modes:
 
-1. **Full VA Module (`/api/v1/acars/*`):** Connects to a dedicated phpVMS v7 module (such as `JetsGoAcars`) providing `/bootstrap`, `/rules` (ETag), `/dispatch/active` (SimBrief Loadsheet, waypoints with altitude/MORA, full OFP text, runways), `/stand`, `/pilot/scenery`, and `/flights/{start,position,finish,cancel}` with gzipped HD phase traces and native phpVMS `acars` log writing (`AcarsType::LOG`).
+1. **Full VA Module (`/api/v1/acars/*`):** Connects to a dedicated phpVMS v7 module (such as `OpenSimAcarsServer`) providing `/bootstrap`, `/rules` (ETag), `/dispatch/active` (SimBrief Loadsheet, waypoints with altitude/MORA, full OFP text, runways), `/stand`, `/pilot/scenery`, and `/flights/{start,position,finish,cancel}` with gzipped HD phase traces and native phpVMS `acars` log writing (`AcarsType::LOG`).
 2. **Stock phpVMS v7 Fallback (`/api/*`):** Automatically falls back to standard phpVMS v7 REST endpoints if the extended module is not present.
 
 ---

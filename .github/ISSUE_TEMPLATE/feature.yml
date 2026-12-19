@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest an improvement for the OpenSim community
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search existing requests first. If you find a match, add a 👍 to the original post to vote. Keep the [Feature] prefix so the request appears on the OpenSim website.
+        Leave out pilot details, API keys and private logs.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe where you get stuck and who else would benefit.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to change?
+      description: Give one example of how this would work.
+    validations:
+      required: true
+  - type: textarea
+    id: workarounds
+    attributes:
+      label: Current workaround
+      description: What do you do today, if anything?
