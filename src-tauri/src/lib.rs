@@ -235,6 +235,8 @@ pub fn run() {
             #[cfg(target_os="windows")]
             updates::updater_status,
             #[cfg(target_os="windows")]
+            updates::updater_set_beta,
+            #[cfg(target_os="windows")]
             updates::updater_check,
             #[cfg(target_os="windows")]
             updates::updater_install,

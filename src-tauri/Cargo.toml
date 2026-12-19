@@ -31,6 +31,7 @@ i_overlay = "4"
 keyring = { version="3", features= ["windows-native"] }
 windows-sys = {version="0.61",features= ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
 libloading = "0.8"
+semver = "1"
 tauri-plugin-updater = "2"
 
 [dev-dependencies]

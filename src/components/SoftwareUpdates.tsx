@@ -10,6 +10,20 @@ export function useSoftwareUpdates() {
     try {const {invoke}=await import("@tauri-apps/api/core");setStatus(await invoke<SoftwareUpdateStatus>("updater_check"));}
     catch(error) {setStatus(old=>({...old,phase:"error",error:error instanceof Error?error.message:String(error)}));}
   }
+  const [saving,setSaving]=useState(false);
+  const [channelError,setChannelError]=useState("");
+  async function setBeta(beta:boolean) {
+    if(!desktop || saving)return;
+    setSaving(true);
+    setChannelError("");
+    try {
+      const {invoke}=await import("@tauri-apps/api/core");
+      setStatus(await invoke<SoftwareUpdateStatus>("updater_set_beta",{beta}));
+      await check();
+    } catch(error) {
+      setChannelError("Channel unchanged. "+String(error));
+    } finally {setSaving(false);}
+  }
   async function install() {
     if(!desktop)return;
     try {const {invoke}=await import("@tauri-apps/api/core");await invoke("updater_install");}
@@ -29,7 +43,7 @@ export function useSoftwareUpdates() {
     })().catch(error=>{if(!disposed)setStatus(old=>({...old,phase:"error",error:String(error)}));});
     return()=>{disposed=true;window.clearInterval(interval);unlisten?.();};
   },[desktop]);
-  return {status,desktop,check,install};
+  return {status,desktop,check,install,setBeta,saving,channelError};
 }
 export type SoftwareUpdaterModel=ReturnType<typeof useSoftwareUpdates>;
 export function SoftwareUpdateBanner({updater,blocked}:{updater:SoftwareUpdaterModel;blocked:boolean}) {
@@ -46,5 +60,26 @@ export function SoftwareUpdateBanner({updater,blocked}:{updater:SoftwareUpdaterM
 }
 export function SoftwareUpdatePreferences({updater,version}:{updater:SoftwareUpdaterModel;version:string}) {
   const {status}=updater;
-  return <section className="software-update-preferences" aria-labelledby="software-update-title"><h2 id="software-update-title"><Download size={17} aria-hidden="true"/>App updates</h2><p>Version {version}. Signed updates download automatically and install on the next safe restart.</p><button type="button" className="btn btn-secondary" disabled={!updater.desktop||["checking","downloading","installing"].includes(status.phase)} onClick={()=>void updater.check()}><RefreshCw size={15} aria-hidden="true"/>{status.phase==="checking"?"Checking…":"Check for updates"}</button>{status.phase==="current"&&<span className="muted" role="status">You have the latest version.</span>}{!updater.desktop&&<p className="muted">Updates are available in the Windows app.</p>}</section>;
+  const busy=updater.saving||["checking","downloading","installing"].includes(status.phase);
+  return <section className="software-update-preferences" aria-labelledby="software-update-title">
+    <h2 id="software-update-title"><Download size={17} aria-hidden="true"/>App updates</h2>
+    <p>Version {version}. Signed updates download automatically and install on the next safe restart.</p>
+    {updater.desktop ? <>
+      <label className="update-channel">Update channel
+        <select value={status.beta?"beta":"stable"} disabled={busy}
+          aria-describedby="update-channel-help" onChange={event=>void updater.setBeta(event.target.value==="beta")}>
+          <option value="stable">Stable</option>
+          <option value="beta">Beta · early access</option>
+        </select>
+      </label>
+      <p id="update-channel-help">{status.beta
+        ?"Includes newer beta and stable builds. Beta features may be unfinished. Switch to Stable to wait for the next newer stable version."
+        :"Recommended for regular flights. Choose Beta to receive early builds automatically. Switching channels checks for updates immediately."}</p>
+      {updater.channelError&&<p role="alert">{updater.channelError}</p>}
+      <button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>void updater.check()}>
+        <RefreshCw size={15} aria-hidden="true"/>{status.phase==="checking"?"Checking…":"Check for updates"}
+      </button>
+      {status.phase==="current"&&<span className="muted" role="status">No newer {status.beta?"beta or stable":"stable"} version available.</span>}
+    </> : <p className="muted">Updates are available in the Windows app.</p>}
+  </section>;
 }
