@@ -63,15 +63,11 @@ jobs:
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
           args: ${{ contains(github.ref_name, '-') && '--bundles nsis' || '' }}
           releaseBody: |
-            ${{ contains(github.ref_name, '-') && '**Public beta** · Anyone can opt in by downloading the setup EXE below. Automatic updates stay on stable. Test with a test pilot. Bookings and positioning can affect your airline account.' || 'OpenSim ACARS for Windows' }}
+            In **Settings → App & support → App updates**, choose **Beta** to receive signed preview builds automatically. Stable is the default on each PC. The setting is shared by pilots using the same Windows account. Changing channel checks immediately. ACARS also checks on startup and every six hours.
 
-            Finish and submit any flight and close ACARS before manually installing. Settings are shared with the existing installation.
+            Switching to **Stable** clears a queued preview and waits for a newer stable version. It keeps the installed app and saved settings. Updates install at a safe restart after flights are submitted. Finish all flights before installing manually.
 
-            - Phase-aware EFB, performance, airport guidance and aircraft compatibility
-            - Booking and positioning on supported servers, optional Hoppie messaging
-            - Cabin simulation, interactive debrief and improved flight recovery
-
-            [Release notes](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/UPDATES.md) · [Test coverage and limitations](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/ACARS_RELEASE_AUDIT.md)
+            This beta includes the flight workspace, booking, communications, cabin and replay previews. Use a test pilot for airline actions. If you install manually, choose Beta in Settings for future previews.
           releaseDraft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           uploadUpdaterJson: true

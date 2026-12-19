@@ -1,3 +1,11 @@
+## v0.3.4-beta.1
+
+In **Settings → App & support → App updates**, choose **Beta** to receive signed preview builds automatically. Stable is the default on each PC. The setting is shared by pilots using the same Windows account. Changing channel checks immediately. ACARS also checks on startup and every six hours.
+
+Switching to **Stable** clears a queued preview and waits for a newer stable version. It keeps the installed app and saved settings. Updates install at a safe restart after flights are submitted. Finish all flights before installing manually.
+
+This beta includes the flight workspace, booking, communications, cabin and replay previews. Use a test pilot for airline actions. If you install manually, choose Beta in Settings for future previews.
+
 ## v0.3.3-beta.1
 
 **Public Windows beta** · Anyone can opt in. Finish and submit any flight, close ACARS, then download and run the Windows setup EXE from the release. The beta shares the installed app’s settings. Use a test pilot for testing. Airline actions can affect real bookings and balances.
@@ -6,7 +14,7 @@
 - Explore bookings and positioning on supported airline servers, plus optional Hoppie communications.
 - Review cabin events, interactive debriefs and improved recording recovery.
 
-Simulator integrations and airline compatibility are still being tested. Keep Hoppie off when another client handles messages. Updates inside the app follow stable releases. Install later betas manually. [Stable downloads](https://github.com/aorly/OpenSim-Acars/releases/latest) remain available.
+Simulator integrations and airline compatibility are still being tested. Keep Hoppie off when another client handles messages. This older build only checks stable releases. [Stable downloads](https://github.com/aorly/OpenSim-Acars/releases/latest) remain available.
 
 ## v0.3.1 security update — 9 December 2026
 

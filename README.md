@@ -2,9 +2,9 @@
 
 # OpenSim ACARS
 
-[Try the public Windows beta](https://github.com/aorly/OpenSim-Acars/releases/tag/v0.3.3-beta.1) · [Stay on stable](https://github.com/aorly/OpenSim-Acars/releases/latest)
+[Download stable for Windows](https://github.com/aorly/OpenSim-Acars/releases/latest) · [Browse prereleases](https://github.com/aorly/OpenSim-Acars/releases)
 
-Anyone can join by installing the beta setup EXE between flights. Each beta is opt-in. Automatic updates follow stable releases.
+From 0.3.3, select **Settings → App & support → App updates → Beta** for automatic preview updates. Stable is the default. Switching back waits for a newer stable build without downgrading.
 
 [Join OpenSim on Discord](https://discord.gg/gE32mte4E) for flight tracking help, tablet setup and beta testing.
 
