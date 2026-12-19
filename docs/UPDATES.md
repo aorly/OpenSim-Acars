@@ -1,3 +1,13 @@
+## v0.3.3-beta.1
+
+**Public Windows beta** · Anyone can opt in. Finish and submit any flight, close ACARS, then download and run the Windows setup EXE from the release. The beta shares the installed app’s settings. Use a test pilot for testing. Airline actions can affect real bookings and balances.
+
+- Try the phase-aware EFB, live performance, airport guidance and aircraft compatibility view.
+- Explore bookings and positioning on supported airline servers, plus optional Hoppie communications.
+- Review cabin events, interactive debriefs and improved recording recovery.
+
+Simulator integrations and airline compatibility are still being tested. Keep Hoppie off when another client handles messages. Updates inside the app follow stable releases. Install later betas manually. [Stable downloads](https://github.com/aorly/OpenSim-Acars/releases/latest) remain available.
+
 ## v0.3.1 security update — 9 December 2026
 
 This release follows v0.3.0. It adds HTTPS tablet pairing with revocable permissions, a shell-free Windows link opener, validated AIRAC downloads, Windows credential storage, scoped native HTTP and a production CSP. Release actions are pinned to commit SHAs. The signing job requires a version-matched tag on the default branch and uses the GitHub **release** environment. A repository administrator creates the v* tag. The owner then reviews the tagged commit and release workflow in GitHub Actions and approves the release deployment to unlock signing. Published version tags are protected against updates and deletion. See [verification and deployment status](../SECURITY.md).

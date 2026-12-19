@@ -1,6 +1,6 @@
-# OpenSim ACARS 0.3.2 preview audit
+# OpenSim ACARS 0.3.3 beta 1 audit
 
-All nine implementation batches have code. The original ten feature groups still have gaps. This is a local Windows build for testing. Hold publication until the checks below are completed.
+All nine implementation batches have code. The original ten feature groups still have gaps. This beta is for testing. Hold stable publication until the checks below are completed.
 
 | Batch | Original request | In the preview | Remaining scope and dependencies |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ All nine implementation batches have code. The original ten feature groups still
 - Isolated phpVMS and MySQL checks passed for scheduled and free-route booking, missions, journeys, jumpseat, transfers and repeated receipt requests. No live confirmations.
 - TypeScript, Vite, the packaged map-worker check and the optimized Windows preview build passed. Large bundle, mixed imports and unused native decoder warnings remain.
 
-## Before publishing
+## Before stable release
 
 1. Include the new source and test files in the release tree. Verify the airline booking preview, imagery, SimBrief and detailed receipt endpoints against the deployed module versions.
 2. Run a simulator flight with a supported add-on and GSX. Check phase changes, switches, taxi guidance, approach, go-around, shutdown and debrief against the log. Repeat with generic telemetry and the other supported simulators before claiming parity.

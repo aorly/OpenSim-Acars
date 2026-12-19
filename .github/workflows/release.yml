@@ -61,18 +61,19 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "OpenSim ACARS ${{ github.ref_name }}"
+          args: ${{ contains(github.ref_name, '-') && '--bundles nsis' || '' }}
           releaseBody: |
-            - View simulator airport geometry and local Little Navmap data on the EFB map. Select runway-specific procedures in ATC clearance and display the updated route.
-            - Installed scenery terminals and hangars use corrected placement. Overlapping terminal modules share outlines across zoom levels.
-            - Local taxiways take priority over duplicate basemap lines around the selected airport.
+            ${{ contains(github.ref_name, '-') && '**Public beta** · Anyone can opt in by downloading the setup EXE below. Automatic updates stay on stable. Test with a test pilot. Bookings and positioning can affect your airline account.' || 'OpenSim ACARS for Windows' }}
 
-            Signed updates install only at a safe restart. Active, interrupted and unsubmitted recordings prevent installation. Application identity and update-signing key are unchanged. Windows updater signatures are separate from Authenticode/SmartScreen reputation.
+            Finish and submit any flight and close ACARS before manually installing. Settings are shared with the existing installation.
 
-            Flight workspace: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/FLIGHT_WORKSPACE.md
-            Updates: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/UPDATES.md
-            Companion: https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/msfs-bridge/README.md
+            - Phase-aware EFB, performance, airport guidance and aircraft compatibility
+            - Booking and positioning on supported servers, optional Hoppie messaging
+            - Cabin simulation, interactive debrief and improved flight recovery
+
+            [Release notes](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/UPDATES.md) · [Test coverage and limitations](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/ACARS_RELEASE_AUDIT.md)
           releaseDraft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
 
