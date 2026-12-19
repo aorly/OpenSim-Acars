@@ -53,3 +53,13 @@ test('taxi progress identifies the current segment and next turn and suppresses 
   assert.equal(taxiProgress(parallel,path,[.002,.00001]),null);
   assert.equal(taxiProgress(net,path,[5,5]),null);
 });
+
+test('turn and remaining distances follow the taxi path, including bends',()=>{
+ const path=suggestTaxi(net,false,'G 12','02',null,'A C');
+ const first=taxiProgress(net,path,[.0015,0]),second=taxiProgress(net,path,[.002,0]);
+ assert.ok(Math.abs(second.nextM-111)<2);
+ assert.ok(second.remainingM>900);
+ assert.ok(Math.abs(first.remainingM-second.remainingM-56)<2);
+ assert.equal(taxiProgress(net,path,[NaN,0]),null);
+ assert.equal(taxiProgress(net,{...path,segments:['A']},[.002,0]),null);
+});

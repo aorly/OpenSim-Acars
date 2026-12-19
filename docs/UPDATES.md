@@ -17,7 +17,7 @@ New rule events retain immutable manifest version/hash, original conditions, ava
 
 Validation: 121 Node regression tests, 13 native tests, production worker/build and synthetic browser checks pass. Recovery pending/busy/interrupted/empty states, both themes, compact layout, demo filing/receipt and event seeking were checked. No real flight start, real report filing, simulator controls or Hoppie messages were used.
 
-Hoppie investigation (not implemented): https://www.hoppie.nl/acars/system/tech.html documents randomized 45–75-second polling, 15-second request timeout, callsign locks and store-and-forward delivery. Current app polling, automatic company telex and opaque error handling should be reviewed before expanding CPDLC. Proposed next batch: explicit off/app-receiver/cockpit-owned mode; a durable per-flight inbox/outbox with received/acknowledged status; parsed/referenced CPDLC replies and PDC request review; station/network selection and truthful D-ATIS status. Do not have the app and cockpit both consume one callsign's inbox. No network transmissions are authorized by merely reviewing these suggestions.
+Communications preview · Receiver defaults to Off. Select Cockpit to leave the callsign to another client, or ACARS to poll Hoppie every 45–75 seconds. Use one receiver only. Requests to other stations and CPDLC replies require review and confirmation. Weather buttons explicitly request information. Oceanic requests use free-text telex. No clearance is applied automatically. History stores up to 150 messages per flight scope on this device. Uncertain delivery must be checked before manual resending. Test with simulated traffic before release. See https://www.hoppie.nl/acars/system/tech.html
 
 ## v0.2.11 published — 7 December 2026
 

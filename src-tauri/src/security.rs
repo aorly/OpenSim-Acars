@@ -96,6 +96,10 @@ pub fn approve_airline(base: String) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn airline_base()->Result<String,String>{
+    AIRLINE.lock().map_err(|_|"Airline unavailable.")?.clone().ok_or_else(||"Connect to your airline first.".into())
+}
+
 fn permitted(req: &NativeHttpRequest, base: Option<&str>) -> Result<Url, String> {
     let url = web_url(&req.url)?;
     let airline=base.and_then(|s|Url::parse(s).ok()).is_some_and(|b|{
@@ -106,7 +110,7 @@ fn permitted(req: &NativeHttpRequest, base: Option<&str>) -> Result<Url, String>
         let id=|s:&str|!s.is_empty() && s.len()<=128 && s.bytes().all(|c|c.is_ascii_alphanumeric() || matches!(c,b'-'|b'_'));
         let module=path.strip_prefix(&format!("{base}/")).map(|p|p.split('/').collect::<Vec<_>>()).unwrap_or_default();
         let standard=path.strip_prefix(&format!("{core}/")).map(|p|p.split('/').collect::<Vec<_>>()).unwrap_or_default();
-        matches!((method,module.as_slice()),("GET",["bootstrap"]|["rules"]|["dispatch","active"]|["airac","clearance"]|["stand"])|("POST",["pilot","scenery"]|["flights","start"])) ||
+        matches!((method,module.as_slice()),("GET",["bootstrap"]|["rules"]|["dispatch","active"]|["airac","clearance"]|["stand"]|["booking","options"]|["booking","preview"]|["booking","airports"])|("POST",["pilot","scenery"]|["flights","start"]|["booking","reserve"]|["booking","join"]|["booking","quote"]|["booking","confirm"])) ||
         matches!((method,module.as_slice()),("POST",["flights",p,"position"|"finish"|"cancel"]) if id(p)) ||
         matches!((method,standard.as_slice()),("GET",["user"]|["user","bids"]|["acars"])|("POST",["pireps","prefile"])) ||
         matches!((method,standard.as_slice()),("POST",["pireps",p,"file"]|["pireps",p,"acars","position"])|("PUT",["pireps",p,"cancel"]) if id(p))
@@ -163,7 +167,7 @@ pub async fn http(req: NativeHttpRequest) -> Result<NativeHttpResponse, String> 
     let client = reqwest::Client::builder()
         .user_agent("OpenSim-ACARS")
         .redirect(Policy::none())
-        .timeout(std::time::Duration::from_secs(20))
+        .timeout(std::time::Duration::from_secs(if url.host_str()==Some("www.hoppie.nl"){15}else{20}))
         .build()
         .map_err(|_| "HTTP client unavailable.")?;
     let mut request = client.request(req.method.parse().map_err(|_| "Invalid method.")?, url);
@@ -261,6 +265,25 @@ mod tests {
         assert!(web_url("https://www.jetsgoportugal.pt/explore-preview/report/abc").is_ok());
         assert!(web_url("file:///example").is_err());
         assert!(web_url("https://user@example.com").is_err());
+    }
+    #[test]
+    fn booking_routes_are_exact_and_scoped_to_approved_airline() {
+        let base = Some("https://airline.test/api/v1/acars");
+        for path in ["options", "airports", "preview"] {
+            assert!(permitted(&req(&format!("https://airline.test/api/v1/acars/booking/{path}?q=EDDK&page=1"), "GET"), base).is_ok());
+            assert!(permitted(&req(&format!("https://airline.test/api/v1/acars/booking/{path}"), "POST"), base).is_err());
+        }
+        for path in ["reserve", "join", "quote", "confirm"] {
+            assert!(permitted(&req(&format!("https://airline.test/api/v1/acars/booking/{path}"), "POST"), base).is_ok());
+            assert!(permitted(&req(&format!("https://airline.test/api/v1/acars/booking/{path}"), "GET"), base).is_err());
+        }
+        for url in [
+            "https://airline.test/api/v1/acars/booking/delete",
+            "https://airline.test/api/v1/acars/booking/options/extra",
+            "https://airline.test/api/v1/acars/booking/options/",
+            "https://external.test/api/v1/acars/booking/options",
+            "https://airline.test/api/booking/options",
+        ] { assert!(permitted(&req(url, "GET"), base).is_err(), "{url}"); }
     }
     #[cfg(windows)]
     #[test]

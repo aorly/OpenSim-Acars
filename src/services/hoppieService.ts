@@ -1,3 +1,4 @@
+import {parseInbox} from "./datalink";
 import type { ActiveDispatch, OooiTimes } from "../types/acars";
 
 export interface HoppieMessage {
@@ -18,10 +19,12 @@ async function hoppieCall(params: Record<string, string>): Promise<string> {
     const res = await invoke<{ status: number; body: string }>("native_http_request", {
       req: { url: HOPPIE_URL, method: "POST", headers: {"Content-Type":"application/x-www-form-urlencoded"}, body: qs },
     });
+    if(res.status<200||res.status>=300)throw Error("Hoppie service unavailable.");
     return res.body.trim();
   }
 
-  const res = await fetch(HOPPIE_URL,{method:"POST",body:new URLSearchParams(params),redirect:"error",credentials:"omit"});
+  const res = await fetch(HOPPIE_URL,{method:"POST",body:new URLSearchParams(params),redirect:"error",credentials:"omit",signal:AbortSignal.timeout(15000)});
+  if(!res.ok)throw Error("Hoppie service unavailable.");
   return (await res.text()).trim();
 }
 
@@ -35,15 +38,7 @@ export async function pollHoppieInbox(logon: string, callsign: string): Promise<
     packet: "",
   });
 
-  if (!raw.startsWith("ok")) return [];
-  const matches = Array.from(raw.matchAll(/\{(\S+)\s+(\S+)\s+\{([^}]*)\}\}/g));
-  const now = new Date().toISOString();
-  return matches.map((m) => ({
-    from: m[1],
-    type: m[2],
-    packet: m[3].trim(),
-    receivedAt: now,
-  }));
+  return parseInbox(raw);
 }
 
 export async function sendHoppieMessage(
@@ -53,29 +48,15 @@ export async function sendHoppieMessage(
   type: "telex" | "inforeq" | "cpdlc",
   packet: string,
 ): Promise<string> {
-  return hoppieCall({
+  const result=await hoppieCall({
     logon: logon.trim(),
     from: fromCallsign.trim().toUpperCase(),
     to: toCallsign.trim().toUpperCase(),
     type,
     packet: packet.trim(),
   });
-}
-
-let cpdlcSeq = 1;
-
-export async function sendCpdlcQuickReply(
-  logon: string,
-  callsign: string,
-  atcStation: string,
-  reply: "WILCO" | "ROGER" | "STANDBY" | "UNABLE",
-  incomingPacket?: string,
-): Promise<string> {
-  const refMatch = incomingPacket?.match(/^\/data2\/(\d+)\//i);
-  const refId = refMatch ? refMatch[1] : "";
-  const seq = cpdlcSeq++;
-  const packet = `/data2/${seq}/${refId}/N/${reply}`;
-  return sendHoppieMessage(logon, callsign, atcStation, "cpdlc", packet);
+  if(!/^ok(?:\s|$)/i.test(result)) throw Error("Hoppie declined the request. Check the station and logon.");
+  return result;
 }
 
 export async function requestHoppieDatis(
@@ -96,7 +77,7 @@ export function formatLoadsheetTelex(dispatch: ActiveDispatch): string {
   const ls = dispatch.simbrief.loadsheet;
   const u = (ls?.units ?? "kg").toUpperCase();
   const lines = [
-    `JGO OPS FINAL LOADSHEET ${dispatch.callsign}`,
+    `OPS LOAD SUMMARY ${dispatch.callsign}`,
     `${dispatch.departure.icao}-${dispatch.arrival.icao} ${dispatch.aircraft?.icao ?? ""} ${dispatch.aircraft?.registration ?? ""}`.trim(),
     `RWY ${dispatch.simbrief.departure_rwy ?? "TBD"} SID ${dispatch.simbrief.sid ?? "TBD"} CRZ FL${dispatch.simbrief.cruise_fl ?? "---"} CI ${ls?.cost_index ?? "--"}`,
   ];
@@ -118,8 +99,8 @@ export function formatArrivalGateTelex(
   const rwy = dispatch.simbrief.arrival_rwy ? `EXP RWY ${dispatch.simbrief.arrival_rwy}` : "EXP ARR RWY";
   const qnh = qnhHpa ? `Q${Math.round(qnhHpa)}` : "";
   return [
-    `JGO OPS ARRIVAL GATE ${dispatch.callsign}`,
-    `${dispatch.arrival.icao} ASSIGNED ${standName.toUpperCase()}`,
+    `OPS ARRIVAL ${dispatch.callsign}`,
+    `${dispatch.arrival.icao} STAND ${standName.toUpperCase()}`,
     `${rwy}${qnh ? ` · ${qnh}` : ""}`,
   ].join("\n");
 }
@@ -136,9 +117,9 @@ export function formatDebriefTelex(
     const d = new Date(iso);
     return `${String(d.getUTCHours()).padStart(2, "0")}${String(d.getUTCMinutes()).padStart(2, "0")}Z`;
   };
-  const td = touchdownVs != null ? `${Math.round(touchdownVs)} FPM / ${(touchdownG ?? 1).toFixed(2)}G` : "N/A";
+  const td = touchdownVs != null ? `${Math.round(touchdownVs)} FPM / ${touchdownG==null?"—":touchdownG.toFixed(2)}G` : "N/A";
   return [
-    `JGO OPS FLIGHT COMPLETE ${dispatch.callsign}`,
+    `OPS FLIGHT COMPLETE ${dispatch.callsign}`,
     `OUT ${f(oooi.out_utc)} OFF ${f(oooi.off_utc)} ON ${f(oooi.on_utc)} IN ${f(oooi.in_utc)}`,
     `TOUCHDOWN ${td} · SCORE ${score} PTS`,
   ].join("\n");

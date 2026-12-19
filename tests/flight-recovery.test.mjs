@@ -23,3 +23,12 @@ test('current and saved JetsGo receipts use the React report for the filed PIREP
   }
   assert.equal(debriefLink(session().api_base_url,'report1',result.debrief_url),result.debrief_url);
 });
+
+test("standard filing needs explicit summary mode and can retry local cleanup without resending",async()=>{
+ const storage=store(), s={...session(),summary_only:true}, r={...result,summary_only:true,trace_stored:false};
+ const input={session:s,account:"s",storage,save:async()=>{},send:async()=>r,clear:async()=>{throw Error("storage full")}};
+ await assert.rejects(submitSavedRecording({...input,session:session()}),/not confirmed/);
+ await assert.rejects(submitSavedRecording(input),/storage full/);
+ assert.equal(submissionReceipts(storage,"s")[0].result.trace_stored,false);
+ await submitSavedRecording({...input,send:()=>assert.fail("duplicate"),clear:async()=>{}});
+});

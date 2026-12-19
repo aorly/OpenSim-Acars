@@ -23,7 +23,7 @@ impl ReadOnlyLVars {
     pub fn stale(&self)->bool {self.last_seen.is_some()&&!self.fresh()}
     pub fn fresh(&self)->bool {self.last_seen.is_some_and(|t|t.elapsed()<Duration::from_secs(3))}
     pub fn merge(&self,values:&mut HashMap<String,f64>) {
-        if self.fresh() {for name in &self.names {values.remove(name);}values.extend(self.values.clone());}
+        if self.fresh() {values.extend(self.values.clone());}
     }
     pub fn receive(&mut self,packet:&[u8]) {
         if packet.len()!=56+8*self.names.len() {return;}
@@ -46,7 +46,7 @@ impl ReadOnlyLVars {
         for (i,v) in [(12,REQUEST),(40,1),(44,2),(48,1),(52,schema_hash(&b.names))] {packet[i..i+4].copy_from_slice(&v.to_le_bytes());}
         packet[56..64].copy_from_slice(&0f64.to_le_bytes());packet[64..72].copy_from_slice(&f64::NAN.to_le_bytes());
         b.receive(&packet);assert!(b.fresh());assert_eq!(b.values.get("Present"),Some(&0.));assert!(!b.values.contains_key("Missing"));
-        let mut values=HashMap::from([("Missing".into(),1.),("Other".into(),2.)]);b.merge(&mut values);assert!(!values.contains_key("Missing"));assert_eq!(values.get("Other"),Some(&2.));
+        let mut values=HashMap::from([("Missing".into(),1.),("Other".into(),2.)]);b.merge(&mut values);assert_eq!(values.get("Missing"),Some(&1.));assert_eq!(values.get("Other"),Some(&2.));
         b.last_seen=Some(Instant::now()-Duration::from_secs(4));b.receive(&packet);assert!(!b.fresh());
         let mut fallback=HashMap::from([("Present".into(),1.)]);b.merge(&mut fallback);assert_eq!(fallback.get("Present"),Some(&1.));assert!(!fallback.contains_key("Missing"));
         packet[48..52].copy_from_slice(&2u32.to_le_bytes());packet[52..56].copy_from_slice(&0u32.to_le_bytes());b.receive(&packet);assert!(!b.fresh());

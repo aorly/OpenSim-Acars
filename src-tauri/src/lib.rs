@@ -1,3 +1,4 @@
+mod planning;
 mod datis;
 mod simulator_map;
 mod simulator_ground;
@@ -240,6 +241,7 @@ pub fn run() {
             hide_to_tray,
             force_close_app,
             set_always_on_top,
+            planning::open_planning,
             open_external_url,
             get_sim_snapshot,
             simulator_map::nearby_sim_airports,

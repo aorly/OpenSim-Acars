@@ -260,6 +260,10 @@ mod win_ffi {
         "NavLightSwitch",
         "StrobeLightSwitch",
     ];
+    // Enumerated by MobiFlight. Keep the existing companion packet schema compatible.
+    const A220_EXTRA: &[&str] = &["A22X No PED Lights", "A22X Passenger Oxygen",
+        "A22X Cockpit Door Open", "A22X APU Door", "A22X NLG Door"];
+
 
     #[repr(C)]
     struct SimConnectRecvTitleData {
@@ -299,7 +303,18 @@ mod win_ffi {
     type FnAddToDef = unsafe extern "system" fn(*mut c_void, u32, *const c_char, *const c_char, u32, f32, u32) -> i32;
     type FnRequestData = unsafe extern "system" fn(*mut c_void, u32, u32, u32, u32, u32, u32, u32, u32) -> i32;
     type FnGetNextDispatch = unsafe extern "system" fn(*mut c_void, *mut *mut SimConnectRecv, *mut u32) -> i32;
+    // Independent optional definitions keep the main snapshot ABI unchanged.
+    type RequestNearby = unsafe extern "system" fn(*mut c_void,u32,u32,u32,u32)->i32;
+    const SPAN_ID:u32=17501;
+    const NEARBY_ID:u32=17502;
+    const BY_TYPE:u32=9;
+    const AIRCRAFT:u32=2;
     pub struct DynamicSimConnect {
+        nearby:Option<RequestNearby>,
+        last_scan:Option<std::time::Instant>,
+        contacts:HashMap<u32,([f64;2],std::time::Instant)>,
+        pub span:Option<(f64,std::time::Instant)>,
+
         _lib: &'static Library,
         handle: *mut c_void,
         fn_close: FnClose,
@@ -445,14 +460,29 @@ mod win_ffi {
                     fn_req(handle, TITLE_REQ_ID, TITLE_DEF_ID, SIMCONNECT_OBJECT_ID_USER, SIMCONNECT_PERIOD_SECOND, 0, 0, 0, 0);
                 }
 
+                let add_number=|id,name:&str,unit:&str|{
+                    let name=CString::new(name).unwrap();
+                    let unit=CString::new(unit).unwrap();
+                    fn_add(handle,id,name.as_ptr(),unit.as_ptr(),SIMCONNECT_DATATYPE_FLOAT64,0.,u32::MAX)==0
+                };
+                if add_number(SPAN_ID,"WING SPAN","feet"){
+                    fn_req(handle,SPAN_ID,SPAN_ID,SIMCONNECT_OBJECT_ID_USER,SIMCONNECT_PERIOD_SECOND,0,0,0,0);
+                }
+                let nearby=if add_number(NEARBY_ID,"PLANE LONGITUDE","degrees") &&
+                              add_number(NEARBY_ID,"PLANE LATITUDE","degrees") &&
+                              add_number(NEARBY_ID,"SIM ON GROUND","bool"){
+                    lib.get::<RequestNearby>(b"SimConnect_RequestDataOnSimObjectType").ok().map(|s|*s)
+                }else{None};
                 let read_only=crate::sim::read_only_lvars::ReadOnlyLVars::attach(&lib,handle,SUBSCRIBED_LVARS);
-                let bridge=crate::sim::mobiflight::MobiFlightBridge::attach(&lib,handle,SUBSCRIBED_LVARS);
+                let mobiflight_names = [SUBSCRIBED_LVARS, A220_EXTRA].concat();
+                let bridge=crate::sim::mobiflight::MobiFlightBridge::attach(&lib,handle,&mobiflight_names);
 
                 Ok(Self {
                     _lib: lib,
                     handle,
                     fn_close,
                     fn_get_next,
+                    nearby,last_scan:None,contacts:HashMap::new(),span:None,
                     bridge,read_only,mobiflight_values:HashMap::new(),
                 })
             }
@@ -466,10 +496,24 @@ mod win_ffi {
             LvarDiagnostics {
                 source:if companion_ready {"opensim_read_only"}else if fallback=="ready" {"mobiflight"}else{"none"}.into(),
                 companion_status:if companion_ready {"ready"}else if self.read_only.as_ref().is_some_and(|r|r.stale()) {"stale"}else{"waiting_for_module"}.into(),
-                mobiflight_status:fallback.into(),configured_count:SUBSCRIBED_LVARS.len(),
+                mobiflight_status:fallback.into(),configured_count:SUBSCRIBED_LVARS.len()+if fallback=="ready" {A220_EXTRA.len()} else {0},
             }
         }
 
+        pub fn ground_contacts(&mut self,ground:bool,lon:f64,lat:f64)->Vec<[f64;2]>{
+            if !ground{self.contacts.clear();return Vec::new();}
+            if let Some(request)=self.nearby{
+                if self.last_scan.is_none_or(|t|t.elapsed().as_secs()>=4){
+                    self.last_scan=Some(std::time::Instant::now());
+                    unsafe{request(self.handle,NEARBY_ID,NEARBY_ID,5000,AIRCRAFT);}
+                }
+            }
+            self.contacts.retain(|_,(_,t)|t.elapsed().as_secs()<9);
+            self.contacts.values().filter_map(|(p,_)|{
+                let separation=((p[0]-lon)*lat.to_radians().cos()).hypot(p[1]-lat)*111120.;
+                (5.0..=5500.).contains(&separation).then_some(*p)
+            }).collect()
+        }
         pub fn poll_latest(
             &mut self,
             lvars: &mut HashMap<String, f64>,
@@ -485,10 +529,22 @@ mod win_ffi {
                 while received<10000 && (self.fn_get_next)(self.handle, &mut ptr, &mut size) == 0 && !ptr.is_null() {
                     received+=1;
                     if size<12 {continue;}
-                    if (*ptr).dw_id == SIMCONNECT_RECV_ID_SIMOBJECT_DATA {
+                    if (*ptr).dw_id==BY_TYPE && size>=64 {
+                        let pkt=ptr as *const SimConnectRecvSimobjectData;
+                        if (*pkt).dw_request_id==NEARBY_ID && (*pkt).dw_define_id==NEARBY_ID && (*pkt).dw_define_count==3 {
+                            let id=(*pkt).dw_object_id;
+                            let [lon,lat,ground]=std::ptr::read_unaligned((ptr as *const u8).add(40) as *const [f64;3]);
+                            if ground!=0. && ground.is_finite() && lon.abs()<=180. && lat.abs()<=90. && (self.contacts.len()<256 || self.contacts.contains_key(&id)){
+                                self.contacts.insert(id,([lon,lat],std::time::Instant::now()));
+                            }else{self.contacts.remove(&id);}
+                        }
+                    } else if (*ptr).dw_id == SIMCONNECT_RECV_ID_SIMOBJECT_DATA {
                         if size<40 {continue;}
                         let pkt = ptr as *const SimConnectRecvSimobjectData;
-                        if (*pkt).dw_request_id == REQ_ID && size as usize>=std::mem::size_of::<SimConnectRecvSimobjectData>() {
+                        if (*pkt).dw_request_id==SPAN_ID && (*pkt).dw_define_id==SPAN_ID && size>=48 && (*pkt).dw_define_count==1 {
+                            let metres=std::ptr::read_unaligned((ptr as *const u8).add(40) as *const f64)*0.3048;
+                            self.span=(1.0..=150.).contains(&metres).then(||(metres,std::time::Instant::now()));
+                        } else if (*pkt).dw_request_id == REQ_ID && size as usize>=std::mem::size_of::<SimConnectRecvSimobjectData>() {
                             let d = (*pkt).data;
                             if d.g_force.is_finite() && d.g_force > peak_g {
                                 peak_g = d.g_force;
@@ -513,7 +569,10 @@ mod win_ffi {
                     }
                 }
             }
-            lvars.clone_from(&self.mobiflight_values);
+            lvars.clear();
+            if self.bridge.as_ref().is_some_and(|bridge| bridge.status()=="ready") {
+                lvars.clone_from(&self.mobiflight_values);
+            }
             if let Some(reader)=&self.read_only {reader.merge(lvars);}
             latest.map(|d| (d, peak_g))
         }
@@ -566,6 +625,8 @@ impl SimProvider for SimConnectProvider {
                 match win_ffi::DynamicSimConnect::try_connect() {
                     Ok(sess) => {
                         self.session = Some(sess);
+                        // Also expire sessions which never deliver an initial snapshot.
+                        self.last_data = Some(std::time::Instant::now());
                         self.last.connected = false;
                         self.last.simulator = "msfs2024 (simconnect)".to_string();
                     }
@@ -579,63 +640,21 @@ impl SimProvider for SimConnectProvider {
                 let mut next_title = self.last.aircraft_title.clone();
                 if let Some((d, peak_g)) = sess.poll_latest(&mut self.last.lvars, &mut next_title) {
                     self.last_data=Some(std::time::Instant::now());
-                    let lvar_seatbelt = self
-                        .last
-                        .lvars
-                        .get("S_OH_SIGNS")
-                        .or_else(|| self.last.lvars.get("S_OH_SIGNS_SEATBELT"))
-                        .or_else(|| self.last.lvars.get("INI_SEATBELTS_SWITCH"))
-                        .or_else(|| self.last.lvars.get("A22X Seat Belt Lights"))
-                        .map(|v| *v >= 1.0)
-                        .unwrap_or(false);
-                    let lvar_apu = (self
-                        .last
-                        .lvars
-                        .get("S_OH_ELEC_APU_MASTER")
-                        .map(|v| *v >= 1.0)
-                        .unwrap_or(false)
-                        && self
-                            .last
-                            .lvars
-                            .get("I_OH_ELEC_APU_START_U")
-                            .map(|v| *v >= 1.0)
-                            .unwrap_or(false))
-                        || self
-                            .last
-                            .lvars
-                            .get("INI_APU_MASTER_SWITCH")
-                            .map(|v| *v >= 1.0)
-                            .unwrap_or(false)
-                        || self
-                            .last
-                            .lvars
-                            .get("A22X APU Switch")
-                            .map(|v| *v >= 1.0)
-                            .unwrap_or(false)
-                        || self
-                            .last
-                            .lvars
-                            .get("A32NX_OVHD_APU_MASTER_SW_PB_IS_ON")
-                            .map(|v| *v >= 1.0)
-                            .unwrap_or(false);
-                    let lvar_brake = self
-                        .last
-                        .lvars
-                        .get("S_MIP_PARKING_BRAKE")
-                        .or_else(|| self.last.lvars.get("A22X Parking Brake"))
-                        .map(|v| *v >= 1.0);
-                    let lvar_spoilers_arm = self
-                        .last
-                        .lvars
-                        .get("S_PED_SPOILER_ARM")
-                        .map(|v| *v >= 1.0)
-                        .unwrap_or(false);
-                    let lvar_baro_std = self
-                        .last
-                        .lvars
-                        .get("S_FC_CAPT_EFIS_BARO_STD")
-                        .map(|v| *v >= 1.0)
-                        .unwrap_or(false);
+                    // Do not combine cached switches from unrelated aircraft.
+                    let title=next_title.to_ascii_lowercase();
+                    let fenix=title.contains("fenix")||title.contains("fnx");
+                    let synaptic=title.contains("a220")||title.contains("a22x")||title.contains("synaptic");
+                    let ini=title.contains("inibuilds")||title.contains("a350")||title.contains("a300")||title.contains("a310");
+                    let fbw=title.contains("flybywire")||title.contains("a32nx")||title.contains("fbw");
+                    let read=|name:&str|self.last.lvars.get(name).filter(|v|v.is_finite()).map(|v|*v>=1.);
+                    let on=|name:&str|read(name)==Some(true);
+                    let lvar_apu=(fenix && on("S_OH_ELEC_APU_MASTER") && on("I_OH_ELEC_APU_START_U"))
+                        || (ini && on("INI_APU_MASTER_SWITCH"))
+                        || (synaptic && on("A22X APU Switch"))
+                        || (fbw && on("A32NX_OVHD_APU_MASTER_SW_PB_IS_ON"));
+                    let lvar_brake=if fenix{read("S_MIP_PARKING_BRAKE")}else if synaptic{read("A22X Parking Brake")}else{None};
+                    let lvar_spoilers_arm=fenix && on("S_PED_SPOILER_ARM");
+                    let lvar_baro_std=fenix && on("S_FC_CAPT_EFIS_BARO_STD");
                     self.last = SimSnapshot {
                         connected: true,
                         simulator: "msfs2024 (simconnect)".to_string(),
@@ -673,7 +692,7 @@ impl SimProvider for SimConnectProvider {
                             None
                         },
                         landing_lights_on: d.landing_lights_on > 0.5,
-                        seatbelts_on: d.seatbelts_on > 0.5 || lvar_seatbelt,
+                        seatbelts_on: d.seatbelts_on > 0.5,
                         apu_on: d.apu_on > 0.5 || lvar_apu,
                         autopilot_on: d.autopilot_on > 0.5,
                         battery_on: d.battery_on > 0.5,
@@ -711,6 +730,8 @@ impl SimProvider for SimConnectProvider {
                         reverser1_engaged: Some(d.rev1_engaged>0.5),reverser2_engaged: Some(d.rev2_engaged>0.5),
                         lvar_status: sess.lvar_status(),
                         lvar_diagnostics: Some(sess.lvar_diagnostics()),
+                        wingspan_m:sess.span.filter(|(_,t)|t.elapsed().as_secs()<4).map(|(m,_)|m),
+                        ground_contacts:sess.ground_contacts(d.on_ground>0.5,d.lon,d.lat),
                         lvars: self.last.lvars.clone(),
                     };
                 }

@@ -1,0 +1,19 @@
+.radio-page{display:flex;flex-direction:column;gap:12px;padding:18px 22px;overflow:auto;min-height:0;height:100%;max-width:980px;width:100%;margin:auto;color:inherit}
+.radio-page>*{flex-shrink:0}.radio-page header,.radio-page nav,.radio-tools,.radio-fields{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.radio-page header{justify-content:space-between}.radio-page h2,.radio-page p{margin:0}
+.radio-page article,.radio-editor,.radio-review{border-radius:16px;background:var(--pilot-surface);padding:16px;box-shadow:inset 0 0 0 1000px #8294c017;overflow-wrap:anywhere}
+.radio-page article{width:min(85%,650px)}.radio-page .outbound{align-self:flex-end;background:#230c93;color:white}
+.radio-page label{display:grid;gap:5px;font-size:12px}.radio-fields label{flex:1;min-width:120px}
+.radio-page button,.radio-page input,.radio-page select,.radio-page textarea{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:#8194c324;color:inherit;min-height:40px}
+.radio-page button{cursor:pointer;font-weight:600}.radio-page button:disabled{opacity:.5;cursor:default}.radio-page button[aria-pressed=true],.radio-page .radio-send{background:#ffbf46;color:#172a42}
+.radio-page button:hover:not(:disabled){filter:brightness(.92)}.radio-page pre{font:500 14px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}
+.radio-page .radio-review{background:#172a42;color:white;order:0}.radio-review button{margin-right:8px}.radio-page select option{background:var(--pilot-surface);color:inherit}
+.radio-editor{display:grid;gap:14px}.radio-page .radio-tools{margin:8px 0}.radio-page [role=status]:empty{display:none}
+.radio-alert{position:absolute;z-index:9;right:14px;top:10px;background:#ffbf46;color:#172a42;padding:10px 15px;border:0;border-radius:12px;cursor:pointer}
+
+.efb-stage:has(.radio-alert){position:relative}
+.radio-page .radio-review{position:sticky;top:0;z-index:2;max-height:70%;overflow:auto}
+@media(max-width:959px),(max-height:589px){
+.app-shell .efb-root .efb-dock{display:flex;flex-direction:row;overflow-x:auto;overflow-y:hidden;justify-content:flex-start}
+.app-shell .efb-root .efb-dock-btn{flex:1 0 75px;min-width:0}
+}

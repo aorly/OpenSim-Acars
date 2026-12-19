@@ -20,7 +20,9 @@ async function writeFlightSnapshot(session: PersistedFlightSession): Promise<voi
     localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
   } catch (error) {
     if(!isTauri())throw error;
-    // Native journal is already durable; browser storage is only a fallback.
+    // A stale browser mirror could resurrect an earlier flight and exhaust receipt space.
+    // Only retire that mirror after the native write above has succeeded.
+    try{localStorage.removeItem(STORAGE_KEY)}catch{/* Native journal is already durable. */}
   }
 }
 
@@ -45,8 +47,12 @@ export async function loadInterruptedFlight(): Promise<PersistedFlightSession | 
   return null;
 }
 
-export async function clearFlightJournal(): Promise<void> {
-  await journalQueue.catch(()=>{});
+export function clearFlightJournal(): Promise<void> {
+  const clean=journalQueue.catch(()=>{}).then(removeCheckpoint);
+  journalQueue=clean;
+  return clean;
+}
+async function removeCheckpoint():Promise<void>{
   if (isTauri()) {
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("journal_clear");

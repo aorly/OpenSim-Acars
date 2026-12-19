@@ -1,3 +1,4 @@
+import { version as clientVersion } from "../../package.json";
 import type {
   ActiveDispatch,
   BootstrapResponse,
@@ -15,6 +16,29 @@ export interface ClearanceNav {
   stars?: {name:string;runway_name?:string|null}[];
   approaches?: {type:string;arinc_name:string|null;runway_name?:string|null}[];
   fixes?: {ident:string;kind:string;region:string;lat:number;lon:number}[];
+}
+export type BookingMode = "schedule" | "free" | "missions" | "journeys";
+export interface BookingOptions {
+  station: string;
+  capabilities: Record<BookingMode | "jumpseat" | "transfer", boolean>;
+  aircraft: { id: number; registration: string; type: string; station: string; reason: string | null; transfer_reason?: string | null }[];
+  items: { id: string; title: string; departure: string; arrival: string; minutes: number | null; reason: string | null; aircraft_ids: number[]; detail: string; time_points?:number|null; bonus_points?:number|null; joined?: boolean; legs?: { departure: string; arrival: string; minutes?:number|null; completed: boolean }[] }[];
+  has_more: boolean;
+}
+export interface BookingReserveRequest {
+  mode: BookingMode; id: string; aircraft_id: number; request_key: string;
+  dpt_airport_id?: string; arr_airport_id?: string; alt_airport_id?: string;
+  flight_type?: "C" | "H" | "K" | "P"; route?: string;
+}
+export interface BookingQuote { quote_id: string; kind: "jumpseat" | "transfer"; origin: string; destination: string; price: string; points: number; expires_at: string }
+export interface BookingApi {
+  bookingPreview?(airports:string,photo:string):Promise<import("./trip6").Preview>;
+  bookingOptions(params: { mode: BookingMode; departure: string; minutes: number; allowance: number; q: string; aircraft: string; include_unavailable: boolean; page: number }): Promise<BookingOptions>;
+  bookingAirports(q: string): Promise<{ results: { id: string; text: string }[] }>;
+  bookingReserve(request: BookingReserveRequest): Promise<{ flight_id: string; bid_id: number }>;
+  bookingJoin(id: string): Promise<{ joined: true }>;
+  bookingQuote(request: { kind: "jumpseat" | "transfer"; destination: string; aircraft_id?: number }): Promise<BookingQuote>;
+  bookingConfirm(request: { kind: "jumpseat" | "transfer"; quote_id: string }): Promise<{ confirmed: true }>;
 }
 export interface BackendAdapter {
   networkIds?():Promise<{vatsim_id?:string;ivao_id?:string}>;
@@ -75,6 +99,7 @@ export class JgoApiAdapter implements BackendAdapter {
   private readonly phpvmsApiBase: string;
   private readonly siteBase: string;
   private useLegacyPhpVms = false;
+  get supportsSafeRetry() { return !this.useLegacyPhpVms; }
 
   constructor(
     baseUrl: string,
@@ -144,6 +169,23 @@ export class JgoApiAdapter implements BackendAdapter {
     return { status, data: (rawText ? JSON.parse(rawText) : {}) as T };
   }
 
+  async bookingOptions(params: Parameters<BookingApi["bookingOptions"]>[0]): Promise<BookingOptions> {
+    const query = new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value === true ? 1 : value === false ? 0 : value)]));
+    return (await this.rawRequest<BookingOptions>(`${this.acarsBase}/booking/options?${query}`)).data;
+  }
+  async bookingPreview(airports:string,photo:string){
+    const query=new URLSearchParams({airports,photo});
+    return (await this.rawRequest<import("./trip6").Preview>(this.acarsBase+"/booking/preview?"+query)).data;
+  }
+  async bookingAirports(q: string) { return (await this.rawRequest<Awaited<ReturnType<BookingApi["bookingAirports"]>>>(`${this.acarsBase}/booking/airports?q=${encodeURIComponent(q)}`)).data; }
+  private async bookingPost<T>(path: string, body: unknown): Promise<T> {
+    return (await this.rawRequest<T>(`${this.acarsBase}/booking/${path}`, { method: "POST", body: JSON.stringify(body) })).data;
+  }
+  async bookingReserve(request: BookingReserveRequest) { return this.bookingPost<Awaited<ReturnType<BookingApi["bookingReserve"]>>>("reserve", request); }
+  async bookingJoin(id: string) { return this.bookingPost<{ joined: true }>("join", { id }); }
+  async bookingQuote(request: Parameters<BookingApi["bookingQuote"]>[0]) { return this.bookingPost<BookingQuote>("quote", request); }
+  async bookingConfirm(request: Parameters<BookingApi["bookingConfirm"]>[0]) { return this.bookingPost<{ confirmed: true }>("confirm", request); }
+
   async networkIds(){
     const {data}=await this.rawRequest<{data:{vatsim_id?:string;ivao_id?:string}}>(this.phpvmsApiBase+'/user');
     return {vatsim_id:data.data.vatsim_id,ivao_id:data.data.ivao_id};
@@ -153,7 +195,7 @@ export class JgoApiAdapter implements BackendAdapter {
     try {
       const { data } = await this.rawRequest<BootstrapResponse>(`${this.acarsBase}/bootstrap`, {
         headers: {
-          "X-ACARS-Version": "0.3.1",
+          "X-ACARS-Version": clientVersion,
           "X-ACARS-Platform": "windows-x64",
         },
       });
@@ -185,7 +227,7 @@ export class JgoApiAdapter implements BackendAdapter {
             avatar_url: u.avatar ?? null,
           },
           rules: { version: DEFAULT_FALLBACK_RULES.version, hash: "sha256:fallback" },
-          airac: { cycle: "2612", pack_url: null, pack_sha256: null, pack_size_bytes: 0 },
+          airac: { cycle: "Unknown", pack_url: null, pack_sha256: null, pack_size_bytes: 0 },
           basemap: { version: "local", pmtiles_url: null, pmtiles_sha256: null },
           features: {
             discord_rpc_enabled: true,
@@ -377,7 +419,7 @@ export class JgoApiAdapter implements BackendAdapter {
     if (this.useLegacyPhpVms) {
       const summary = (payload.summary as Record<string, number>) ?? {};
       const landing = (payload.landing_metrics as Record<string, number>) ?? {};
-      await this.rawRequest(`${this.phpvmsApiBase}/pireps/${encodeURIComponent(pirepId)}/file`, {
+      const {data:response}=await this.rawRequest<{data?:{id:string;state:number;score?:number}}>(`${this.phpvmsApiBase}/pireps/${encodeURIComponent(pirepId)}/file`, {
         method: "POST",
         body: JSON.stringify({
           flight_time: Math.round((summary.flight_time_sec ?? 0) / 60),
@@ -386,10 +428,14 @@ export class JgoApiAdapter implements BackendAdapter {
           landing_rate: landing.touchdown_vs_fpm ?? null,
         }),
       });
+      const filed=response?.data;
+      if(!filed||filed.id!==pirepId||![1,2,6].includes(Number(filed.state)))
+        throw Error("The standard phpVMS response did not confirm filing. Check the logbook before retrying.");
       return {
         pirep_id: pirepId,
-        state: 1,
-        score: 100,
+        state: Number(filed.state),
+        score: typeof filed.score==="number"?filed.score:null,
+        summary_only:true,
         trace_stored: false,
         debrief_url: `${this.siteBase}/pireps/${pirepId}`,
       };
@@ -547,7 +593,7 @@ export class DemoApiAdapter implements BackendAdapter {
   }
 
   async startFlight() {
-    return { pirep_id: "demo-pirep-1084" };
+    return { pirep_id: "demo-"+crypto.randomUUID() };
   }
 
   async sendPosition() {
@@ -565,7 +611,7 @@ export class DemoApiAdapter implements BackendAdapter {
       state: 1,
       score,
       trace_stored: true,
-      debrief_url: "https://jetsgo.pt/pireps/demo-pirep-1084",
+      debrief_url: "",
     };
   }
 

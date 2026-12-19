@@ -106,3 +106,43 @@ test('compatibility includes approach systems and does not hide a missing barome
  const received=describeAircraftCompatibility(normalizeAircraftSnapshot(known({lvars:{S_FC_CAPT_EFIS_BARO_STD:0,S_PED_SPOILER_ARM:0}})));
  assert.equal(received.rows.find(r=>r.id==='baro_std').available,true);assert.equal(received.rows.find(r=>r.id==='baro_std').value,false);assert.equal(received.receivedLvars,2);
 });
+
+test('A220 sign uses explicit selector positions and the simulator indication in automatic mode',()=>{
+  for(const [selector,standard,expected,source] of [[0,true,false,'aircraft_lvar'],[2,false,true,'aircraft_lvar'],[1,false,false,'simulator'],[undefined,true,true,'simulator'],[undefined,undefined,undefined,'unavailable']]){
+    const s=normalizeAircraftSnapshot({...raw,aircraft_title:'Synaptic A220',seatbelts_on:standard,lvars:{'A22X Seat Belt Lights':selector,'A22X APU Door':0}});
+    assert.equal(s.seatbelts_on,expected);assert.equal(s.metric_sources.seatbelts_on,source);assert.equal(s.lvars['A22X APU Door'],0);
+  }
+});
+test('recorder writes turbulence after warmup and excludes paused readings',()=>{
+  const e=engine(), s=normalizeAircraftSnapshot(raw);
+  for(let i=0;i<6;i++)e.tick({...s,g_force:i===3?1.4:1,is_paused:i===5},time+i*250);
+  const index=TRACE_COLUMNS.indexOf('turbulence_active');
+  assert.deepEqual(e.approachTrace.samples.map(row=>row[index]),[null,null,null,1,1,null]);
+});
+
+test('live profile aliases select the configured aircraft and ignore unrelated variables',()=>{
+ for(const [title,profile] of [['FNX_320_CFM','fenix_a320'],['FBW A32NX','flybywire_a320n'],['iniBuilds A350-900','inibuilds_a350'],['PMDG B738','pmdg_737_msfs'],['PMDG B77W','pmdg_777_msfs'],['Synaptic BCS3','synaptic_a220']]){
+   const s=normalizeAircraftSnapshot({...raw,aircraft_title:title,lvars:{'A22X NLG Door':0,A32NX_AIRLINER_VR_SPEED:139}});
+   const m=describeAircraftCompatibility(s);
+   assert.equal(m.profile.meta.id,profile);
+   assert.equal(s.lvars['A22X NLG Door'],profile==='synaptic_a220'?0:undefined);
+   if(profile==='flybywire_a320n')assert.equal(m.signals.find(x=>x.name==='A32NX_AIRLINER_VR_SPEED').value,139);
+ }
+});
+test('unavailable simulator readings stay unavailable and stale values are hidden',()=>{
+ const s=normalizeAircraftSnapshot({...raw,metric_availability:{gear_down:false},aircraft_title:'Synaptic A220',lvars:{'A22X NLG Door':0}});
+ assert.equal(s.metric_availability.gear_down,false);
+ assert.equal(describeAircraftCompatibility(s).signals.find(x=>x.name==='A22X NLG Door').value,0);
+ assert.ok(describeAircraftCompatibility({...s,connected:false}).signals.every(x=>x.value===null));
+});
+
+test("unobserved systems and derived values cannot trigger penalties",()=>{
+ for(const metric of ["seatbelts_on","autopilot_on","turbulence_active","tailstrike","abs_bank_deg","touchdown_vs_fpm"]){
+   const r={...rule,condition:{all:[{metric,op:"eq",value:metric==="abs_bank_deg"||metric==="touchdown_vs_fpm"?0:false}]}};
+   const e=engine([r]);
+   assert.equal(e.tick({...raw,metric_availability:{bank_deg:false,pitch_deg:false}},time).newEvents.length,0,metric);
+ }
+ const e=engine();
+ e.tick({...raw,altitude_agl_ft:850,metric_availability:{vs_fpm:false}},time);
+ assert.equal(e.landingMetrics.stabilized_1000ft,null);
+});

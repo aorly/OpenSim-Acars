@@ -43,4 +43,8 @@ export function checklistReading(item:ChecklistItem,sim:SimSnapshot,isDemo=false
  const actual=(sim as unknown as Record<string,unknown>)[metric];if(typeof actual!==typeof value)return null;
  return actual===value;
 }
+export function checklistStatus(reading:boolean|null,manual?:boolean){
+ const conflict=manual===true && reading===false;
+ return {conflict,done:!conflict && (manual ?? reading===true)};
+}
 export function checklistScope(flightId:string|undefined,bidId:number|undefined,registration:string|undefined,type:string,title:string,simulator:string):string{return JSON.stringify([flightId??'no-flight',bidId??null,registration??'',type,title,simulator]);}

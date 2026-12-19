@@ -1,0 +1,95 @@
+/* Shared EFB controls. Night mode leaves pilot and airline preferences intact. */
+:root[data-theme=dark][data-night] {
+  --pilot-canvas:#070612;--pilot-surface:#121023;--pilot-surface-subtle:#201b35;
+  --pilot-ink:#e7dfeb;--pilot-ink-muted:#b1a9c2;--pilot-selected:#332858;
+  --pilot-selected-ink:#e9defe;--pilot-primary:#ffc065;--pilot-focus:#ffc065;
+  --dark-ultramarine:#241269;
+}
+:root[data-night] body::after {
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:2147483646;background:rgba(9,4,14,.2);
+}
+.app-shell .deck-night[aria-pressed=true] {background:var(--pilot-selected);color:var(--sunflower-gold)}
+.app-shell .deck-root {min-width:0}
+.deck-work {flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
+.app-shell .deck-work :is(h1,h2,h3) {text-wrap:balance;letter-spacing:-.026em}
+.app-shell :is(.deck-work,.local-replay,.settings-content) :is(button,input,select,textarea):focus-visible,
+.deck-root .efb-dock button:focus-visible {outline:2px solid var(--pilot-focus);outline-offset:-3px}
+.app-shell .deck-root .efb-dock .efb-dock-btn {display:flex;align-items:center;font-size:13px;font-weight:550;line-height:1.15;position:relative;
+  border-radius:12px;min-width:0;background:transparent;color:var(--pilot-ink-muted);border:0}
+.app-shell .deck-root .efb-dock .efb-dock-btn:hover {background:var(--pilot-surface-subtle);color:var(--pilot-ink)}
+.app-shell .deck-root .efb-dock .efb-dock-btn.active {background:var(--dark-ultramarine);color:#fff;font-weight:650}
+.app-shell .deck-root .efb-dock .efb-dock-btn.active svg {color:var(--sunflower-gold)}
+.deck-root .efb-dock-btn svg {flex:none;stroke-width:1.8}
+.deck-root .has-unread::after {position:absolute;content:"";right:5px;top:6px;padding:3px;border-radius:50%;background:var(--watermelon)}
+.app-shell .deck-root .efb-dock .deck-fold {display:none}
+.app-shell .deck-root .efb-dock {background:var(--pilot-surface);scrollbar-width:thin;justify-content:flex-start;overscroll-behavior:contain}
+@media(min-width:960px) and (orientation:landscape) {
+ .app-shell.tablet-mode .deck-root {flex-direction:row}
+ .app-shell .deck-root .efb-dock {order:-1;flex:0 0 146px;flex-direction:column;align-items:stretch;margin:6px 0 10px 10px;border-radius:19px;
+  padding:7px;gap:3px;overflow-x:hidden;overflow-y:auto}
+ .app-shell .deck-root[data-folded=true] .efb-dock {flex-basis:60px}
+ .app-shell .deck-root .efb-dock .efb-dock-btn {flex:0 0 clamp(40px,6.65vh,52px);min-height:40px;width:100%;flex-direction:row;gap:10px;padding:0 11px;justify-content:flex-start}
+ .app-shell .deck-root .efb-dock .deck-fold {display:flex;color:var(--pilot-ink-muted);font-size:12px}
+ .app-shell .deck-root[data-folded=true] .efb-dock-btn span {display:none}
+ .app-shell .deck-root[data-folded=true] .efb-dock .efb-dock-btn {padding:0;justify-content:center}
+ .app-shell .deck-root .efb-dock .efb-dock-btn:last-child {margin-top:auto}
+}
+@media(max-width:959px),(orientation:portrait) {
+ .app-shell.tablet-mode .deck-root {flex-direction:column}
+ .app-shell.tablet-mode .deck-root .efb-dock {flex:0 0 59px;flex-direction:row;order:1;margin:0;padding:4px 6px;gap:3px;overflow-x:auto;overflow-y:hidden;border-radius:0}
+ .app-shell.tablet-mode .deck-root .efb-dock .efb-dock-btn {flex:1 0 68px;min-height:46px;flex-direction:column;padding:4px 2px;gap:4px;font-size:11px;justify-content:center}
+ .deck-root .efb-dock .efb-dock-btn span {display:block;white-space:nowrap}
+}
+.app-shell .deck-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:none;margin:0 14px 8px;padding:6px 8px 6px 16px;
+  border-radius:16px;background:var(--pilot-surface);color:var(--pilot-ink);font-size:13px}
+.deck-phase {display:flex;align-items:center;gap:12px;margin-right:auto;font-variant-numeric:tabular-nums}
+.deck-phase strong {text-transform:capitalize}
+.deck-phase span {color:var(--pilot-ink-muted);font-size:12px}
+.app-shell .deck-actions button {display:inline-flex;flex:0 0 auto;gap:7px;align-items:center;justify-content:center;border:none;border-radius:11px;min-height:38px;
+  font-weight:600;line-height:1.15;font-size:13px;padding:6px 14px;color:var(--pilot-ink);background:var(--pilot-surface-subtle)}
+.app-shell .deck-actions button:hover {background:var(--pilot-selected);color:var(--pilot-selected-ink)}
+.app-shell .deck-actions button.efb-report-submit {background:var(--sunflower-gold);color:#211537}
+.app-shell .deck-actions button.efb-report-submit:hover {background:#ffd47e}
+.app-shell .deck-actions button:disabled {opacity:.65}
+@media(max-width:830px){.deck-phase span{display:none}.app-shell .deck-actions{margin:0;padding:4px 8px;border-radius:0;gap:5px}.app-shell .deck-actions button{padding-inline:10px}}
+@media(max-width:560px){.deck-phase{display:none}.app-shell .deck-actions button{flex:1;font-size:12px;padding-inline:5px}.deck-actions button svg{display:none}}
+@media(prefers-reduced-motion:no-preference){
+ .deck-root .efb-dock-btn,.deck-actions button {transition:background-color .16s ease,color .16s ease}
+ .deck-work .efb-stage:not([data-page="map"])> :is(div,main,section):not(.radio-alert){animation:deck-enter .18s ease-out}
+ .deck-phase strong {animation:deck-enter .22s ease-out}
+ @keyframes deck-enter{from{opacity:.55;translate:0 3px}to{opacity:1;translate:0 0}}
+}
+@media(prefers-reduced-motion:reduce){.app-shell :is(.efb-dock-btn,.btn,.deck-actions button){transition:none}}
+
+.app-shell .deck-root .deck-cancel {background:transparent;color:var(--pilot-danger-ink)}
+.app-shell .deck-root .deck-cancel:hover {background:var(--pilot-surface)}
+.deck-times {display:grid;grid-template-columns:1.55fr repeat(4,1fr);align-items:center;padding:12px 18px;gap:8px;background:var(--pilot-surface);border-radius:var(--panel-radius)}
+.deck-times>div,.deck-times button {display:grid;gap:5px;text-align:left;color:var(--pilot-ink);font-size:14px}
+.deck-times button {border:0;background:transparent;padding:8px 10px;border-radius:12px;min-height:44px}
+.deck-times button:not(:disabled):hover {background:var(--pilot-selected)}
+.deck-times button:disabled {opacity:1;cursor:default}
+.deck-times small,.deck-times span {font-size:12px;color:var(--pilot-ink-muted)}
+.deck-times b {font-weight:600;font-size:16px;font-variant-numeric:tabular-nums}
+.deck-times .recorded:not(:disabled) b {color:var(--pilot-primary)}
+.db8 button:disabled {cursor:default;opacity:.65}
+@media(max-width:850px){.deck-times {grid-template-columns:repeat(4,1fr);padding:10px}.deck-times>div {grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}}
+@media(max-width:510px){.deck-times{grid-template-columns:1fr 1fr}}
+
+@media(min-width:960px) and (max-height:745px) {
+ .app-shell.tablet-mode .deck-work .efb-stage .efb-summary:has(.tracking-overview) {padding:8px 16px;gap:10px}
+ .app-shell .deck-work .tracking-overview>.efb-card {padding:11px 16px;gap:7px}
+ .app-shell .deck-work .tracking-overview>.efb-route-card {padding:16px 21px}
+ .app-shell .deck-work .efb-live-readings {padding:10px 16px}
+ .app-shell .deck-work .deck-times {padding:5px 16px}
+ .deck-times button {padding-block:5px}
+}
+@media(min-width:740px) and (max-width:959px) and (orientation:landscape) {
+ .app-shell .deck-work .tracking-overview {grid-template-columns:minmax(0,1.3fr) minmax(265px,1fr);gap:8px}
+ .app-shell .deck-work .tracking-overview>.efb-card {grid-column:2;grid-row:auto;padding:8px 12px;gap:5px}
+ .app-shell .deck-work .tracking-overview>.efb-route-card {grid-column:1;grid-row:1/3;padding:12px}
+ .app-shell.tablet-mode .deck-work .efb-stage .efb-summary:has(.tracking-overview){padding:6px 12px;gap:8px}
+ .app-shell .deck-work .efb-live-readings {padding:7px 12px;gap:10px}
+ .app-shell .deck-work .deck-times {padding:4px 10px;display:flex;justify-content:space-between}
+ .app-shell .deck-work .deck-times>div {display:grid;max-width:140px}
+ .deck-times button {padding-block:3px}
+}

@@ -222,6 +222,8 @@ export interface ActiveDispatch {
 }
 
 export interface SimSnapshot {
+  wingspan_m?: number;
+  ground_contacts?: [number,number][];
   connected: boolean;
   simulator: string;
   aircraft_title?: string;
@@ -381,6 +383,9 @@ export interface LandingMetrics {
 
 export type TraceSample = Array<number | null>;
 export interface RecordingCheckpoint {
+  missedAt?:number[];
+  approachStarts?:number[];
+  cabin?:import("../engine/flightEngine").CabinRecord;
   schema: 2;
   departure: PhaseTraceSegment;
   approach_landing: PhaseTraceSegment;
@@ -409,12 +414,15 @@ export interface SceneryScanResult {
 export interface FlightFinishResponse {
   pirep_id: string;
   state: number;
-  score: number;
+  score: number|null;
   trace_stored: boolean;
+  summary_only?:boolean;
+  recording_counts?: Record<'departure'|'approach_landing'|'whole_flight'|'lvar_events',number>|null;
   debrief_url: string;
 }
 
 export interface PersistedFlightSession {
+  summary_only?:boolean;
   pirep_id: string;
   dispatch: ActiveDispatch;
   phase: FlightPhase;
@@ -432,5 +440,5 @@ export interface PersistedFlightSession {
   pilot_id?: string | number;
   demo?: boolean;
   saved_at?: string;
-  submission?: {attempts: number; last_attempt_at: string; last_error?: string};
+  submission?: {attempts: number; last_attempt_at: string; last_error?: string; retryable?: boolean};
 }

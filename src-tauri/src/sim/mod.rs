@@ -91,6 +91,10 @@ pub struct SimSnapshot {
     pub lvar_status: String,
     #[serde(default)]
     pub lvar_diagnostics: Option<LvarDiagnostics>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub wingspan_m: Option<f64>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub ground_contacts: Vec<[f64;2]>,
     pub lvars: HashMap<String, f64>,
 }
 
@@ -160,7 +164,7 @@ impl Default for SimSnapshot {
             reverser1_engaged: None,
             reverser2_engaged: None,
             lvar_status: String::from("unavailable"),
-            lvar_diagnostics: None,
+            lvar_diagnostics: None, wingspan_m:None, ground_contacts:Vec::new(),
             lvars: HashMap::new(),
         }
     }

@@ -1,3 +1,6 @@
+import {NightSwitch,useDisplayMode} from "./components/DisplayMode";
+import {archiveRecording,archiveIndex,localReplay,type ArchiveEntry} from "./services/recordingArchive";
+import {retryDelay} from "./services/flightRecovery";
 import {LocalDatabaseSettings} from "./components/LocalDatabaseSettings";
 import {useClearanceSync} from './services/clearanceSync';
 import {detectAtisNetwork,type AtisReport} from './services/networkAtis';
@@ -47,22 +50,14 @@ import { SettingsWorkspace } from "./components/SettingsWorkspace";
 import { AircraftCompatibilityPanel } from "./components/AircraftCompatibilityPanel";
 import { TabletEfbView } from "./components/TabletEfbView";
 import { loadCachedAiracPack, syncAiracPackIfNeeded, type AiracAirport } from "./engine/airacCache";
-import { AircraftActionMonitor, normalizeAircraftSnapshot } from "./engine/aircraftProfiles";
+import { AircraftActionMonitor, matchAircraftProfile, normalizeAircraftSnapshot } from "./engine/aircraftProfiles";
 import { CabinAudioEngine } from "./engine/cabinAudio";
 import { FlightEngine, haversineNm } from "./engine/flightEngine";
 import { clearFlightJournal, loadInterruptedFlight, saveFlightSnapshot } from "./engine/journal";
 import { evaluatePreflightChecks } from "./engine/preflightChecks";
 import { DemoApiAdapter, JgoApiAdapter, type BackendAdapter } from "./services/acarsApi";
-import {
-  formatArrivalGateTelex,
-  formatDebriefTelex,
-  formatLoadsheetTelex,
-  pollHoppieInbox,
-  requestHoppieDatis,
-  sendCpdlcQuickReply,
-  sendHoppieMessage,
-  type HoppieMessage,
-} from "./services/hoppieService";
+import {useRadio} from "./components/useRadio";
+import {requestHoppieDatis} from "./services/hoppieService";
 import { fetchMetars, parseMetarQnhHpa, type MetarEntry } from "./services/metarService";
 import { detectOnlineNetwork, type OnlineNetwork } from "./services/networkService";
 import {useSoftwareUpdates,SoftwareUpdateBanner,SoftwareUpdatePreferences} from "./components/SoftwareUpdates";
@@ -161,7 +156,9 @@ export function App() {
   const [initialPreferences]=useState(()=>{try{return loadPreferences(localStorage);}catch{return {...defaultPreferences};}});
   const [initialConnection]=useState(()=>{try{return loadConnection(localStorage,brand.defaultApiBaseUrl,initialPreferences.rememberKey);}catch{return {apiBaseUrl:brand.defaultApiBaseUrl,apiKey:"",rememberKey:initialPreferences.rememberKey};}});
   const [preferencesError,setPreferencesError]=useState<string|null>(null);
-  const [theme,setTheme]=useState(initialPreferences.theme);
+  const [regularTheme,setTheme]=useState(initialPreferences.theme);
+  const display=useDisplayMode(regularTheme);
+  const theme=display.theme;
   const [apiBaseUrl,setApiBaseUrl]=useState(initialConnection.apiBaseUrl);
   const [apiKey,setApiKey]=useState(initialConnection.apiKey);
   const [rememberKey,setRememberKey]=useState(initialPreferences.rememberKey);
@@ -193,7 +190,12 @@ export function App() {
   const [activePirepId, setActivePirepId] = useState<string | null>(null);
   const [submissionState, setSubmissionState] = useState<"idle" | "submitting" | "failed">("idle");
   const [finishResult, setFinishResult] = useState<FlightFinishResponse | null>(null);
+  const [archive,setArchive]=useState<string[]>([]);
+  const [archiveReplay,setArchiveReplay]=useState<{account:string;entry:ArchiveEntry}|null>(null);
+  const [archiveWarning,setArchiveWarning]=useState("");
   const [showReplay,setShowReplay]=useState(false);
+  const [replayAt,setReplayAt]=useState<number>();
+  useEffect(()=>{if(!showReplay)setReplayAt(undefined)},[showReplay]);
   const [revision,setRevision]=useState<{base:ActiveDispatch;incoming:ActiveDispatch}|null>(null);
   const [showRevision,setShowRevision]=useState(false);
   const dismissedRevisionRef=useRef<string|null>(null);
@@ -236,7 +238,6 @@ export function App() {
   useEffect(()=>{
     if(vaultReady && !rememberKey && "__TAURI_INTERNALS__" in window)void import("@tauri-apps/api/core").then(({invoke})=>invoke("secret_write",{name:"airline",value:""})).catch(()=>setPreferencesError("Could not forget the saved airline key."));
   },[rememberKey,vaultReady]);
-  const [hoppieMessages, setHoppieMessages] = useState<HoppieMessage[]>([]);
 
   const [airacAirports, setAiracAirports] = useState<AiracAirport[]>(
     () => loadCachedAiracPack(initialConnection.apiBaseUrl)?.airports ?? [],
@@ -277,17 +278,12 @@ export function App() {
   const audioRef = useRef<CabinAudioEngine>(new CabinAudioEngine());
   const demoStepRef = useRef(0);
   const lastPingMsRef = useRef(0);
-  const arrivalGateSentRef = useRef(false);
-  const debriefTelexSentRef = useRef(false);
 
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
 
   useEffect(()=>{
-    try{savePreferences(localStorage,{theme,autoStart,autoFile,audioEnabled,simProvider,discordRpcEnabled,sceneryFolder,alwaysOnTop,rememberKey});if(!rememberKey)saveConnection(localStorage,loadConnection(localStorage,brand.defaultApiBaseUrl,false));setPreferencesError(null);}
+    try{savePreferences(localStorage,{theme:regularTheme,autoStart,autoFile,audioEnabled,simProvider,discordRpcEnabled,sceneryFolder,alwaysOnTop,rememberKey});if(!rememberKey)saveConnection(localStorage,loadConnection(localStorage,brand.defaultApiBaseUrl,false));setPreferencesError(null);}
     catch{setPreferencesError("Preferences could not be saved on this PC. Check available storage before closing ACARS.");}
-  },[theme,autoStart,autoFile,audioEnabled,simProvider,discordRpcEnabled,sceneryFolder,alwaysOnTop,rememberKey,hoppieLogon]);
+  },[regularTheme,autoStart,autoFile,audioEnabled,simProvider,discordRpcEnabled,sceneryFolder,alwaysOnTop,rememberKey,hoppieLogon]);
   useEffect(()=>{audioRef.current.enabled=audioEnabled;},[audioEnabled]);
   useEffect(()=>{
     if("__TAURI_INTERNALS__" in window){void import("@tauri-apps/api/core").then(async({invoke})=>{
@@ -348,7 +344,7 @@ export function App() {
 
   function flightCheckpoint(engine=engineRef.current,selectedDispatch=dispatch,pirepId=activePirepId): PersistedFlightSession|null {
     if(!engine||!selectedDispatch||!pirepId)return null;
-    return {pirep_id:pirepId,dispatch:selectedDispatch,phase:engine.phase,oooi:engine.oooi,
+    return {summary_only:adapter instanceof JgoApiAdapter&&!adapter.supportsSafeRetry,pirep_id:pirepId,dispatch:selectedDispatch,phase:engine.phase,oooi:engine.oooi,
       started_at:engine.oooi.out_utc??new Date().toISOString(),initial_fuel_kg:engine.initialFuelKg??sim.fuel_kg,
       distance_flown_nm:engine.distanceFlownNm,rule_events:engine.ruleEvents,departure_metrics:engine.departureMetrics,landing_metrics:engine.landingMetrics,
       recording:engine.checkpointRecording(),monitor:actionMonitorRef.current?.checkpoint(),api_base_url:apiBaseUrl,
@@ -363,8 +359,11 @@ export function App() {
     if (!engine || !adapter || !activePirepId || !dispatch) return;
 
     if(viewRef.current!=="active")return;
+    if (!nextSnap.connected) engine.markDisconnected();
     if(!nextSnap.connected||pendingFinishRef.current){setSim(nextSnap);return;}
-    nextSnap=normalizeAircraftSnapshot(nextSnap);
+    // Nearby objects are local display data. Exclude them from the journal and engine.
+    const {ground_contacts,...aircraft}=nextSnap;
+    nextSnap=normalizeAircraftSnapshot(aircraft);
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
     const prevMilestoneCount = engine.milestones.length;
@@ -404,24 +403,6 @@ export function App() {
         // ignore audio errors
       }
 
-      if (engine.phase === "descent" && hoppieLogon.trim() && !arrivalGateSentRef.current) {
-        arrivalGateSentRef.current = true;
-        const arrLat = dispatch.arrival.lat;
-        const arrLon = dispatch.arrival.lon;
-        const standPromise =
-          arrLat != null && arrLon != null
-            ? adapter.getNearestStand(dispatch.arrival.icao, arrLat, arrLon).catch(() => null)
-            : Promise.resolve(null);
-        void Promise.all([
-          standPromise,
-          fetchMetars([dispatch.arrival.icao]).catch(() => []),
-        ]).then(([st, mList]) => {
-          const standLabel = st?.name ?? "GATE ASSIGNED BY ATC";
-          const qnh = mList[0] ? parseMetarQnhHpa(mList[0].raw) : null;
-          const pkt = formatArrivalGateTelex(dispatch, standLabel, qnh);
-          void sendHoppieMessage(hoppieLogon, "JGOOPS", dispatch.callsign, "telex", pkt);
-        });
-      }
 
       if (engine.phase === "shutdown" && !engine.landingMetrics.stand) {
         void adapter.getNearestStand(dispatch.arrival.icao, nextSnap.lat, nextSnap.lon).then((st) => {
@@ -431,23 +412,12 @@ export function App() {
           }
         });
       }
-      if (engine.phase === "shutdown" && hoppieLogon.trim() && !debriefTelexSentRef.current) {
-        debriefTelexSentRef.current = true;
-        const pkt = formatDebriefTelex(
-          dispatch,
-          engine.oooi,
-          engine.landingMetrics.touchdown_vs_fpm,
-          engine.landingMetrics.touchdown_g_force,
-          engine.getLiveScore(),
-        );
-        void sendHoppieMessage(hoppieLogon, "JGOOPS", dispatch.callsign, "telex", pkt);
-      }
       if (engine.phase === "shutdown" && autoFile) {
         void handleFinishFlight();
       }
     }
 
-    setSim(nextSnap);
+    setSim({...nextSnap,ground_contacts});
     setTrackCoords((prev) => [...prev.slice(-240), [nextSnap.lon, nextSnap.lat]]);
     setPhase(engine.phase);
     setOooi({ ...engine.oooi });
@@ -455,7 +425,7 @@ export function App() {
     setRuleEvents([...engine.ruleEvents]);
     setDepSamples(engine.departureTrace.samples.length);
     setAppSamples(engine.approachTrace.samples.length);
-    if(phaseChanged||nowMs-lastCheckpointMsRef.current>=5000) {
+    if(!pendingFinishRef.current && (phaseChanged||nowMs-lastCheckpointMsRef.current>=5000)) {
       lastCheckpointMsRef.current=nowMs;
       const checkpoint=flightCheckpoint();
       if(checkpoint)void saveFlightSnapshot(checkpoint).then(()=>setRecoverySession(checkpoint)).catch(err=>setError("Recording could not be saved locally: "+String(err)));
@@ -515,16 +485,23 @@ export function App() {
     const isTauri = "__TAURI_INTERNALS__" in window;
     if (!isTauri) return;
 
+    let disposed=false, reading=false, failures=0;
     const poll = async () => {
+      if(disposed||reading)return;
+      reading=true;
       try {
         const { invoke } = await import("@tauri-apps/api/core");
         const snap = await invoke<SimSnapshot>("get_sim_snapshot", { provider: simProvider });
+        if(disposed)return;
+        failures=0;
         if (view === "active") {
           applySnapshotRef.current(snap);
         } else {
-          setSim(snap);
+          const selected=matchAircraftProfile(snap.aircraft_title??"",snap.simulator.toLowerCase().includes("xplane")?"xplane":"msfs");
+          setActiveProfileName(snap.connected?selected.meta.name:"Disconnected");
+          setSim(snap.connected?normalizeAircraftSnapshot(snap,selected):snap);
           if (
-            autoStart && !busy &&
+            autoStart && !busy && !interrupted && !pendingFinishRef.current &&
             view === "idle" &&
             dispatch &&
             snap.connected &&
@@ -534,14 +511,14 @@ export function App() {
           }
         }
       } catch {
-        // ignore transient poll errors
-      }
+        if(!disposed&&++failures>=3){engineRef.current?.markDisconnected();setSim(old=>old.connected?{...old,connected:false}:old);}
+      }finally{reading=false}
     };
 
     void poll();
     const id = window.setInterval(poll, view === "active" ? 250 : 1000);
-    return () => window.clearInterval(id);
-  }, [bootstrap, view, isDemoMode, activePirepId, simProvider, autoStart, busy]);
+    return () => { disposed=true;window.clearInterval(id); };
+  }, [bootstrap, view, isDemoMode, activePirepId, simProvider, autoStart, busy, !!interrupted,dispatch?.flight_id]);
 
   // Check late documents and revisions while visible; active plans never get replaced.
   useEffect(() => {
@@ -574,22 +551,6 @@ export function App() {
     return () => window.clearInterval(id);
   }, [view, dispatch, isDemoMode]);
 
-  // Auto-poll Hoppie inbox every 45s during active flight when logon is configured
-  useEffect(() => {
-    if (view !== "active" || !dispatch || !hoppieLogon.trim() || isDemoMode) return;
-    const pollInbox = async () => {
-      try {
-        const msgs = await pollHoppieInbox(hoppieLogon, dispatch.callsign);
-        if (msgs.length > 0) {
-          setHoppieMessages((prev) => [...msgs, ...prev]);
-        }
-      } catch {
-        // ignore transient Hoppie error
-      }
-    };
-    const id = window.setInterval(() => void pollInbox(), 45000);
-    return () => window.clearInterval(id);
-  }, [view, dispatch, hoppieLogon, isDemoMode]);
 
   // Share validated airport paths separately from the high-frequency telemetry feed.
   const [ground,setGround]=useState<Record<string,GroundLayout|null>>({});
@@ -631,11 +592,29 @@ export function App() {
     return debriefLink(apiBaseUrl,result.pirep_id,result.debrief_url);
   }
   const workspaceAccount=accountScope(apiBaseUrl,bootstrap?.pilot.id,isDemoMode);
+  useEffect(()=>{
+    let active=true;
+    setArchiveReplay(null);setArchive([]);setArchiveWarning("");
+    if(bootstrap&&!isDemoMode)void archiveIndex(workspaceAccount).then(ids=>{if(active)setArchive(ids)}).catch(()=>{if(active)setArchiveWarning("Local replays unavailable.")});
+    return ()=>{active=false};
+  },[workspaceAccount,!!bootstrap,isDemoMode]);
+  async function replayArchived(id:string){
+    try{
+      const entry=await localReplay(workspaceAccount,id);
+      if(!entry)throw Error();
+      setArchiveReplay({account:workspaceAccount,entry});
+    }catch{setArchiveWarning("This recording could not be opened. Your airline receipt is still available.")}
+  }
   const workspaceFlight=flightScope(workspaceAccount,dispatch);
+  const radio=useRadio(workspaceFlight,dispatch?.callsign?.trim().toUpperCase()??"",hoppieLogon,!!bootstrap&&!isDemoMode&&!!dispatch&&view!=="finished");
+  const linkEnabled=useRef(false);linkEnabled.current=radio.enabled;
+  const hoppieMessages=radio.rows.filter(m=>m.status==="received").slice(-15).reverse();
   const clearanceToken=useMemo(()=>workspaceFlight && tabletInfo?.running?crypto.randomUUID():'',[workspaceFlight,tabletInfo?.running]);
   useClearanceSync(workspaceFlight,clearanceToken,true);
   // Keep Tablet EFB live state synced over LAN when server is running
+  const cabinRecord = engineRef.current?.cabin ?? (view==="finished" && completedSession?.dispatch.flight_id===dispatch?.flight_id ? completedSession?.recording?.cabin : undefined);
   tabletStateRef.current = JSON.stringify({
+    cabinRecord,
     view,
     phase,
     sim,
@@ -738,7 +717,7 @@ export function App() {
     setDispatch(revision.incoming);setRevision(null);setShowRevision(false);setBriefingNotice('Revised briefing accepted.');
   }
 
-  async function refreshDispatch() {
+  async function refreshDispatch(throwOnFailure = false) {
     if (!adapter) return;
     const identity=authIdentityRef.current;
     setBusy(true);
@@ -754,6 +733,7 @@ export function App() {
       if(identity!==authIdentityRef.current)return;
       setSiteContact(current=>({...current,failed:true}));
       setError(err instanceof Error ? err.message : "Could not refresh dispatch.");
+      if (throwOnFailure) throw err;
     } finally {
       setBusy(false);
     }
@@ -805,13 +785,6 @@ export function App() {
       setActionEvents([]);
       demoStepRef.current = 0;
       lastPingMsRef.current = 0;
-      arrivalGateSentRef.current = false;
-      debriefTelexSentRef.current = false;
-      if (hoppieLogon.trim()) {
-        const loadsheetPkt = formatLoadsheetTelex(dispatch);
-        void sendHoppieMessage(hoppieLogon, "JGOOPS", dispatch.callsign, "telex", loadsheetPkt);
-      }
-
       setActivePirepId(started.pirep_id);
       setPhase("boarding");
       setOooi({ out_utc: null, off_utc: null, on_utc: null, in_utc: null });
@@ -838,6 +811,9 @@ export function App() {
     if (!interrupted || !rules || busy) return;
     const mismatch=bootstrap?recoveryIdentity(interrupted,apiBaseUrl,bootstrap.pilot.id):"Sign in to recover this flight.";
     if(mismatch){setError(mismatch);return;}
+    if(interrupted.summary_only!==undefined && interrupted.summary_only!==(adapter instanceof JgoApiAdapter&&!adapter.supportsSafeRetry)){
+      setError("Reconnect to the original recording service before resuming.");return;
+    }
     if(interrupted.pending_finish_payload){await retryRecoveryUpload();return;}
     setBusy(true);
     let reserved=false;
@@ -858,6 +834,7 @@ export function App() {
     engine.recordingQuality.client_version=brand.appVersion;
     engineRef.current = engine;
     const monitor=new AircraftActionMonitor(sim.aircraft_title||interrupted.dispatch.aircraft?.name||"");
+    if (!(Date.now()-Date.parse(interrupted.saved_at??"")<15000)) engine.markDisconnected();
     if(interrupted.monitor)monitor.restore(interrupted.monitor);
     actionMonitorRef.current=monitor;setActionEvents([...monitor.events]);
     pendingFinishRef.current=interrupted.pending_finish_payload??null;
@@ -884,6 +861,7 @@ export function App() {
 
   async function handleFinishFlight() {
     if (busy || submissionBusyRef.current || !adapter || !activePirepId || !engineRef.current) return;
+    if(pendingFinishRef.current&&recoverySession?.pending_finish_payload){await retryRecoveryUpload();return;}
     submissionBusyRef.current=true;
     setBusy(true);
     setSubmissionState("submitting");
@@ -919,9 +897,25 @@ export function App() {
   async function completeSavedSubmission(session:PersistedFlightSession){
     if(!adapter||!bootstrap)throw new Error("Connect to the airline first.");
     const mismatch=recoveryIdentity(session,apiBaseUrl,bootstrap.pilot.id);if(mismatch)throw new Error(mismatch);
+    if(Boolean(session.demo)!==isDemoMode)throw new Error("Use the original recording mode.");
+    if(session.summary_only!==undefined && session.summary_only!==(adapter instanceof JgoApiAdapter&&!adapter.supportsSafeRetry))
+      throw Error("Reconnect using the original flight recording service before submitting.");
     const {result,receipts:nextReceipts}=await submitSavedRecording({session,account:accountScope(apiBaseUrl,bootstrap.pilot.id,isDemoMode),storage:localStorage,
       save:async saved=>{await saveFlightSnapshot(saved);setRecoverySession(saved);if(interrupted)setInterrupted(saved);},
-      send:(id,payload)=>adapter.finishFlight(id,payload),clear:clearFlightJournal}).finally(()=>{
+      allowRetry:adapter instanceof JgoApiAdapter && adapter.supportsSafeRetry,
+      send:(id,payload)=>adapter.finishFlight(id,payload),clear:async()=>{
+        if(!isDemoMode&&session.recording){
+          try{
+            await archiveRecording(workspaceAccount,session);
+            setArchive(await archiveIndex(workspaceAccount));
+            setArchiveWarning("");
+          }catch{
+            if(session.summary_only)throw Error("Report filed. Local replay storage failed. Free space and retry cleanup to preserve the detailed recording.");
+            setArchiveWarning("Report received. Could not store the optional local replay. Check disk space.")
+          }
+        }
+        await clearFlightJournal();
+      }}).finally(()=>{
         try{setReceipts(submissionReceipts(localStorage,accountScope(apiBaseUrl,bootstrap.pilot.id,isDemoMode)));}catch{/* Keep the saved recording and original submission error. */}
       });
     pendingFinishRef.current=null;setRecoverySession(null);setInterrupted(null);setCompletedSession(session);setReceipts(nextReceipts);
@@ -935,7 +929,27 @@ export function App() {
     finally{submissionBusyRef.current=false;setBusy(false);}
   }
 
+  const queuedSession=interrupted??recoverySession;
+  const [retryPaused,setRetryPaused]=useState(false);
+  const [retryAt,setRetryAt]=useState<number|null>(null);
+  const retryAction=useRef(retryRecoveryUpload);
+  retryAction.current=retryRecoveryUpload;
+  useEffect(()=>{setRetryPaused(false)},[workspaceAccount,queuedSession?.pirep_id]);
+  useEffect(()=>{
+    setRetryAt(null);
+    const queued=queuedSession;
+    if(!queued||busy||retryPaused||isDemoMode||!bootstrap||!(adapter instanceof JgoApiAdapter)||!adapter.supportsSafeRetry||
+      recoveryIdentity(queued,apiBaseUrl,bootstrap.pilot.id)||receipts.some(r=>r.pirep_id===queued.pirep_id))return;
+    const delay=retryDelay(queued,Date.now());
+    if(delay===null)return;
+    const retry=()=>{if(navigator.onLine&&!submissionBusyRef.current)void retryAction.current()};
+    const timer=window.setTimeout(retry,Math.max(1500,delay));
+    setRetryAt(Date.now()+Math.max(1500,delay));
+    window.addEventListener("online",retry);
+    return ()=>{clearTimeout(timer);window.removeEventListener("online",retry)};
+  },[queuedSession,busy,retryPaused,isDemoMode,bootstrap,adapter,apiBaseUrl,receipts]);
   async function handleCancelFlight() {
+    if(submissionBusyRef.current||pendingFinishRef.current)return;
     if (!adapter || !activePirepId) return;
     setBusy(true);
     setError(null);
@@ -1007,7 +1021,7 @@ export function App() {
   }
 
   const coachingInput={departure:engineRef.current?.departureMetrics??null,landing:engineRef.current?.landingMetrics??null,rules:ruleEvents,approachSamples:appSamples};
-  function getSupportReport(){return supportPackage({version:brand.appVersion,provider:simProvider,sim,profileId:actionMonitorRef.current?.profile.meta.id??sim.aircraft_profile_id??'unknown',authenticated:!!bootstrap,connectionConfigured:!!apiBaseUrl,phase,pendingSubmission:!!pendingFinishRef.current,interrupted:!!interrupted,departureSamples:depSamples,approachSamples:appSamples,events:diagnosticEventsRef.current,rules:ruleEvents,error,demo:isDemoMode});}
+  function getSupportReport(){return supportPackage({version:brand.appVersion,provider:simProvider,sim,profileId:actionMonitorRef.current?.profile.meta.id??sim.aircraft_profile_id??'unknown',authenticated:!!bootstrap,connectionConfigured:!!apiBaseUrl,phase,pendingSubmission:!!(pendingFinishRef.current||interrupted?.pending_finish_payload),interrupted:!!interrupted,departureSamples:depSamples,approachSamples:appSamples,events:diagnosticEventsRef.current,rules:ruleEvents,error,demo:isDemoMode});}
   useEffect(()=>{setReceipts([]);if(bootstrap)try{setReceipts(submissionReceipts(localStorage,workspaceAccount));}catch(err){setError(err instanceof Error?err.message:"Saved receipts could not be loaded.");}},[workspaceAccount,Boolean(bootstrap)]);
   const preflight = dispatch ? evaluatePreflightChecks(dispatch, sim, detectedStand, isDemoMode) : null;
 
@@ -1039,6 +1053,7 @@ export function App() {
         </div>}
 
         <div className="icon-row">
+          <NightSwitch {...display}/>
           {bootstrap&&<button type="button" className={`icon-btn ${showRecovery?'active':''}`} aria-label="Flight recovery and upload receipts" aria-pressed={showRecovery} title="Flight recovery & receipts" onClick={()=>{setShowRecovery(v=>!v);setShowReplay(false);setShowRevision(false);setShowPacks(false);setShowClearance(false);setShowSettings(false);setShowApproach(false);}}><UploadCloud size={17}/></button>}
           {bootstrap&&dispatch&&(engineRef.current?.wholeFlightTrace.samples.length??0)>0&&<button type="button" className={`icon-btn ${showReplay?'active':''}`} aria-label="Recorded flight replay" aria-pressed={showReplay} title="Recorded flight replay" onClick={()=>{setShowRecovery(false);setShowReplay(v=>!v);setShowRevision(false);}}><History size={17}/></button>}
           {<button type="button" className={`icon-btn ${showPacks?'active':''}`} aria-label="Offline flight packs" aria-pressed={showPacks} title="Offline flight packs" onClick={()=>{setShowRecovery(false);setShowPacks(v=>!v);setShowReplay(false);setShowRevision(false);setShowClearance(false);setShowSettings(false);setShowApproach(false);}}><Archive size={17}/></button>}
@@ -1136,7 +1151,7 @@ export function App() {
       <SoftwareUpdateBanner updater={softwareUpdater} blocked={updateInstallBlocked({active:view==="active",starting:busy,interrupted:Boolean(interrupted),submissionPending:submissionState!=="idle"||Boolean(pendingFinishRef.current)})}/>
 
       <div className="app-content">
-      {bootstrap&&showRecovery?<FlightRecovery demo={isDemoMode} session={interrupted??recoverySession} receipts={receipts} tracking={view==='active'} busy={busy} error={error} onResume={()=>void handleResumeInterrupted()} onRetry={()=>void retryRecoveryUpload()} onOpenReceipt={receipt=>void openExternalUrl(reportLink(receipt.result))} onClose={()=>setShowRecovery(false)}/>:bootstrap&&showRevision&&revision?<BriefingRevision base={revision.base} incoming={revision.incoming} blocked={busy||!canAcceptRevision(dispatch,revision.base,revision.incoming,view==='active')} onAccept={acceptBriefingRevision} onKeep={keepSelectedBriefing}/>:bootstrap&&showReplay&&dispatch?<LocalReplay recording={engineRef.current?.checkpointRecording()??completedSession?.recording??interrupted?.recording??null} dispatch={dispatch} rules={ruleEvents} actions={actionEvents} theme={theme} demo={isDemoMode} onClose={()=>setShowReplay(false)}/>:showApproach && dispatch ? <ApproachWorkspace key={workspaceFlight} dispatch={dispatch} sim={sim} reports={metars} demo={isDemoMode} onClose={()=>setShowApproach(false)}/> : showPacks ? <FlightPackPanel account={bootstrap?workspaceAccount:null} scope={workspaceFlight} dispatch={dispatch} metars={metars} airac={bootstrap?.airac.cycle??""} demo={isDemoMode} onClose={()=>setShowPacks(false)}/> : !bootstrap ? (
+      {bootstrap&&showRecovery&&archiveReplay?.account===workspaceAccount?<LocalReplay summary review={{account:workspaceAccount,id:archiveReplay.entry.pirep_id,departure:archiveReplay.entry.departure_metrics,landing:archiveReplay.entry.landing_metrics,...(debriefLink(apiBaseUrl,archiveReplay.entry.pirep_id,"")?{website:()=>void openExternalUrl(debriefLink(apiBaseUrl,archiveReplay.entry.pirep_id,""))}:{})}} key={archiveReplay.entry.pirep_id} recording={archiveReplay.entry.recording??null} dispatch={archiveReplay.entry.dispatch} rules={archiveReplay.entry.rule_events} actions={archiveReplay.entry.monitor?.events??[]} theme={theme} demo={false} onClose={()=>setArchiveReplay(null)}/>:bootstrap&&showRecovery?<FlightRecovery diagnostics={<SupportExport getReport={getSupportReport}/>} archive={archive} warning={archiveWarning} onReplay={replayArchived} retryAt={retryAt} paused={retryPaused} togglePause={()=>setRetryPaused(v=>!v)} demo={isDemoMode} session={interrupted??recoverySession} receipts={receipts} tracking={view==='active'} busy={busy} error={error} onResume={()=>void handleResumeInterrupted()} onRetry={()=>void retryRecoveryUpload()} onOpenReceipt={receipt=>void openExternalUrl(reportLink(receipt.result))} onClose={()=>setShowRecovery(false)}/>:bootstrap&&showRevision&&revision?<BriefingRevision base={revision.base} incoming={revision.incoming} blocked={busy||!canAcceptRevision(dispatch,revision.base,revision.incoming,view==='active')} onAccept={acceptBriefingRevision} onKeep={keepSelectedBriefing}/>:bootstrap&&showReplay&&dispatch?<LocalReplay initialTime={replayAt} summary={replayAt==null&&(view==="finished"||phase==="shutdown")} review={{account:isDemoMode?undefined:workspaceAccount,id:completedSession?.pirep_id,departure:engineRef.current?.departureMetrics??completedSession?.departure_metrics,landing:engineRef.current?.landingMetrics??completedSession?.landing_metrics,website:view==="finished"&&finishResult&&!isDemoMode&&reportLink(finishResult)?()=>void openExternalUrl(reportLink(finishResult)):undefined}} recording={engineRef.current?.checkpointRecording()??completedSession?.recording??interrupted?.recording??null} dispatch={dispatch} rules={ruleEvents} actions={actionEvents} theme={theme} demo={isDemoMode} onClose={()=>setShowReplay(false)}/>:showApproach && dispatch ? <ApproachWorkspace phase={view==="active"?phase:undefined} key={workspaceFlight} dispatch={dispatch} sim={sim} reports={metars} demo={isDemoMode} onClose={()=>setShowApproach(false)}/> : showPacks ? <FlightPackPanel account={bootstrap?workspaceAccount:null} scope={workspaceFlight} dispatch={dispatch} metars={metars} airac={bootstrap?.airac.cycle??""} demo={isDemoMode} onClose={()=>setShowPacks(false)}/> : !bootstrap ? (
         <form className="connection-screen efb-connect-screen" onSubmit={(event) => {
           event.preventDefault();
           if (!busy && apiKey.trim()) {try{const url=normalizeApiUrl(apiBaseUrl);void connect(new JgoApiAdapter(url,apiKey.trim()),false,{apiBaseUrl:url,apiKey:apiKey.trim(),rememberKey});}catch(error){setError(error instanceof Error?error.message:"Invalid airline URL.");}}
@@ -1191,7 +1206,9 @@ export function App() {
         <TabletEfbView ground={ground}
           siteContact={siteContact}
           lastSimSample={lastSimSample}
+          onReplayAt={time=>{setReplayAt(time);setShowReplay(true)}}
           onOpenReplay={()=>setShowReplay(true)}
+          cabinRecord={cabinRecord}
           replaySamples={engineRef.current?.wholeFlightTrace.samples.length??0}
           approachSamples={appSamples}
           ownPilotId={bootstrap.pilot.id}
@@ -1203,6 +1220,8 @@ export function App() {
           phase={phase}
           sim={sim}
           dispatch={dispatch}
+          bookingApi={adapter instanceof JgoApiAdapter && adapter.supportsSafeRetry ? adapter : null}
+          onBookingSuccess={() => refreshDispatch(true)}
           siteDispatchUrl={siteDispatchUrl}
           preflight={preflight}
           interrupted={interrupted}
@@ -1215,7 +1234,7 @@ export function App() {
           ruleEvents={ruleEvents}
           actionEvents={actionEvents}
           metars={metars}
-          hoppieMessages={hoppieMessages}
+          hoppieMessages={hoppieMessages} radio={radio}
           departureMetrics={engineRef.current?.departureMetrics ?? null}
           landingMetrics={engineRef.current?.landingMetrics ?? null}
           trackCoords={trackCoords}
@@ -1230,46 +1249,24 @@ export function App() {
           onOpenSiteDispatch={() => void openExternalUrl(siteDispatchUrl)}
           onResumeInterrupted={handleResumeInterrupted}
           onDiscardInterrupted={async () => {
+            if(interrupted?.pending_finish_payload||submissionBusyRef.current)return;
             await clearFlightJournal();
-            setInterrupted(null);
+            setInterrupted(null);setRecoverySession(null);
           }}
           onStartFlight={() => void handleStartFlight()}
           onFinishFlight={() => void handleFinishFlight()}
           onCancelFlight={() => void handleCancelFlight()}
           onRefreshMetars={loadMetarsForDispatch}
-          hoppieLogon={hoppieLogon}
-          onPollHoppie={async () => {
-            if (!dispatch || !hoppieLogon.trim()) return;
-            const msgs = await pollHoppieInbox(hoppieLogon, dispatch.callsign);
-            if (msgs.length > 0) setHoppieMessages((prev) => [...msgs, ...prev]);
-          }}
           atisReports={atisReports}
           onRequestDatis={async (icao,source) => {
-            if(!dispatch || !adapter || isDemoMode)throw new Error('Connect a pilot and select a flight.');
+            if(!radio.enabled || !dispatch || !adapter || isDemoMode)throw new Error('Connect a pilot and select a flight.');
             const network=source==='Auto'?await detectAtisNetwork(adapter):source;
+            if(!linkEnabled.current||atisScopeRef.current!==atisScope)return;
             if(!hoppieLogon.trim())throw new Error(network+' · Enter your Hoppie logon in Preferences.');
             const text=await requestHoppieDatis(hoppieLogon,dispatch.callsign,icao,network);
             if(atisScopeRef.current!==atisScope)return;
             const report={icao,network,text,received:new Date().toISOString()};
             setAtisHistory(old=>({scope:atisScope,reports:[report,...(old.scope===atisScope?old.reports:[]).filter(r=>r.icao!==icao)].slice(0,2)}));
-          }}
-          onSendLoadsheetTelex={async () => {
-            if (!dispatch || !hoppieLogon.trim()) return;
-            await sendHoppieMessage(
-              hoppieLogon,
-              "JGOOPS",
-              dispatch.callsign,
-              "telex",
-              formatLoadsheetTelex(dispatch),
-            );
-          }}
-          onSendCpdlcReply={async (atcStation, reply, incomingPacket) => {
-            if (!dispatch || !hoppieLogon.trim()) return;
-            await sendCpdlcQuickReply(hoppieLogon, dispatch.callsign, atcStation, reply, incomingPacket);
-          }}
-          onSendTelex={async (toCallsign, text) => {
-            if (!dispatch || !hoppieLogon.trim() || !toCallsign.trim() || !text.trim()) return;
-            await sendHoppieMessage(hoppieLogon, dispatch.callsign, toCallsign, "telex", text);
           }}
         />
       ) : (
@@ -1330,7 +1327,7 @@ export function App() {
                   type="button"
                   className="btn btn-secondary"
                   style={{ height: 36 }}
-                  onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+                  onClick={() => {display.setNight(false);setTheme(theme==="dark"?"light":"dark")}}
                 >
                   {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
                   {theme === "dark" ? "Light Theme" : "Dark Theme"}
@@ -1372,7 +1369,7 @@ export function App() {
                 <input
                   id="hoppie-logon"
                   type="password"
-                  placeholder="Optional — enables CPDLC / Telex / D-ATIS"
+                  placeholder="Optional · select receiver in Comms"
                   value={hoppieLogon}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -1585,7 +1582,8 @@ export function App() {
                   <CheckCircle2 size={14} /> {isDemoMode ? "Demo report" : "PIREP Filed"}
                 </span>
                 <span className="tabular" style={{ fontWeight: 700 }}>
-                  {finishResult.trace_stored && !isDemoMode && "Detailed telemetry received · "}Score {finishResult.score} pts
+                  {!isDemoMode&&(finishResult.summary_only?"Summary filed · Replay on this PC":finishResult.recording_counts?"Recording counts verified":"Recording acknowledged · Counts unavailable")}
+                  {finishResult.score!=null&&(isDemoMode?"Score ":" · Score ")}{finishResult.score!=null&&finishResult.score+" pts"}
                 </span>
               </div>
               {lastLandingSummary && (
@@ -1594,7 +1592,7 @@ export function App() {
                 </div>
               )}
               <FlightCoaching input={coachingInput} demo={isDemoMode}/>
-              <button type="button" className="btn btn-secondary" onClick={()=>setShowReplay(true)}><History size={17}/>Replay recorded flight</button>
+              <button type="button" className="btn btn-primary" onClick={()=>setShowReplay(true)}><History size={17}/>Review in ACARS</button>
               <div className="stack">
                 <button
                   type="button"
@@ -1603,7 +1601,7 @@ export function App() {
                     void openExternalUrl(reportLink(finishResult));
                   }}
                 >
-                  Open flight debrief <ExternalLink size={15} />
+                  Open airline report <ExternalLink size={15} />
                 </button>
                 <button type="button" className="btn btn-secondary" onClick={resetToDispatch}>
                   Back to Dispatch

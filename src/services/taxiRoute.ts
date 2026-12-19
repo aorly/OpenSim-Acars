@@ -125,7 +125,7 @@ function distanceToSegment(p:Point,a:Point,b:Point){
   return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy);
 }
 export function taxiProgress(net:Network,route:Pick<TaxiMapRoute,'coordinates'|'segments'>,position:Point){
-  if(!route.segments)return null;
+  if(!route.segments || route.coordinates.length!==route.segments.length+1 || !position.every(Number.isFinite))return null;
   const p=net.xy(position),points=route.coordinates.map(net.xy);
   const legs=route.segments.map((name,i)=>({name,i,d:distanceToSegment(p,points[i],points[i+1])}))
     .filter(leg=>distance(points[leg.i],points[leg.i+1])>1).sort((a,b)=>a.d-b.d);
@@ -145,5 +145,16 @@ export function taxiProgress(net:Network,route:Pick<TaxiMapRoute,'coordinates'|'
       turn=Math.abs(angle)<20?'Ahead':Math.abs(angle)>150?'Reverse':angle>0?'Left':'Right';
     }
   }
-  return {current:best.name,next,turn,coordinates:route.coordinates.slice(start,end+1)};
+  // Distance along the drawn centreline, not a straight line to the junction.
+  const a=points[best.i],b=points[best.i+1];
+  const dx=b[0]-a[0],dy=b[1]-a[1];
+  const fraction=Math.min(1,Math.max(0,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy)));
+  let remainingM=(1-fraction)*Math.hypot(dx,dy);
+  let nextM=remainingM;
+  for(let i=best.i+1;i<points.length-1;i++){
+    const length=distance(points[i],points[i+1]);
+    remainingM+=length;
+    if(i<end) nextM+=length;
+  }
+  return {current:best.name,next,turn,remainingM:Math.round(remainingM),nextM:next?Math.round(nextM):null,coordinates:route.coordinates.slice(start,end+1)};
 }

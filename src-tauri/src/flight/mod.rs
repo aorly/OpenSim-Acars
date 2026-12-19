@@ -214,7 +214,8 @@ impl FlightJournal {
 
     pub fn read_all(&self) -> Result<Vec<serde_json::Value>, String> {
         let _guard=JOURNAL_LOCK.lock().map_err(|e|e.to_string())?;
-        for path in [self.path.with_extension("checkpoint.json"),self.path.with_extension("previous.json")] {
+        // An interrupted rename may leave the synced new snapshot beside the previous one.
+        for path in [self.path.with_extension("next.json"),self.path.with_extension("checkpoint.json"),self.path.with_extension("previous.json")] {
             if let Ok(bytes)=fs::read(path) {if let Ok(value)=serde_json::from_slice::<serde_json::Value>(&bytes){return Ok(vec![value]);}}
         }
         if !self.path.exists() {
@@ -259,6 +260,17 @@ impl FlightJournal {
     }
 
     use super::*;
+    #[test]
+    fn synced_next_survives_interrupted_rotation() {
+        let path=std::env::temp_dir().join(format!("os-rotation-{}.json",std::process::id()));
+        let journal=FlightJournal::new(path.clone());
+        journal.append(&serde_json::json!({"n":1})).unwrap();
+        std::fs::write(path.with_extension("next.json"),br#"{"n":2}"#).unwrap();
+        assert_eq!(journal.read_all().unwrap()[0]["n"],2);
+        std::fs::write(path.with_extension("next.json"),b"{").unwrap();
+        assert_eq!(journal.read_all().unwrap()[0]["n"],1);
+        journal.clear().unwrap();
+    }
     #[test] fn checkpoint_recovers_previous_complete_recording() {
         let id=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
         let path=std::env::temp_dir().join(format!("opensim-journal-test-{}-{}.jsonl",std::process::id(),id));let journal=FlightJournal::new(path.clone());

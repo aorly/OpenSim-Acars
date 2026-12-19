@@ -1,3 +1,4 @@
+import {NightSwitch,useDisplayMode} from "./components/DisplayMode";
 import {useClearanceSync} from './services/clearanceSync';
 import {parseGroundLayout,type GroundLayout} from "./services/groundLayout";
 import {useEffect, useState} from 'react';
@@ -27,8 +28,8 @@ function Tablet() {
   const [state,setState]=useState<Snapshot|null>(null);
   const [offline,setOffline]=useState(false);
   const [light,setLight]=useState(()=>localStorage.getItem('opensim-tablet-light')==='true');
+  const display=useDisplayMode(light?'light':'dark');
   useEffect(()=>{
-    document.documentElement.dataset.theme=light?'light':'dark';
     localStorage.setItem('opensim-tablet-light',String(light));
   },[light]);
   useEffect(()=>{
@@ -62,10 +63,10 @@ function Tablet() {
   if(!state)return <main className="lan-connect"><Plane size={32}/><h1>OpenSim ACARS</h1>
     <p>{unpaired?'Scan a fresh pairing invitation in desktop Settings.':offline?'Waiting for the desktop feed. Reconnecting…':'Connecting to desktop…'}</p></main>;
   const scope=flightScope(state.isDemo?'tablet-demo':'tablet-'+state.pilotId,state.dispatch);
-  return <Workspace key={scope} scope={scope} state={state} offline={offline} light={light} toggle={()=>setLight(v=>!v)}/>;
+  return <Workspace key={scope} scope={scope} state={state} offline={offline} display={display} light={display.theme==="light"} toggle={()=>{display.setNight(false);setLight(display.theme==="dark")}}/>;
 }
 
-function Workspace({state,scope,offline,light,toggle}:{state:Snapshot;scope:string;offline:boolean;light:boolean;toggle:()=>void}){
+function Workspace({state,scope,offline,light,toggle,display}:{display:ReturnType<typeof useDisplayMode>;state:Snapshot;scope:string;offline:boolean;light:boolean;toggle:()=>void}){
   useClearanceSync(scope,state.clearanceToken||'',false,!!state.clearanceEditing);
   const [approach,setApproach]=useState(false);
   const [notes,setNotes]=useState(false);
@@ -116,6 +117,7 @@ function Workspace({state,scope,offline,light,toggle}:{state:Snapshot;scope:stri
       <span>{state.isDemo?'Demo · ':''}{state.view==='active'?state.phase.replaceAll('_',' '):state.view==='finished'?'Finished':'Preflight'} · AIRAC {state.airacCycle||'—'}</span></div>
       <span role="status" className={offline?'lan-offline':''}>{offline?'Feed lost · last snapshot':sim.connected?'Simulator connected':'Desktop linked'}</span>
       {d && <button className="icon-btn" aria-label="ATC clearance" aria-pressed={notes} onClick={()=>setNotes(!notes)}><NotebookPen size={20}/></button>}
+      <NightSwitch {...display}/>
       <button className="icon-btn" aria-label={light?'Dark theme':'Light theme'} onClick={toggle}>{light?<Moon/>:<Sun/>}</button>
     </header>
     {weatherError && <button className="lan-weather" onClick={()=>setWeatherError(false)}>Weather refresh unavailable · showing existing reports · Dismiss</button>}
@@ -126,12 +128,11 @@ function Workspace({state,scope,offline,light,toggle}:{state:Snapshot;scope:stri
       <TabletEfbView {...state} ground={ground} lan sim={sim} metars={metars} theme={light?'light':'dark'}
         workspaceKey={scope} preflight={d?evaluatePreflightChecks(d,sim,state.detectedStand,!!state.isDemo):null}
         interrupted={null} onOpenApproach={()=>setApproach(true)} onRefreshMetars={refresh}
-        airacAirports={[]} pmtilesUrl={null} apiBaseUrl="" apiKey="" siteDispatchUrl="" hoppieLogon=""
+        airacAirports={[]} pmtilesUrl={null} apiBaseUrl="" apiKey="" siteDispatchUrl=""
         busy={false} lastSimSample={null} siteContact={{success:null,failed:false}} ownPilotId={0} ownPirepId={null}
         replaySamples={0} approachSamples={0} onOpenReplay={noop} onRefreshDispatch={noop} onOpenSiteDispatch={noop}
         onResumeInterrupted={noop} onDiscardInterrupted={noop} onStartFlight={noop} onFinishFlight={noop} onCancelFlight={noop}
-        onPollHoppie={unavailable} onRequestDatis={unavailable} onSendLoadsheetTelex={unavailable}
-        onSendCpdlcReply={unavailable} onSendTelex={unavailable}/>
+        onRequestDatis={unavailable}/>
     </div>
   </div>;
 }

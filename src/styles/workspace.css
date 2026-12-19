@@ -287,7 +287,41 @@
 .app-shell .btn-danger:hover {background:#b32343;color:white}
 .app-shell .map-card .map-pill-btn.active {background:var(--dark-ultramarine);color:var(--sunflower-gold)}
 
+.app-shell .efb-dock .efb-report-submit {
+  order:-1;
+  background:var(--sunflower-gold);
+  color:#201334;
+  font-weight:750;
+}
+.app-shell .efb-dock .efb-report-submit:hover {background:#ffd479}
+.app-shell .efb-dock .efb-report-submit:disabled {opacity:.72}
+.efb-report-dialog {
+  width:min(24rem,90vw);border:0;border-radius:16px;padding:24px;
+  background:var(--pilot-surface);color:var(--pilot-ink);
+}
+.efb-report-dialog::backdrop {background:rgb(8 10 24 / 65%)}
+.efb-report-dialog h2 {margin:0}
+.efb-report-dialog p {margin:12px 0 20px}
+
+.guide-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px}
+.guide-actions:empty{display:none}
+.guide-monitor{display:grid;gap:5px;padding:12px;background:var(--pilot-surface);border-radius:12px;font-size:13px}
+
+.guide-check{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.guide-check>.cl-row{flex:1 1 320px;min-width:0}
 .sim-map-beta{padding:1rem;display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%;min-height:0}
 .sim-map-beta header{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
 .sim-map-beta header>div{margin-right:auto}.sim-map-beta h2,.sim-map-beta p{margin:.25rem 0}
 .sim-map-beta svg{height:100%;max-height:65vh;min-height:160px;width:100%;display:block}
+
+.ground-data-panel{flex-wrap:wrap;gap:4px}
+.ops-stands[open]{flex:1 0 min(300px,100%);order:3}
+.ops-stands .ground-info{width:100%;padding:10px}
+.ops-stands label,.ops-stand{display:flex;align-items:center;gap:8px;min-height:36px}
+.ops-stand{justify-content:space-between;width:100%;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit}
+.ops-stand:hover,.ops-stand:focus-visible{background:var(--map-selected)}
+.ops-hold{padding:10px;background:#ffbf46;color:#172a42;border-radius:10px}
+
+.ops-signals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:8px;max-height:16rem;overflow:auto}
+.ops-signals>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px;border-radius:10px;background:var(--pilot-surface);font-size:12px}
+.ops-signals code{overflow-wrap:anywhere;color:inherit}

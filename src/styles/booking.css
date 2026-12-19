@@ -1,0 +1,508 @@
+.booking-workspace {
+  --bg: var(--pilot-surface);
+  --well: var(--pilot-surface-subtle);
+  --muted: var(--pilot-ink-muted);
+  --action: var(--pilot-primary);
+  --on-action: var(--pilot-primary-ink);
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px 14px 14px;
+  color: var(--pilot-ink);
+  font-size: 13px;
+  overflow: auto;
+}
+.booking-workspace :is(h2, p, ol) {
+  margin: 0;
+}
+.booking-workspace :is(input, select, button, summary) {
+  border: 0;
+  background: var(--well);
+  border-radius: 9px;
+  color: inherit;
+  font: inherit;
+  min-height: 38px;
+  min-width: 0;
+  padding: 7px 11px;
+}
+.booking-workspace :is(input, select) {
+  width: 100%;
+  color: var(--pilot-ink);
+  font-size: 14px;
+}
+.booking-workspace :is(button, summary) {
+  cursor: pointer;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.booking-workspace :is(button, summary):hover:not(:disabled) {
+  box-shadow: inset 0 0 0 100px color-mix(in srgb, currentColor 7%, transparent);
+}
+.booking-workspace :disabled {
+  cursor: default;
+  opacity: 0.58;
+}
+.booking-workspace :focus-visible {
+  outline: 2px solid var(--pilot-focus);
+  outline-offset: -2px;
+}
+.booking-workspace label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.booking-workspace button[aria-pressed="true"] {
+  background: var(--pilot-selected);
+  color: var(--pilot-selected-ink);
+}
+.booking-workspace .btn.btn-primary {
+  width: 100%;
+  background: var(--action);
+  color: var(--on-action);
+  min-height: 44px;
+  font-weight: 700;
+  font-size: 14px;
+}
+.bk-bar,
+.booking-tabs,
+.booking-tabs span,
+.booking-search-bottom,
+.booking-presets,
+.booking-pagination,
+.bk-summary,
+.booking-travel-kind,
+.booking-section-head,
+.booking-quote-route,
+.booking-quote-price {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.bk-bar,
+.booking-search-bottom,
+.booking-pagination,
+.bk-summary,
+.booking-section-head,
+.booking-quote-route,
+.booking-quote-price {
+  justify-content: space-between;
+}
+.bk-bar {
+  flex: none;
+}
+.bk-bar .bk-station {
+  background: transparent;
+  font-size: 16px;
+  letter-spacing: 0.03em;
+}
+.booking-tabs {
+  padding: 4px;
+  background: var(--bg);
+  border-radius: 13px;
+  gap: 3px;
+}
+.booking-tabs button {
+  background: transparent;
+  min-height: 35px;
+  color: var(--muted);
+}
+.booking-tabs button.active,
+.booking-presets button.active {
+  background: var(--action);
+  color: var(--on-action);
+}
+.booking-alert,
+.booking-notice,
+.bk-problem {
+  color: var(--pilot-danger-ink);
+  font-weight: 600;
+}
+.booking-notice {
+  color: var(--pilot-success-ink);
+}
+.bk-panes,
+.booking-travel-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+  gap: 12px;
+  flex: 1;
+  min-height: 360px;
+}
+.bk-browser,
+.bk-inspector,
+.booking-travel-layout > section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+  border-radius: 17px;
+}
+.bk-browser {
+  padding: 16px;
+  gap: 10px;
+}
+.bk-filters,
+.bk-plan,
+.bk-plan > div,
+.booking-travel-fields,
+.booking-quote {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.booking-search-main,
+.bk-plan > .booking-search-main {
+  display: grid;
+  grid-template-columns: minmax(76px, 0.65fr) minmax(0, 1.5fr) minmax(115px, 1fr);
+  gap: 9px;
+}
+.bk-plan > .booking-search-main {
+  grid-template-columns: 1fr 2fr;
+}
+.bk-plan {
+  overflow: auto;
+  padding: 2px;
+}
+.booking-search-field > span {
+  position: relative;
+}
+.booking-search-field svg {
+  position: absolute;
+  left: 10px;
+  top: 11px;
+  pointer-events: none;
+}
+.booking-search-field input {
+  padding-left: 32px;
+}
+.booking-presets {
+  gap: 4px;
+}
+.booking-presets button,
+.booking-more-filters summary {
+  min-height: 32px;
+  font-size: 12px;
+  padding: 5px 9px;
+}
+.booking-more-filters,
+.booking-aircraft-search {
+  position: relative;
+}
+.booking-more-filters > div,
+.booking-aircraft-options {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 238px;
+  max-height: min(260px, 37vh);
+  overflow: auto;
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 12px;
+  margin: 0;
+  background: var(--bg);
+  border-radius: 12px;
+  box-shadow: 0 10px 38px #05031838;
+}
+.booking-aircraft-options {
+  padding: 6px;
+  gap: 1px;
+}
+.booking-aircraft-options li {
+  padding: 9px;
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-radius: 7px;
+}
+.booking-aircraft-options li:is(.active, :hover) {
+  background: var(--well);
+  color: var(--pilot-ink);
+}
+.booking-aircraft-options small {
+  width: 100%;
+}
+.booking-workspace .booking-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.booking-check input {
+  width: 17px;
+  min-height: 17px;
+}
+.bk-summary {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 5px 3px 0;
+}
+.bk-list,
+.bk-options,
+.booking-travel-layout > section {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.bk-list {
+  flex: 1;
+  min-height: 0;
+}
+.booking-workspace .bk-row,
+.bk-tails button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 5px 14px;
+  padding: 13px 12px;
+  text-align: left;
+  background: transparent;
+  min-height: 54px;
+  margin-bottom: 3px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.bk-row:nth-child(even) {
+  background: color-mix(in srgb, var(--well) 48%, transparent);
+}
+.bk-pair,
+.bk-track,
+.bk-track span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bk-pair {
+  font-weight: 750;
+  font-size: 15px;
+}
+.bk-name {
+  font-weight: 500;
+  line-height: 1.35;
+}
+.bk-name small {
+  display: block;
+}
+.bk-row > .bk-problem,
+.bk-tails small {
+  grid-column: 1/-1;
+  color: inherit;
+}
+.bk-time {
+  white-space: nowrap;
+}
+.booking-pagination {
+  font-size: 12px;
+}
+.bk-inspector {
+  overflow: hidden;
+}
+.bk-ticket {
+  padding: 18px 22px;
+  background: #230c93;
+  color: white;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.bk-track {
+  margin-top: 8px;
+  font-size: clamp(23px, 2.4vw, 36px);
+  letter-spacing: -0.035em;
+  justify-content: space-between;
+}
+.bk-track span {
+  flex: 1;
+  color: #ffbf46;
+  justify-content: center;
+}
+.bk-track span:before,
+.bk-track span:after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.65;
+}
+.bk-track svg {
+  transform: rotate(45deg);
+}
+.bk-options {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  line-height: 1.45;
+}
+.bk-options > * {
+  flex: none;
+}
+.bk-options p:not(.bk-problem),
+.bk-options ol,
+.booking-travel-layout p {
+  color: var(--muted);
+}
+.bk-tails button {
+  background: var(--well);
+  min-height: 42px;
+  padding: 10px 12px;
+  margin-bottom: 5px;
+}
+.bk-tails button[aria-pressed="true"],
+.bk-row[aria-pressed="true"] {
+  box-shadow: inset 3px 0 currentColor;
+}
+.bk-inspector footer {
+  padding: 10px 16px 16px;
+}
+.bk-empty,
+.booking-quote-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 9px;
+  text-align: center;
+  flex: 1;
+  height: 100%;
+  color: var(--muted);
+  padding: 16px;
+}
+.booking-travel-layout > section {
+  padding: 22px;
+  gap: 16px;
+}
+.booking-travel-layout .btn {
+  margin-top: auto;
+}
+.booking-travel-kind button {
+  flex: 1;
+}
+.booking-travel-fields {
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow: auto;
+}
+.booking-section-head span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.booking-section-head h2 {
+  font-size: 19px;
+}
+.booking-quote {
+  flex: 1;
+  grid-template-rows: auto auto auto auto 1fr;
+}
+.booking-quote-route {
+  font-size: 24px;
+  color: white;
+  background: #230c93;
+  padding: 18px;
+  border-radius: 12px;
+}
+.booking-quote-price strong {
+  font-size: 22px;
+}
+@media (max-width: 1100px) {
+  .bk-panes,
+  .booking-travel-layout {
+    grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr);
+  }
+  .bk-browser {
+    padding: 12px;
+  }
+  .booking-workspace .bk-row {
+    gap: 4px 8px;
+    padding: 11px 9px;
+  }
+  .bk-pair {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .booking-tabs button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 900px) {
+  .booking-tabs svg,
+  .booking-presets svg {
+    display: none;
+  }
+  .booking-workspace {
+    padding: 6px;
+  }
+  .booking-presets button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 795px) {
+  .bk-panes,
+  .booking-travel-layout {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+  }
+  .bk-list {
+    flex: none;
+    max-height: 34vh;
+  }
+  .bk-options {
+    max-height: 42vh;
+  }
+  .bk-bar {
+    flex-wrap: wrap;
+  }
+  .booking-tabs {
+    order: 3;
+    overflow: auto;
+    width: 100%;
+    white-space: nowrap;
+  }
+  .booking-tabs button {
+    flex: 1;
+  }
+  .booking-presets,
+  .booking-search-bottom {
+    flex-wrap: wrap;
+  }
+  .booking-search-main {
+    grid-template-columns: 1fr 2fr;
+  }
+  .booking-aircraft-search {
+    grid-column: 1/-1;
+  }
+}
+
+/* Portrait tablets keep the action visible while the two lists scroll independently. */
+@media (min-width: 620px) and (max-width: 795px) and (min-height: 850px) {
+  .bk-panes, .booking-travel-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    flex: 1;
+  }
+  .bk-list { flex: 1; max-height: none; }
+  .booking-search-main { grid-template-columns: 1fr 2fr 1.4fr; }
+  .booking-aircraft-search { grid-column: auto; }
+  .bk-inspector { display: grid; grid-template-columns: 40% 60%; grid-template-rows: minmax(0, 1fr) auto; }
+  .bk-inspector .bk-empty { grid-column: 1 / -1; }
+  .bk-ticket { display: grid; align-content: center; padding: 12px; overflow: auto; }
+  .bk-track { font-size: 19px; gap: 4px; }
+  .bk-options { max-height: none; min-height: 0; min-width: 0; }
+  .bk-inspector footer { grid-column: 1 / -1; }
+  .booking-travel-layout > section { gap: 9px; padding: 14px; }
+  .booking-travel-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -114,7 +114,9 @@ export function FlightMap({
   const acMarkerRef = useRef<maplibregl.Marker | null>(null);
   const trafficMarkersRef = useRef<maplibregl.Marker[]>([]);
 
-  const [followPlane, setFollowPlane] = useState(!efbMode);
+  const manualZoom=useRef(false);
+  const [followPlane, setFollowPlane] = useState(!efbMode || !!(efbMode&&!recorded&&"__TAURI_INTERNALS__" in window&&sim.connected&&sim.on_ground));
+  const followRef=useRef(followPlane);followRef.current=followPlane;
   const [mapDark, setMapDark] = useState(theme === "dark");
   const [weatherMap,setWeatherMap]=useState<maplibregl.Map|null>(null);
   const [nearbySurface,setNearbySurface]=useState<"departure"|"arrival"|null>(null);
@@ -130,7 +132,7 @@ export function FlightMap({
     };
     update();weatherMap.on("moveend",update);return()=>{weatherMap.off("moveend",update);};
   },[weatherMap,efbMode,recorded,dispatch.departure,dispatch.arrival]);
-  const followingGround=desktopNav && followPlane && sim.connected && sim.on_ground && validPosition(sim.lat,sim.lon);
+  const followingGround=desktopNav && followPlane && sim.metric_availability?.lat!==false && sim.metric_availability?.lon!==false && sim.connected && sim.on_ground && validPosition(sim.lat,sim.lon);
   const [facilities,setFacilities]=useState<{ident:string;lat:number;lon:number}[]>([]);
   const grid=followingGround?Math.floor(sim.lat*10)+","+Math.floor(sim.lon*10):"";
   useEffect(()=>{
@@ -201,15 +203,15 @@ export function FlightMap({
     ensurePmtilesProtocol();
     healthCallback.current?.({state:"loading",success:null});
 
-    const dptLon = dispatch.departure.lon ?? sim.lon;
-    const dptLat = dispatch.departure.lat ?? sim.lat;
-    const arrLon = dispatch.arrival.lon ?? sim.lon;
-    const arrLat = dispatch.arrival.lat ?? sim.lat;
+    const dptLon = dispatch.departure.lon ?? (positionKnown?sim.lon:0);
+    const dptLat = dispatch.departure.lat ?? (positionKnown?sim.lat:0);
+    const arrLon = dispatch.arrival.lon ?? dptLon;
+    const arrLat = dispatch.arrival.lat ?? dptLat;
 
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: buildAviationStyle(mapDark, pmtilesUrl, cartoKey),
-      center: !efbMode && sim.connected ? [sim.lon, sim.lat] : [(dptLon + arrLon) / 2, (dptLat + arrLat) / 2],
+      center: !efbMode && positionKnown ? [sim.lon, sim.lat] : [(dptLon + arrLon) / 2, (dptLat + arrLat) / 2],
       zoom: !efbMode && sim.connected ? zoomForAltitude(sim) : 6,
       attributionControl: { compact: true },
     });
@@ -221,6 +223,7 @@ export function FlightMap({
 
     // Pause auto-follow if the pilot manually drags the map
     map.on("dragstart", () => setFollowPlane(false));
+    map.on("zoomstart", event=>{if(event.originalEvent)manualZoom.current=true;});
 
     const depMarker = new maplibregl.Marker({
       element: createIcaoBadge(dispatch.departure.icao, "dep"),
@@ -239,12 +242,12 @@ export function FlightMap({
     const acMarker = new maplibregl.Marker({
       element: createAircraftEl(),
       rotationAlignment: "map",
-      rotation: sim.heading_true,
+      rotation: Number.isFinite(sim.heading_true)?sim.heading_true:0,
     })
-      .setLngLat([sim.lon, sim.lat])
+      .setLngLat(positionKnown?[sim.lon,sim.lat]:[dptLon,dptLat])
       .addTo(map);
 
-    acMarker.getElement().style.display=sim.connected&&validPosition(sim.lat,sim.lon)&&(followPlane||!groundAirport||nearAirport(sim.lat,sim.lon,dispatch[groundAirport]))?"":"none";
+    acMarker.getElement().style.display=canFollow?"":"none";
     acMarkerRef.current = acMarker;
 
     const wptMarkers: maplibregl.Marker[] = [];
@@ -427,7 +430,7 @@ export function FlightMap({
         });
       }
 
-      if (!groundRef.current && (efbMode || !sim.connected) && (dptLon !== arrLon || dptLat !== arrLat)) {
+      if (!followRef.current && !groundRef.current && (efbMode || !sim.connected) && (dptLon !== arrLon || dptLat !== arrLat)) {
         requestAnimationFrame(() => {
           if (!containerRef.current || containerRef.current.clientHeight < 120) return;
           map.resize();
@@ -461,7 +464,7 @@ export function FlightMap({
 
   useEffect(()=>{
     if(!mapRef.current)return;
-    if(!groundAirport){if(clearingGroundForFollow.current){clearingGroundForFollow.current=false;return;}if(efbMode)fitWholeRoute();return;}
+    if(!groundAirport){if(followPlane&&desktopNav)return;if(clearingGroundForFollow.current){clearingGroundForFollow.current=false;return;}if(efbMode)fitWholeRoute();return;}
     const airport=dispatch[groundAirport];
     setFollowPlane(false);
     if(validPosition(airport.lat,airport.lon)){
@@ -473,24 +476,26 @@ export function FlightMap({
     }
   },[groundAirport,weatherMap,dispatch.departure.lat,dispatch.departure.lon,dispatch.arrival.lat,dispatch.arrival.lon]);
 
+  const positionKnown=sim.connected && validPosition(sim.lat,sim.lon) && sim.metric_availability?.lat!==false && sim.metric_availability?.lon!==false;
+  const canFollow=positionKnown && (followPlane || !groundAirport || nearAirport(sim.lat,sim.lon,dispatch[groundAirport]));
   // Live aircraft update + altitude-based auto-follow & auto-zoom
   useEffect(() => {
     if (acMarkerRef.current) {
-      acMarkerRef.current.getElement().style.display=sim.connected&&validPosition(sim.lat,sim.lon)&&(followPlane||!groundAirport||nearAirport(sim.lat,sim.lon,dispatch[groundAirport]))?"":"none";
-      acMarkerRef.current.setLngLat([sim.lon, sim.lat]);
+      acMarkerRef.current.getElement().style.display=canFollow?"":"none";
+      if(canFollow) acMarkerRef.current.setLngLat([sim.lon, sim.lat]);
       acMarkerRef.current.getElement().classList.toggle("map-recorded-unoriented",recorded&&sim.metric_availability?.heading_true===false);
-      acMarkerRef.current.setRotation(sim.heading_true);
+      if(Number.isFinite(sim.heading_true)) acMarkerRef.current.setRotation(sim.heading_true);
     }
 
     const map = mapRef.current;
     if (!map) return;
 
-    if (followPlane && sim.connected && validPosition(sim.lat,sim.lon)) {
-      map.easeTo({
-        center: [sim.lon, sim.lat],
-        zoom: recorded?8:zoomForAltitude(sim),
-        duration: 600,
-      });
+    if (followPlane && canFollow && !map.isZooming() && !map.isRotating()) {
+      const zoom=manualZoom.current?map.getZoom():surfaceIcao?17:recorded?8:zoomForAltitude(sim);
+      const center=map.getCenter();
+      if(center.lng!==sim.lon || center.lat!==sim.lat || zoom!==map.getZoom()){
+        map.jumpTo({center:[sim.lon,sim.lat],zoom});
+      }
     }
 
     if (!map.isStyleLoaded()) return;
@@ -502,7 +507,7 @@ export function FlightMap({
         geometry: { type: "LineString", coordinates: unwrapCoordinates(trackCoords) },
       });
     }
-  }, [sim.lat, sim.lon, sim.heading_true, sim.altitude_msl_ft, sim.altitude_agl_ft, sim.on_ground, sim.connected, groundAirport, followPlane, trackCoords]);
+  }, [sim.lat, sim.lon, sim.heading_true, sim.altitude_msl_ft, sim.altitude_agl_ft, sim.on_ground, sim.connected, groundAirport, followPlane, canFollow, surfaceIcao, weatherMap, trackCoords]);
 
   // Poll free RainViewer global precipitation radar tiles when WX Radar is enabled
   useEffect(() => {
@@ -605,7 +610,7 @@ export function FlightMap({
     <div className={`map-card ${efbMode ? "efb-map-full" : ""}`} data-map-theme={mapDark ? "dark" : "light"}>
       <div ref={containerRef} className="map-canvas" />
       {mapNotice&&<div className="map-load-notice" role="status"><span>{mapNotice}</span><button type="button" className="map-pill-btn" onClick={()=>setRetryMap(v=>v+1)}>Retry map</button></div>}
-      {surfaceIcao?<AirportGroundOverlay position={sim.connected && sim.on_ground && validPosition(sim.lat,sim.lon)?[sim.lon,sim.lat]:null} key={workspaceKey+":"+surfaceIcao} inbound={surfaceIcao===dispatch.arrival.icao} workspaceKey={planned?workspaceKey:undefined} taxiView={planned?taxiView:null} provided={otherIcao?(otherLayout?.icao===otherIcao?otherLayout:null):ground?.[surfaceIcao]} map={weatherMap} icao={surfaceIcao} apiBase={apiBaseUrl} apiKey={apiKey} dark={mapDark}/>:false}
+      {surfaceIcao?<AirportGroundOverlay span={sim.wingspan_m} contacts={sim.ground_contacts} onFit={()=>setFollowPlane(false)} position={positionKnown && sim.on_ground?[sim.lon,sim.lat]:null} key={workspaceKey+":"+surfaceIcao} inbound={surfaceIcao===dispatch.arrival.icao} workspaceKey={planned?workspaceKey:undefined} taxiView={planned?taxiView:null} provided={otherIcao?(otherLayout?.icao===otherIcao?otherLayout:null):ground?.[surfaceIcao]} map={weatherMap} icao={surfaceIcao} apiBase={apiBaseUrl} apiKey={apiKey} dark={mapDark}/>:false}
 
       <RouteLayers workspaceKey={workspaceKey} basemap={pmtilesUrl?"PMTiles archive":"OpenFreeMap · OpenStreetMap"} desktop={desktopNav} live={sim.connected&&sim.simulator.toLowerCase().includes("msfs")} icao={surfaceIcao??undefined} map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
       <div className="map-controls-left">{!recorded&&<button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>}
@@ -613,12 +618,14 @@ export function FlightMap({
           type="button"
           className={`map-pill-btn ${followPlane ? "active" : ""}`}
           aria-pressed={followPlane}
-          onClick={() => {
+          disabled={!positionKnown&&!followPlane}
+          title={!positionKnown?"Waiting for a position in this map area":"Drag to stop following. Zoom to keep your preferred scale."}
+                    onClick={() => {
             if(!followPlane && desktopNav && groundAirport && onGroundChange){clearingGroundForFollow.current=true;onGroundChange(null);}
-            setFollowPlane(!followPlane);
+            manualZoom.current=false;setFollowPlane(!followPlane);
           }}
         >
-          {followPlane ? recorded?"Following recorded position":"Following aircraft" : recorded?"Follow recorded position":"Follow aircraft"}
+          {followPlane&&!canFollow?"Follow paused":followPlane ? recorded?"Following recorded position":"Following aircraft" : recorded?"Follow recorded position":"Follow aircraft"}
         </button>
         {efbMode && (
           <button type="button" className="map-pill-btn" onClick={fitWholeRoute}>

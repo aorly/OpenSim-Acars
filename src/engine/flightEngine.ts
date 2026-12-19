@@ -16,7 +16,7 @@ import type {
 } from "../types/acars";
 
 export const TRACE_COLUMNS=["t_ms","lat","lon","alt_agl_ft","ias_kt","gs_kt","vs_fpm","pitch","bank","hdg","g_force","on_ground",
-  "alt_true_msl_ft","alt_indicated_ft","fuel_kg","wind_dir_deg","wind_speed_kt","altimeter_qnh_hpa","flaps_index","flaps_pct","gear_down","spoilers_armed","spoilers_pct","autobrake_level","reversers_engaged","reverser1_engaged","reverser2_engaged","baro_std","autopilot_on","seatbelts_on","apu_on","battery_on","external_power_on","packs_on","anti_ice_on","wing_anti_ice_on","engine1_n1_pct","engine2_n1_pct","sim_rate","is_paused"];
+  "alt_true_msl_ft","alt_indicated_ft","fuel_kg","wind_dir_deg","wind_speed_kt","altimeter_qnh_hpa","flaps_index","flaps_pct","gear_down","spoilers_armed","spoilers_pct","autobrake_level","reversers_engaged","reverser1_engaged","reverser2_engaged","baro_std","autopilot_on","seatbelts_on","apu_on","battery_on","external_power_on","packs_on","anti_ice_on","wing_anti_ice_on","engine1_n1_pct","engine2_n1_pct","sim_rate","is_paused","turbulence_active"];
 const EARTH_RADIUS_NM = 3440.065;
 
 export function haversineNm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -29,7 +29,66 @@ export function haversineNm(lat1: number, lon1: number, lat2: number, lon2: numb
   return 2 * EARTH_RADIUS_NM * Math.asin(Math.sqrt(a));
 }
 
+export interface CabinRecord {
+  air: number; serving:boolean;
+  off: number;
+  signKnown: number;
+  rough: number;
+  rideKnown: number;
+  service: number;
+  boarded: number | null;
+  exited: number | null;
+  events: { at: number; text: string }[];
+}
+export function emptyCabin(): CabinRecord {
+  return { air:0, serving:false, off:0, signKnown:0, rough:0, rideKnown:0, service:0, boarded:null, exited:null, events:[] };
+}
+export function cabinReading(s:SimSnapshot, turbulence:boolean|null, phase:FlightPhase, now:number) {
+  const valid=s.connected && !s.is_paused && !s.is_slew;
+  const sign=valid && s.metric_availability?.seatbelts_on!==false && typeof s.seatbelts_on==="boolean" ? s.seatbelts_on : null;
+  const airborne=valid && s.on_ground===false && s.metric_availability?.on_ground!==false;
+  return {now, phase, valid, airborne, sign, turbulence:airborne?turbulence:null};
+}
+type Reading=ReturnType<typeof cabinReading>;
+export function advanceCabin(c:CabinRecord, prev:Reading|null, r:Reading, s:SimSnapshot) {
+  c.serving=false;
+  if(!r.valid)return;
+  const note=(text:string)=>{c.events.push({at:r.now,text});if(c.events.length>60)c.events.shift()};
+  const counters=[["boarded","BOARDING"],["exited","DEBOARDING"]] as const;
+  if(s.on_ground && s.metric_availability?.on_ground!==false && s.lvar_status==="ready") for(const [key,action] of counters){
+    if(key==="boarded"?r.phase!=="boarding":r.phase!=="shutdown"&&r.phase!=="taxi_in")continue;
+    const value=s.lvars?.["FSDT_GSX_NUMPASSENGERS_"+action+"_TOTAL"];
+    if(value!=null && Number.isInteger(value) && value>=0 && value<=1000) {
+      if(value>0 && !c[key])note(key==="boarded"?"Boarding underway":"Deboarding underway");
+      c[key]=value;
+    }
+  }
+  const elapsed=prev?r.now-prev.now:0;
+  if(!prev?.valid || elapsed<=0 || elapsed>3000)return;
+  if(prev.phase!==r.phase){
+    const announcement:Partial<Record<FlightPhase,string>>={pushback:"Pushback · prepare for departure",takeoff:"Cabin crew, seats for takeoff",climb:"Airborne",cruise:"Cruise altitude",descent:"Prepare the cabin for arrival",go_around:"Another approach ahead",landing:"Touchdown",shutdown:"Arrival at stand"};
+    const text=announcement[r.phase];if(text)note(text);
+  }
+  if(r.sign!==null && prev.sign!==r.sign)note(r.sign?"Seatbelt sign on":"Seatbelt sign off");
+  if(!r.airborne||!prev.airborne)return;
+  c.air+=elapsed;
+  if(prev.sign!==null && r.sign!==null){c.signKnown+=elapsed;if(!prev.sign)c.off+=elapsed}
+  if(prev.turbulence!==null && r.turbulence!==null){c.rideKnown+=elapsed;if(prev.turbulence)c.rough+=elapsed}
+  if(r.turbulence===true && prev.turbulence!==true)note("Bumpy air detected");
+  if(prev.turbulence===true && r.turbulence===false)note("Ride smoothing out");
+  if(prev.phase==="cruise"&&r.phase==="cruise"&&prev.sign===false&&r.sign===false&&prev.turbulence===false&&r.turbulence===false){
+    c.serving=true;
+    if(!c.service)note("Simulated service started");
+    if(c.service<1200000 && c.service+elapsed>=1200000)note("Simulated service completed");
+    c.service=Math.min(c.service+elapsed,1200000);
+  }
+}
+
 export class FlightEngine {
+  public cabin=emptyCabin();
+  private missedAt:number[]=[];
+  private approachStarts:number[]=[];
+  private cabinPrev:Reading|null=null;
   public phase: FlightPhase = "boarding";
   public oooi: OooiTimes = { out_utc: null, off_utc: null, on_utc: null, in_utc: null };
   public distanceFlownNm = 0;
@@ -71,6 +130,12 @@ export class FlightEngine {
   private hasBeenAirborne = false;
   private minApproachAglFt = Infinity;
   private climbedAfterLanding = false;
+  markDisconnected() {
+    this.cabinPrev=null;this.cabin.serving=false;this.turbWindow=[];
+    this.prevSnapshot = null;
+    this.ruleViolationSince.clear();
+  }
+
   private prevSnapshot: SimSnapshot | null = null;
   private depStartMs: number | null = null;
   private appStartMs: number | null = null;
@@ -126,12 +191,18 @@ export class FlightEngine {
     if(state.recording?.schema===2) {
       this.departureTrace=state.recording.departure;this.approachTrace=state.recording.approach_landing;
       this.wholeFlightTrace=state.recording.whole_flight??this.wholeFlightTrace;
+      for (const segment of [this.departureTrace,this.approachTrace,this.wholeFlightTrace]) {
+        for (const sample of segment.samples) if (sample.length === TRACE_COLUMNS.length-1) sample.push(null);
+      }
       this.depStartMs=this.departureTrace.started_at?Date.parse(this.departureTrace.started_at):null;
       this.appStartMs=this.approachTrace.started_at?Date.parse(this.approachTrace.started_at):null;
       this.lvarEvents=state.recording.lvar_events;this.lvarPrevious=state.recording.lvar_previous;
       this.recordingQuality=state.recording.quality;this.ruleLastTriggered=new Map(state.recording.cooldowns);
       this.unexpectedFuelAddedKg=state.recording.unexpected_fuel_added_kg;
       this.rolloutEnded=Boolean(this.recordingQuality.rollout_ended);
+      this.approachStarts=[...(state.recording.approachStarts??[])];
+      this.missedAt=[...(state.recording.missedAt??[])];
+      if(state.recording.cabin)this.cabin={...state.recording.cabin,events:[...state.recording.cabin.events],serving:false};
       if(state.recording.engine_state) {
         const saved=state.recording.engine_state;this.prevSnapshot=saved.previous;this.maxAltitudeMslFt=saved.max_altitude;
         this.minApproachAglFt=saved.min_approach??Infinity;this.climbedAfterLanding=saved.climbed_after_landing;this.touchdownMs=saved.touchdown_ms;
@@ -142,6 +213,7 @@ export class FlightEngine {
   public checkpointRecording(): RecordingCheckpoint {
     return {schema:2,departure:this.departureTrace,approach_landing:this.approachTrace,whole_flight:this.wholeFlightTrace,
       lvar_events:this.lvarEvents,lvar_previous:this.lvarPrevious,quality:{...this.recordingQuality,rollout_ended:this.rolloutEnded},cooldowns:[...this.ruleLastTriggered],unexpected_fuel_added_kg:this.unexpectedFuelAddedKg,
+      approachStarts:[...this.approachStarts],missedAt:[...this.missedAt],cabin:{...this.cabin,events:[...this.cabin.events]},
       engine_state:{previous:this.prevSnapshot,max_altitude:this.maxAltitudeMslFt,min_approach:Number.isFinite(this.minApproachAglFt)?this.minApproachAglFt:null,climbed_after_landing:this.climbedAfterLanding,touchdown_ms:this.touchdownMs}};
   }
 
@@ -193,8 +265,10 @@ export class FlightEngine {
 
     if (phaseChanged) {
       this.phase = nextPhase;
+      if(nextPhase==="approach")this.approachStarts.push(nowMs);
       if (nextPhase === "go_around") {
         this.landingMetrics.go_around_count += 1;
+        this.missedAt.push(nowMs);
         this.minApproachAglFt = Infinity;
         this.landingMetrics.stabilized_1000ft = null;
         this.landingMetrics.stabilized_500ft = null;
@@ -316,7 +390,9 @@ export class FlightEngine {
     }
 
     // Stabilized approach gates (1000 ft & 500 ft AGL)
-    if (this.phase === "approach" && !snap.on_ground) {
+    if (this.phase === "approach" && snap.on_ground===false && !snap.is_paused && !snap.is_slew &&
+        snap.metric_availability?.on_ground!==false &&
+        (["altitude_agl_ft","vs_fpm","bank_deg","ias_kt"] as const).every(k=>Number.isFinite(snap[k])&&snap.metric_availability?.[k]!==false)) {
       if (this.landingMetrics.stabilized_1000ft === null && snap.altitude_agl_ft <= 1000 && snap.altitude_agl_ft > 600) {
         const ok = snap.vs_fpm > -1200 && Math.abs(snap.bank_deg) < 15;
         this.landingMetrics.stabilized_1000ft = ok;
@@ -405,7 +481,10 @@ export class FlightEngine {
     }
 
     // Airborne turbulence detection (5-second rolling G-force spread, ignoring steep turns)
-    if (!snap.on_ground && Math.abs(snap.bank_deg) < 18) {
+    let recordedTurbulence: boolean | null = null;
+    this.turbulenceActive = false;
+    if (!snap.on_ground && !snap.is_paused && !snap.is_slew && Number.isFinite(snap.g_force) && Math.abs(snap.bank_deg) < 18 &&
+        snap.metric_availability?.g_force !== false && snap.metric_availability?.bank_deg !== false) {
       this.turbWindow.push({ t: nowMs, g: snap.g_force });
       const cutoff = nowMs - 5000;
       while (this.turbWindow.length > 0 && this.turbWindow[0].t < cutoff) {
@@ -420,13 +499,16 @@ export class FlightEngine {
         }
         const spread = maxG - minG;
         const maxDev = Math.max(Math.abs(maxG - 1.0), Math.abs(minG - 1.0));
-        this.turbulenceActive = spread >= 0.35 || maxDev >= 0.22;
+        recordedTurbulence = this.turbulenceActive = spread >= 0.35 || maxDev >= 0.22;
       }
     } else {
       this.turbulenceActive = false;
       this.turbWindow = [];
     }
 
+    const reading=cabinReading(snap,recordedTurbulence,this.phase,nowMs);
+    advanceCabin(this.cabin,this.cabinPrev,reading,snap);
+    this.cabinPrev=reading;
     this.recordingQuality={...this.recordingQuality,profile_id:snap.aircraft_profile_id??null,lvar_status:snap.lvar_status??"unavailable",
       metric_sources:snap.metric_sources??{},metric_availability:snap.metric_availability??{},capture_interval_target_ms:250};
     const changes:Record<string,number|null>={};
@@ -443,34 +525,37 @@ export class FlightEngine {
     if(!this.wholeFlightTrace.started_at)this.wholeFlightTrace.started_at=nowIso;
     const wholeElapsed=nowMs-Date.parse(this.wholeFlightTrace.started_at);
     const lastWhole=this.wholeFlightTrace.samples.at(-1)?.[0];
-    if(this.wholeFlightTrace.samples.length<12000&&(lastWhole==null||wholeElapsed-lastWhole>=5000))this.wholeFlightTrace.samples.push(toTraceSample(wholeElapsed,snap));
+    if(this.wholeFlightTrace.samples.length<12000&&(lastWhole==null||wholeElapsed-lastWhole>=5000))this.wholeFlightTrace.samples.push(toTraceSample(wholeElapsed,snap, recordedTurbulence));
 
     // Adaptive high-detail recording: Departure (takeoff -> 2,500 ft AGL)
+    if (["cruise","descent","approach","go_around","landing","taxi_in"].includes(this.phase) ||
+        (this.phase==="climb" && snap.altitude_agl_ft>2500)) this.recordingQuality.departure_closed=true;
     if (
       (this.phase === "takeoff" || (this.phase === "climb" && snap.altitude_agl_ft <= 2500)) &&
+      !this.recordingQuality.departure_closed && this.appStartMs===null &&
       this.departureTrace.samples.length < 3600
     ) {
       if (this.depStartMs === null) {
         this.depStartMs = nowMs;
         this.departureTrace.started_at = nowIso;
       }
-      this.departureTrace.samples.push(toTraceSample(nowMs - this.depStartMs, snap));
+      this.departureTrace.samples.push(toTraceSample(nowMs - this.depStartMs, snap, recordedTurbulence));
     }
 
     // Adaptive high-detail recording: Approach & Landing (2,500 ft AGL -> rollout < 30 kt)
     if (
-      (this.phase === "approach" || this.phase === "landing" || (this.phase==="taxi_in"&&!this.rolloutEnded)) &&
+      (this.phase === "approach" || this.phase === "go_around" || this.phase === "landing" || (this.phase==="taxi_in"&&!this.rolloutEnded)) &&
       this.approachTrace.samples.length < 7200
     ) {
       if (this.appStartMs === null) {
         this.appStartMs = nowMs;
         this.approachTrace.started_at = nowIso;
       }
-      this.approachTrace.samples.push(toTraceSample(nowMs - this.appStartMs, snap));
+      this.approachTrace.samples.push(toTraceSample(nowMs - this.appStartMs, snap, recordedTurbulence));
     }
 
     if(this.phase==="taxi_in"&&snap.on_ground&&snap.gs_kt<5)this.rolloutEnded=true;
-    const newEvents = this.evaluateRules(snap, nowMs, nowIso);
+    const newEvents = this.evaluateRules(snap, nowMs, nowIso,recordedTurbulence);
     this.prevSnapshot = snap;
 
     return { phaseChanged, newEvents };
@@ -592,7 +677,7 @@ export class FlightEngine {
     }
   }
 
-  private evaluateRules(snap: SimSnapshot, nowMs: number, nowIso: string): RuleEvent[] {
+  private evaluateRules(snap: SimSnapshot, nowMs: number, nowIso: string,recordedTurbulence:boolean|null): RuleEvent[] {
     const fuelDelta = this.prevSnapshot ? snap.fuel_kg - this.prevSnapshot.fuel_kg : 0;
     const metrics: Record<string, number | boolean> = {
       altitude_msl_ft: snap.altitude_msl_ft,
@@ -651,7 +736,22 @@ export class FlightEngine {
       go_around_count: this.landingMetrics.go_around_count,
     };
 
-    for(const [key,available] of Object.entries(snap.metric_availability??{})) if(!available)delete metrics[key];
+    // A missing switch is neither OFF nor ON. Exclude unsupported direct and derived values.
+    const raw=snap as unknown as Record<string,unknown>;
+    const known=(key:string)=>snap.metric_availability?.[key]!==false &&
+      (typeof raw[key]==="boolean" || Number.isFinite(raw[key]));
+    const derivedAvailable:Record<string,boolean>={
+      abs_bank_deg:known("bank_deg"),tailstrike:known("on_ground")&&known("pitch_deg"),
+      turbulence_active:recordedTurbulence!==null,
+      fuel_delta_kg:known("fuel_kg")&&!!this.prevSnapshot&&this.prevSnapshot.metric_availability?.fuel_kg!==false&&Number.isFinite(this.prevSnapshot.fuel_kg),
+      unexpected_fuel_added_kg:known("fuel_kg"),
+      arrival_distance_nm:this.landingMetrics.arrival_distance_nm!=null,
+      landed_at_destination:this.landingMetrics.landed_at_destination!=null,
+      touchdown_vs_fpm:this.landingMetrics.touchdown_vs_fpm!=null,
+      touchdown_g_force:this.landingMetrics.touchdown_g_force!=null,
+      bounce_count:true,go_around_count:true
+    };
+    for(const key of Object.keys(metrics))if(!(derivedAvailable[key]??known(key))||snap.metric_availability?.[key]===false)delete metrics[key];
     const emitted: RuleEvent[] = [];
 
     for (const rule of this.rulesManifest.rules) {
@@ -707,8 +807,8 @@ export class FlightEngine {
               bounce_count:this.landingMetrics.bounce_count,go_around_count:this.landingMetrics.go_around_count};
             const derivedKey=key in derived;
             const recorded=derivedKey?derived[key]:(snap as unknown as Record<string,unknown>)[key];
-            const known=snap.metric_availability?.[key]!==false&&(typeof recorded==="number"&&Number.isFinite(recorded)||typeof recorded==="boolean");
-            return [key,{value:known?recorded:null,source:known?(snap.metric_sources?.[key]??(derivedKey?"Derived by ACARS":"Simulator reading")):"Not recorded; evaluator fallback"}];
+            const known=key in metrics&&snap.metric_availability?.[key]!==false&&(typeof recorded==="number"&&Number.isFinite(recorded)||typeof recorded==="boolean");
+            return [key,{value:known?recorded:null,source:known?(snap.metric_sources?.[key]??(derivedKey?"Derived by ACARS":"Simulator reading")):"Not recorded"}];
           })),
         },
       };
@@ -749,11 +849,12 @@ function evalClause(clause: RuleClause, metrics: Record<string, number | boolean
   }
 }
 
-function toTraceSample(tMs: number, s: SimSnapshot): TraceSample {
+function toTraceSample(tMs: number, s: SimSnapshot, turbulence: boolean | null): TraceSample {
   const fields:Record<string,string>={alt_agl_ft:"altitude_agl_ft",pitch:"pitch_deg",bank:"bank_deg",hdg:"heading_true",alt_true_msl_ft:"altitude_true_msl_ft",alt_indicated_ft:"altitude_indicated_ft"};
   const record=s as unknown as Record<string,unknown>;
   return TRACE_COLUMNS.map(key=>{
     if(key==="t_ms")return tMs;
+    if(key==="turbulence_active")return turbulence===null?null:Number(turbulence);
     const source=fields[key]??key,value=record[source];
     if(s.metric_availability?.[source]===false)return null;
     if(typeof value==="boolean")return value?1:0;

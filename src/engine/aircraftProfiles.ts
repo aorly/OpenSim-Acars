@@ -80,6 +80,20 @@ export function matchAircraftProfile(titleOrIcao: string, simHint = "msfs"): Aca
   const hay = titleOrIcao.toLowerCase();
   const simLower = simHint.toLowerCase();
 
+  if(simLower.includes("msfs")){
+    const aliases:[RegExp,string][]=[
+      [/\bfnx[ _-]?(?:a?3(?:19|20|21))|fenix.*a?3(?:19|20|21)/,"fenix_a320"],
+      [/a32nx|(?:flybywire|\bfbw\b).*a(?:320|20n)/,"flybywire_a320n"],
+      [/ini[ -]?builds.*a?350|a350.*ini[ -]?builds/,"inibuilds_a350"],
+      [/ini[ -]?builds.*a?3(?:00|10)/,"inibuilds_a300"],
+      [/pmdg.*(?:b73[6789]|b38m)/,"pmdg_737_msfs"],
+      [/pmdg.*b77[237wf]/,"pmdg_777_msfs"],
+      [/synaptic.*(?:bcs[13]|a22)/,"synaptic_a220"]
+    ];
+    const hit=aliases.find(([pattern])=>pattern.test(hay));
+    const selected=hit&&BUNDLED_PROFILES.find(p=>p.meta.id===hit[1]);
+    if(selected)return selected;
+  }
   for (const profile of BUNDLED_PROFILES) {
     const pSim = (profile.meta.sim ?? "").toLowerCase();
     if (pSim && simLower && !simLower.includes(pSim) && pSim !== "all") {
@@ -227,11 +241,14 @@ export class AircraftActionMonitor {
   }
 
   public update(snap: SimSnapshot, nowIso = new Date().toISOString()): AircraftActionEvent[] {
-    if (snap.aircraft_title && (this.profile.meta.priority ?? 0) <= 1) {
+    if (snap.aircraft_title?.trim() && snap.connected) {
       const simHint = snap.simulator.toLowerCase().includes("xplane") ? "xplane" : "msfs";
       const matched = matchAircraftProfile(snap.aircraft_title, simHint);
       if (matched.meta.id !== this.profile.meta.id) {
         this.profile = matched;
+        this.prevState.clear();
+        this.pendingChange.clear();
+        this.initialized=false;
       }
     }
 
@@ -242,7 +259,9 @@ export class AircraftActionMonitor {
       if(this.profile.disabled?.[key])continue;
       const rules = features[key];
       let val: boolean | number | string | null = null;
-      if (rules) {
+      if (key==="Seatbelts" && this.profile.meta.id==="synaptic_a220" && snap.aircraft_profile_id==="synaptic_a220") {
+        val = fallbackBool(key,snap);
+      } else if (rules) {
         val = evalFeature(rules, snap);
       }
       if (val === "ignore") {
@@ -407,12 +426,26 @@ export function normalizeAircraftSnapshot(snap: SimSnapshot, profile=matchAircra
   const out=next as unknown as Record<string,unknown>;
 
   for(const [key,val] of Object.entries(snap)) if(typeof val==="number"||typeof val==="boolean") {
-    next.metric_availability[key]=typeof val==="boolean"||Number.isFinite(val);next.metric_sources[key]="simulator";
+    next.metric_availability[key]=snap.metric_availability?.[key]!==false && (typeof val==="boolean"||Number.isFinite(val));next.metric_sources[key]=next.metric_availability[key]?"simulator":"unavailable";
   }
   for(const [feature,key] of Object.entries(FEATURE_METRICS)) {
     const rules=profile.features?.[feature];if(!rules)continue;
     const needed=new Set<string>();rules.forEach(r=>collectLvars(r.if,needed));
     const actual=evalFeature(rules,snap);
+    if (profile.meta.id === "synaptic_a220" && feature === "Seatbelts") {
+      const selector = snap.lvars?.["A22X Seat Belt Lights"];
+      if (selector === 0 || selector === 2) {
+        out[key] = selector === 2;
+        next.metric_availability[key] = true;
+        next.metric_sources[key] = "aircraft_lvar";
+      } else {
+        const available = snap.connected && typeof snap.seatbelts_on === "boolean" && snap.metric_availability?.seatbelts_on !== false;
+        out[key] = available ? snap.seatbelts_on : undefined;
+        next.metric_availability[key] = available;
+        next.metric_sources[key] = available ? "simulator" : "unavailable";
+      }
+      continue;
+    }
     if(profile.disabled?.[feature]||actual==="ignore"||(needed.size>0&&actual===null)) {
       next.metric_availability[key]=false;next.metric_sources[key]="unavailable";out[key]=undefined;
     } else if(typeof actual==="boolean") {out[key]=actual;next.metric_availability[key]=true;next.metric_sources[key]=needed.size?"aircraft_lvar":"simulator";}
@@ -427,12 +460,18 @@ export function normalizeAircraftSnapshot(snap: SimSnapshot, profile=matchAircra
   }
   const selected=new Set<string>();Object.values(profile.features??{}).forEach(rules=>rules.forEach(r=>collectLvars(r.if,selected)));
   if(profile.meta.id.startsWith("fenix")){selected.add("S_FC_CAPT_EFIS_BARO_STD");selected.add("S_PED_SPOILER_ARM");}
-  if(profile.meta.id.includes("a32nx")||profile.meta.id.includes("fbw"))selected.add("A32NX_AIRLINER_VR_SPEED");
-  next.lvars=Object.fromEntries(Object.entries(snap.lvars??{}).filter(([key,val])=>(selected.has(key)||key.startsWith("FSDT_GSX_"))&&Number.isFinite(val)));
+  extraSignals(profile.meta.id).forEach(n=>selected.add(n));
+  next.lvars=Object.fromEntries(Object.entries(snap.lvars??{}).filter(([key,val])=>(selected.has(key)||(profile.meta.id==="synaptic_a220" && key.startsWith("A22X "))||key.startsWith("FSDT_GSX_"))&&Number.isFinite(val)));
   return next;
 }
 
 
+function extraSignals(id:string):string[]{
+ if(id==="flybywire_a320n")return ["A32NX_AIRLINER_VR_SPEED","A32NX_OVHD_APU_MASTER_SW_PB_IS_ON"];
+ if(id==="synaptic_a220")return ["A22X Seat Belt Lights","A22X No PED Lights","A22X Passenger Oxygen","A22X Cockpit Door Open","A22X APU Door","A22X NLG Door"];
+ if(id==="fenix_a320")return ["S_FC_CAPT_EFIS_BARO_STD","S_PED_SPOILER_ARM","S_MIP_PARKING_BRAKE"];
+ return [];
+}
 export interface AircraftCompatibilityReading {
   id: string; label: string; available: boolean; disabled: boolean;
   value: number | boolean | null; unit: string; source: string; reason: string;
@@ -448,7 +487,7 @@ export function describeAircraftCompatibility(snap: SimSnapshot, demo=false) {
   const expected=new Set<string>();
   const rows:AircraftCompatibilityReading[]=[];
   if(profile.meta.id.startsWith("fenix")) {expected.add("S_FC_CAPT_EFIS_BARO_STD");expected.add("S_PED_SPOILER_ARM");}
-  for(const [id,label,unit] of [["altitude_msl_ft","Altitude","ft"],["ias_kt","Airspeed","kt"],["fuel_kg","Fuel","kg"],["gs_kt","Groundspeed","kt"],
+  for(const [id,label,unit] of [["wingspan_m","Wingspan","m"],["altitude_msl_ft","Altitude","ft"],["ias_kt","Airspeed","kt"],["fuel_kg","Fuel","kg"],["gs_kt","Groundspeed","kt"],
     ["flaps_index","Flap position","index"],["gear_down","Gear down",""],["spoilers_armed","Spoilers armed",""],["baro_std","STD barometer mode",""]]) {
     const value=(snap as unknown as Record<string,unknown>)[id];
     const available=live&&(typeof value==="boolean"||typeof value==="number"&&Number.isFinite(value))&&snap.metric_availability?.[id]!==false;
@@ -471,9 +510,11 @@ export function describeAircraftCompatibility(snap: SimSnapshot, demo=false) {
       value:available?value as number|boolean:null,source:needed.size?"Aircraft variable":"Simulator",
       reason:disabled?"Disabled by aircraft profile":!live?inactiveReason:unsupportedInput?"Input not supported by this connection":missing?"Aircraft variable not received":"Reading unavailable"});
   }
+  extraSignals(profile.meta.id).forEach(n=>expected.add(n));
+  const signals=[...expected].sort().map(name=>({name,value:live&&Number.isFinite(snap.lvars?.[name])?snap.lvars![name]:null}));
   const received=[...expected].filter(n=>Number.isFinite(snap.lvars?.[n]));
   const gsx=Object.keys(snap.lvars??{}).filter(n=>n.startsWith("FSDT_GSX_")&&Number.isFinite(snap.lvars?.[n]));
-  return {profile,live,demo:isDemo,rows,
+  return {profile,live,demo:isDemo,rows,signals,
     available:rows.filter(r=>r.available).length,expectedLvars:expected.size,receivedLvars:live?received.length:0,gsxLvars:live?gsx.length:0,
     generic:(profile.meta.priority??0)<=1,diagnostics:snap.lvar_diagnostics??null};
 }

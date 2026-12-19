@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
 const {outputText}=ts.transpileModule(fs.readFileSync(new URL('../src/services/checklists.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}});
-const {resolveChecklist,chooseChecklist,checklistReading,checklistScope}=await import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
+const {resolveChecklist,chooseChecklist,checklistReading,checklistStatus,checklistScope}=await import('data:text/javascript;base64,'+Buffer.from(outputText).toString('base64'));
 const root=new URL('../src/data/checklists/',import.meta.url);
 const load=folder=>fs.readdirSync(new URL(folder,root)).filter(f=>f.endsWith('.json')).map(f=>JSON.parse(fs.readFileSync(new URL(folder+'/'+f,root),'utf8')));
 const templates=load('templates'),definitions=load('aircraft'),catalog=definitions.map(d=>resolveChecklist(d,templates));
@@ -41,4 +41,12 @@ test('missing, disconnected, wrong-type or explicitly unavailable data never ver
 test('manual checks are isolated by flight, reservation, registration, checklist, live title and simulator',()=>{
  const args=['flight-a',1,'CS-AAA','a320','Fenix A320','msfs'],scope=checklistScope(...args);
  for(let i=0;i<args.length;i++){const changed=[...args];changed[i]=i===1?2:args[i]+'-other';assert.notEqual(checklistScope(...changed),scope);}
+});
+
+test('manual checks do not mask a live mismatch and can return to automatic',()=>{
+ assert.deepEqual(checklistStatus(false,true),{conflict:true,done:false});
+ assert.equal(checklistStatus(null,true).done,true);
+ assert.equal(checklistStatus(null).done,false);
+ assert.equal(checklistStatus(true,false).done,false);
+ assert.equal(checklistStatus(true).done,true);
 });

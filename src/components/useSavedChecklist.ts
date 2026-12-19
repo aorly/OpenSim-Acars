@@ -15,5 +15,5 @@ export function useManualChecklist(key:string,scope:string,c:ResolvedChecklist){
  const [memory,setMemory]=useState<{identity:string;value:Record<string,boolean>}|null>(null),[error,setError]=useState('');
  const value=memory?.identity===identity?memory.value:restored.value;
  const commit=(next:Record<string,boolean>)=>{setMemory({identity,value:next});try{if(!key)throw new Error();writeRecord(localStorage,'opensim_checklist_manual_v1:'+key+':'+scope,{version:1,definition,items:next,savedAt:new Date().toISOString()});setError('');}catch{setError('Manual checks remain in this view but could not be saved on this PC.');}};
- return {value,set:(item:string,done:boolean)=>commit({...value,[item]:done}),reset:()=>commit({}),error:error||restored.error};
+ return {value,clear:(item:string)=>{const next={...value};delete next[item];commit(next)},set:(item:string,done:boolean)=>commit({...value,[item]:done}),reset:()=>commit({}),error:error||restored.error};
 }

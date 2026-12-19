@@ -8,7 +8,7 @@ export function navSource():NavSource{
 }
 type Ground={
  origin:XY; points:Record<number,XY>;names:Record<number,string>;
- stands:Record<number,{pos:XY;kind:number;name:number;number:number}>;
+ stands:Record<number,{pos:XY;kind:number;name:number;number:number;radius?:number}>;
  paths:{kind:number;start:number;end:number;name_index:number}[];
  runways:{lat:number;lon:number;heading:number;length:number;ends:string}[];
 };
@@ -21,7 +21,7 @@ export function toTaxiLayout(data:Ground,icao:string,provider:string):GroundLayo
    const a=data.points[p.start],b=p.kind===3?data.stands[p.end]?.pos:data.points[p.end];
    return a&&b?[line(p.kind===3?"":data.names[p.name_index]??"",offset(...a),offset(...b))]:[];
  });
- const stands=Object.values(data.stands).filter(s=>s.kind!==13).map((s):Feature<Point>=>({type:"Feature",properties:{name:(s.name>=12&&s.name<=37?String.fromCharCode(65+s.name-12):"")+s.number},geometry:{type:"Point",coordinates:offset(...s.pos)}}));
+ const stands=Object.values(data.stands).filter(s=>s.kind!==13).map((s):Feature<Point>=>({type:"Feature",properties:{radius:s.radius,name:(s.name>=12&&s.name<=37?String.fromCharCode(65+s.name-12):"")+s.number},geometry:{type:"Point",coordinates:offset(...s.pos)}}));
  const runways=data.runways.map(r=>{
    const theta=r.heading*Math.PI/180,x=r.length/2*Math.sin(theta),y=r.length/2*Math.cos(theta);
    return line(r.ends,offset(-x,-y,r.lat,r.lon),offset(x,y,r.lat,r.lon));

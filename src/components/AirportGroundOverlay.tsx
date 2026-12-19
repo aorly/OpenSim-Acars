@@ -10,7 +10,8 @@ const groundColors = {
  light: { runways:"#283957", taxiways:"#230c93", stands:"#397624", helipads:"#b32343", aprons:"#b2c8dc" },
 };
 
-export function AirportGroundOverlay({map,icao,apiBase,apiKey,dark,position,provided,workspaceKey,inbound,taxiView}:{position?:[number,number]|null;provided?:GroundLayout|null;workspaceKey?:string;inbound:boolean;taxiView?:TaxiMapRoute|null;map:maplibregl.Map|null;icao:string;apiBase:string;apiKey:string;dark:boolean}){
+import {SurfacePanel} from "./SurfacePanel";
+export function AirportGroundOverlay({span,contacts,onFit,map,icao,apiBase,apiKey,dark,position,provided,workspaceKey,inbound,taxiView}:{span?:number;contacts?:[number,number][];onFit?:()=>void;position?:[number,number]|null;provided?:GroundLayout|null;workspaceKey?:string;inbound:boolean;taxiView?:TaxiMapRoute|null;map:maplibregl.Map|null;icao:string;apiBase:string;apiKey:string;dark:boolean}){
  const [layout,setLayout]=useState<GroundLayout|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(""),[retry,setRetry]=useState(0);
  const [visible,setVisible]=useState<Record<GroundLayer,boolean>>({runways:true,taxiways:true,stands:true,helipads:true,aprons:true});
  const [rendered,setRendered]=useState(false);
@@ -100,6 +101,7 @@ export function AirportGroundOverlay({map,icao,apiBase,apiKey,dark,position,prov
    if(!map||!route)return;
    const bounds=new maplibregl.LngLatBounds();
    for(const p of route.coordinates)bounds.extend(p);
+   onFit?.();
    map.fitBounds(bounds,{padding:65,maxZoom:18,duration:0});
  }
  useEffect(()=>{
@@ -145,8 +147,9 @@ export function AirportGroundOverlay({map,icao,apiBase,apiKey,dark,position,prov
  const notice=error ? "Unavailable" : loading || !current ? "Loading…" : !available ? "No data" :
    !rendered ? "Drawing…" : current.truncated.length || current.excluded ? "Partial" : "";
  return <div className="ground-data-panel">
+   {current && position && <SurfacePanel layout={current} position={position} contacts={contacts??[]} span={span} hold={route&&!route.preview?hold:null} onFit={onFit} map={map}/>}
    {route && <button type="button" className="map-pill-btn" onClick={fitTaxi} title="Fit taxi path · simulator reference only" style={{maxWidth:'15rem',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{route.preview?'Preview':inbound?'Taxi in':'Taxi out'} · {route.label}</button>}
-   {progress && <span className="map-pill-btn">On {progress.current}{progress.next?' · '+(progress.turn?progress.turn+' onto ':'Next ')+progress.next:' · final taxiway'}</span>}
+   {progress && <span className="map-pill-btn">On {progress.current}{progress.next?' · '+(progress.turn?progress.turn+' onto ':'Next ')+progress.next+' in '+progress.nextM+' m':' · final taxiway'} · {progress.remainingM} m left</span>}
    {route && !route.preview && <button className="map-pill-btn" type="button" onClick={()=>setPlacing(p=>!p)}>{placing?'Tap hold point · cancel':hold?'Move hold short':'Mark hold short'}</button>}
    {hold && !route?.preview && <button className="map-pill-btn" type="button" onClick={()=>saveHold(null)}>Clear hold</button>}
    {markerError && <span role="alert">{markerError}</span>}
@@ -176,7 +179,7 @@ export function AirportGroundOverlay({map,icao,apiBase,apiKey,dark,position,prov
      </div>
    </details>
    {available && <button className="ground-fit" type="button" aria-label="Fit airport geometry" title="Fit airport geometry"
-     onClick={()=>{const extent=groundExtent(current);if(map&&extent)map.fitBounds(extent,{padding:50,maxZoom:16,duration:0});}}>
+     onClick={()=>{const extent=groundExtent(current);if(map&&extent)onFit?.();if(map&&extent)map.fitBounds(extent,{padding:50,maxZoom:16,duration:0});}}>
      <Scan size={16}/>
    </button>}
  </div>;

@@ -3,6 +3,7 @@ import {routePoints,projectRoute,interpolate} from "../services/routeGeometry";
 import type { ActiveDispatch, SimSnapshot } from "../types/acars";
 
 interface VerticalProfileProps {
+  history?: import("../services/performance").Observation[];
   dispatch: ActiveDispatch;
   sim: SimSnapshot;
   isDemo?:boolean;
@@ -44,7 +45,7 @@ async function fetchTerrainElevationsFt(points: Array<{ lat: number; lon: number
   }
 }
 
-export function VerticalProfile({ dispatch, sim,isDemo=false }: VerticalProfileProps) {
+export function VerticalProfile({ dispatch, sim,isDemo=false, history=[] }: VerticalProfileProps) {
   const containerRef=useRef<HTMLDivElement>(null);
   const [width,setWidth]=useState(900);
   const [terrainFt, setTerrainFt] = useState<number[]>([]);
@@ -164,7 +165,7 @@ export function VerticalProfile({ dispatch, sim,isDemo=false }: VerticalProfileP
           </g>
         ))}
 
-        {planPath&&<path d={planPath} fill="none" stroke="var(--pilot-selected-ink)" strokeWidth="2.2" />}
+        {planPath&&<path d={planPath} fill="none" stroke="var(--pilot-selected-ink)" strokeDasharray={history.length > 1 ? "6 4" : undefined} strokeWidth="2.2" />}
 
         {/* SimBrief MORA clearance line */}
         {moraPath && <path d={moraPath} fill="none" stroke="#ffbf46" strokeWidth="1.2" strokeDasharray="4 4" opacity="0.7" />}
@@ -189,6 +190,7 @@ export function VerticalProfile({ dispatch, sim,isDemo=false }: VerticalProfileP
         })}
 
         {/* Live aircraft position */}
+        {history.length>1&&<path d={history.map((p,i)=>(!i||p.breakBefore?"M":"L")+xOf(p.nm).toFixed(1)+" "+yOf(p.ft).toFixed(1)).join(" ")} fill="none" stroke="var(--perf-track, #199ec8)" strokeWidth="2.5"><title>Recorded altitude · current session</title></path>}
         {projection&&<g><line x1={acX} x2={acX} y1={padT} y2={padT+plotH} stroke="var(--pilot-ink-muted)" strokeDasharray="3 3"/><circle cx={acX} cy={acY} r="5" fill="#84c959" stroke="#0d131d" strokeWidth="1.8"><title>{`${projection.distNm.toFixed(1)} NM along route; ${projection.crossTrackNm.toFixed(1)} NM off route; ${Math.round(sim.altitude_msl_ft)} ft MSL`}</title></circle></g>}
       </svg>
     </div>

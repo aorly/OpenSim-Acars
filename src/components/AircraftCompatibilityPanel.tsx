@@ -36,6 +36,10 @@ export function AircraftCompatibilityPanel({snapshot,demo,appVersion}:{snapshot:
       <div><dt>Switch connection</dt><dd><Radio size={14} aria-hidden="true"/>{model.live&&!model.diagnostics?"Source not reported":source}<small>Companion: {companion}</small></dd></div>
       <div><dt>Readings available</dt><dd className="tabular">{model.available} / {model.rows.length}<small>{model.expectedLvars?`${model.receivedLvars} / ${model.expectedLvars} profile variables · `:""}{model.gsxLvars} GSX variables</small></dd></div>
     </dl>
+    {model.signals.length>0&&<details className="compatibility-details"><summary>Aircraft variables · {model.receivedLvars} of {model.expectedLvars} received</summary>
+      <p>Raw simulator values for this profile. A switch position of zero is a reading. Missing inputs stay unknown.</p>
+      <div className="ops-signals">{model.signals.map(s=><div key={s.name}><code>{s.name}</code><b>{s.value==null?"Unavailable":Number(s.value.toFixed(3))}</b></div>)}</div>
+    </details>}
     {model.live&&model.expectedLvars>model.receivedLvars&&<p className="compatibility-note"><AlertCircle size={16} aria-hidden="true"/>Some aircraft switches are missing. Check the companion is installed and restart MSFS after installation. Missing readings stay unavailable.</p>}
     {snapshot.simulator.toLowerCase().includes("xplane")&&<p className="compatibility-note">X-Plane uses basic UDP telemetry. Aircraft-specific switch datarefs are not connected in this build.</p>}
     <details className="compatibility-details"><summary>Review readings &amp; cockpit checks</summary>

@@ -1,16 +1,29 @@
+import {useDeviceFlag} from "./DisplayMode";
+import {PanelLeftOpen,PanelLeftClose,TicketsPlane} from "lucide-react";
+import {Cabin} from "./Cabin";
+import {UsersRound} from "lucide-react";
+import {Comms} from "./Comms";
+import type {RadioLink} from "./useRadio";
+import {formatArrivalGateTelex,formatLoadsheetTelex,formatDebriefTelex} from "../services/hoppieService";
+import {PerformancePage,PhaseReadings,usePerformance} from "./PerformancePage";
+import {ChartNoAxesCombined} from "lucide-react";
+import "../styles/performance.css";
 import {SimulatorMap} from "./SimulatorMap";
 import type {AtisReport,AtisNetwork} from '../services/networkAtis';
 import type {GroundLayout} from '../services/groundLayout';
 import type {TaxiMapRoute} from '../services/taxiRoute';
 import { Airframe, Sector } from "./Sector";
-import { ArrowRight, BookOpen, History } from "lucide-react";
+import {PlanningButton} from "./Trip6";
+import { BookingWorkspace } from "./BookingWorkspace";
+import type { BookingApi } from "../services/acarsApi";
+import { ArrowRight, BookOpen, History, Send } from "lucide-react";
 import {ConnectionHealth,type SiteContact,type MapContact} from "./ConnectionHealth";
 import {phaseWorkspace} from "../services/workspaceGuidance";
 import {FlightCoaching} from "./FlightCoaching";
 import {useChecklistSelection,useManualChecklist} from "./useSavedChecklist";
 import {aircraftChecklists} from "../data/checklists/catalog";
-import {chooseChecklist,checklistReading,checklistScope} from "../services/checklists";
-import { useEffect, useMemo, useState } from "react";
+import {chooseChecklist,checklistReading,checklistStatus,checklistScope} from "../services/checklists";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Play,
   Activity,
@@ -54,8 +67,8 @@ import type {
   SimSnapshot,
 } from "../types/acars";
 
-type EfbStage = "summary" | "briefing" | "map" | "checklist" | "log";
-type BriefFilter = "summary" | "metar" | "taf" | "ofp" | "load" | "hoppie";
+type EfbStage = "cabin" | "comms" | "performance" | "summary" | "booking" | "briefing" | "map" | "checklist" | "log";
+type BriefFilter = "summary" | "metar" | "taf" | "ofp" | "load";
 type MapPanel = null | "ofp" | "waypoints" | "airfields" | "radios";
 
 function fmtUtc(iso: string | null): string {
@@ -68,6 +81,8 @@ function fmtUtc(iso: string | null): string {
 export interface TabletEfbViewProps {
   lan?: boolean;
   onOpenReplay:()=>void;
+  onReplayAt?:(time:number)=>void;
+  cabinRecord?:import("../engine/flightEngine").CabinRecord;
   replaySamples:number;
   siteContact:SiteContact;
   lastSimSample:number|null;
@@ -82,6 +97,8 @@ export interface TabletEfbViewProps {
   phase: FlightPhase;
   sim: SimSnapshot;
   dispatch: ActiveDispatch | null;
+  bookingApi?: BookingApi | null;
+  onBookingSuccess?: () => Promise<void>;
   siteDispatchUrl: string;
   preflight: PreflightReport | null;
   interrupted: PersistedFlightSession | null;
@@ -113,22 +130,14 @@ export interface TabletEfbViewProps {
   onFinishFlight: () => void;
   onCancelFlight: () => void;
   onRefreshMetars: () => void | Promise<void>;
-  hoppieLogon: string;
-  onPollHoppie: () => Promise<void>;
+  radio?:RadioLink;
   atisReports?:AtisReport[];
   onRequestDatis: (icao: string, source:AtisNetwork|'Auto') => Promise<void>;
-  onSendLoadsheetTelex: () => Promise<void>;
-  onSendCpdlcReply: (
-    atcStation: string,
-    reply: "WILCO" | "ROGER" | "STANDBY" | "UNABLE",
-    incomingPacket?: string,
-  ) => Promise<void>;
-  onSendTelex: (toCallsign: string, text: string) => Promise<void>;
 }
 
 export function TabletEfbView({
   lan=false,
-  onOpenReplay,replaySamples,siteContact,lastSimSample,
+  onReplayAt,onOpenReplay,cabinRecord,replaySamples,siteContact,lastSimSample,
   ground,workspaceKey,
   ownPilotId,
   ownPirepId,
@@ -143,7 +152,9 @@ export function TabletEfbView({
   onAdvanceDemo,
   sim,
   dispatch,
-  siteDispatchUrl: _siteDispatchUrl,
+  bookingApi = null,
+  onBookingSuccess = async () => {},
+  siteDispatchUrl,
   preflight,
   interrupted,
   oooi,
@@ -170,20 +181,42 @@ export function TabletEfbView({
   onFinishFlight,
   onCancelFlight,
   onRefreshMetars,
-  hoppieLogon,
-  onPollHoppie,
-  atisReports=[],onRequestDatis,
-  onSendLoadsheetTelex,
-  onSendCpdlcReply,
-  onSendTelex,
+  radio,atisReports=[],onRequestDatis,
 }: TabletEfbViewProps) {
   const [confirmAction, setConfirmAction] = useState<"file" | "cancel" | null>(null);
+  const reportDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = reportDialog.current;
+    if (confirmAction === "file" && view === "active" && !lan) {
+      if (dialog && !dialog.open) dialog.showModal();
+    } else if (dialog?.open) {
+      dialog.close();
+    }
+  }, [confirmAction, view, lan]);
+
   const [healthOpen,setHealthOpen]=useState(false);
   const [mapHealth,setMapHealth]=useState<MapContact>({state:"unopened",success:null});
   const [mapRevision,setMapRevision]=useState(0);
   const [groundAirport,setGroundAirport]=useState<"departure"|"arrival"|null>(null);
+  const performance=usePerformance(dispatch,sim,phase,view==="active",oooi,departureMetrics);
   const suggestion=phaseWorkspace(phase,view==="active");
+  const [folded,setFolded]=useDeviceFlag("opensim.rail.folded.v1");
+  const rail=useRef<HTMLElement>(null);
   const [stage, setStage] = useState<EfbStage>("summary");
+  useEffect(()=>{
+    const reveal=()=>rail.current?.querySelector('[aria-current="page"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
+    reveal();
+    window.addEventListener("resize",reveal);
+    return ()=>window.removeEventListener("resize",reveal);
+  },[stage,folded]);
+  const latestUnread=radio?.unread.at(-1)?.id;
+  const [toast,setToast]=useState<string>();
+  useEffect(()=>{
+    if(!latestUnread)return;
+    setToast(latestUnread);
+    const handle=setTimeout(()=>setToast(undefined),7000);
+    return ()=>clearTimeout(handle);
+  },[latestUnread]);
   const [compareWeather,setCompareWeather] = useState(true);
   const [briefFilter, setBriefFilter] = useState<BriefFilter>("summary");
   const [wxMode, setWxMode] = useState<"raw" | "decode">("decode");
@@ -217,9 +250,6 @@ export function TabletEfbView({
   const selection=useChecklistSelection(workspaceKey);
   const selectedChecklist=selection.value.phase;
   const setSelectedChecklist=(phase:string|null)=>selection.save({phase});
-  const [telexTo, setTelexTo] = useState("JGOOPS");
-  const [telexBody, setTelexBody] = useState("");
-  const [hoppieNotice, setHoppieNotice] = useState<string | null>(null);
   const [ofpSearch, setOfpSearch] = useState("");
   const [showCompleted, setShowCompleted] = useState(false);
   const [showPreflightDetails, setShowPreflightDetails] = useState(false);
@@ -241,8 +271,10 @@ export function TabletEfbView({
     const reading = checklistReading(item, sim, isDemo);
     const autoOk = reading === true;
     const hasManual = typeof manual[manualKey] === "boolean";
-    return { item, manualKey, reading, autoOk, hasManual, done: hasManual ? manual[manualKey] : autoOk };
+    return { item, manualKey, reading, autoOk, hasManual, ...checklistStatus(reading,manual[manualKey]) };
   });
+  const phaseGroup=checklist.groups.find(c=>c.phases.includes(phase));
+  const conflicts=checklistRows.filter(row=>row.conflict);
   const checkedCount = checklistRows.filter(row => row.done).length;
   const progress = useMemo(() => {
     if (
@@ -303,10 +335,22 @@ export function TabletEfbView({
   };
 
   return (
-    <div className="efb-root">
+    <div className="efb-root deck-root" data-folded={folded}>
       {healthOpen&&<ConnectionHealth sim={sim} lastSample={lastSimSample} site={siteContact} map={mapHealth} metars={metars} demo={isDemo} busy={busy} onSite={onRefreshDispatch} onWeather={refreshBriefWeather} onMap={()=>{setMapRevision(v=>v+1);setStage("map");setHealthOpen(false);}} onClose={()=>setHealthOpen(false)}/>}
-      {/* MAIN STAGE */}
+      <div className="deck-work">
       <div className="efb-stage" data-page={stage}>
+        {stage!=="comms" && toast===latestUnread && !!radio?.unread.length && <button className="radio-alert" onClick={()=>setStage("comms")}>New message · {radio.unread.at(-1)?.from}</button>}
+        {stage==="comms" && (!dispatch?<p className="brief-empty">Select a flight for communications.</p>:radio&&!lan&&!isDemo?
+          <Comms key={radio.key} radio={radio} flight={dispatch}
+            atis={<DatisPanel key={workspaceKey} reports={atisReports} departure={dispatch.departure.icao} arrival={dispatch.arrival.icao} readOnly={!radio.enabled||radio.busy} request={onRequestDatis}/>}
+            company={[formatLoadsheetTelex(dispatch),formatArrivalGateTelex(dispatch,detectedStand||"NOT CONFIRMED",null),...(oooi.in_utc?[formatDebriefTelex(dispatch,oooi,landingMetrics?.touchdown_vs_fpm??null,landingMetrics?.touchdown_g_force??null,liveScore)]:[])]}/>
+          :<section className="radio-page"><h2>Communications · read only</h2><DatisPanel reports={atisReports} readOnly request={onRequestDatis}/>{hoppieMessages.map((m,i)=><article key={i}>{m.from}<pre>{m.packet}</pre></article>)}</section>)}
+        {stage==="cabin" && <Cabin key={String(ownPilotId)+apiBaseUrl+dispatch?.aircraft?.registration} scope={String(ownPilotId)+"@"+apiBaseUrl}
+          record={cabinRecord} pax={ls?.pax_count??null} phase={phase} tail={dispatch?.aircraft?.registration}
+          rate={landingMetrics?.touchdown_vs_fpm??null} live={view==="active"&&sim.connected&&!sim.is_paused&&!sim.is_slew} active={view==="active"}
+          sign={sim.connected&&sim.metric_availability?.seatbelts_on!==false?sim.seatbelts_on??null:null} demo={isDemo}/>}
+        {stage==="performance" && <PerformancePage data={performance} dispatch={dispatch} sim={sim} demo={isDemo} phase={phase} active={view==="active"} onMap={()=>setStage("map")}/>}
+        {stage === "booking" && <BookingWorkspace key={String(ownPilotId)+'@'+apiBaseUrl} account={String(ownPilotId)+"@"+apiBaseUrl} airports={airacAirports} dark={theme==="dark"} api={bookingApi} blocked={view !== "idle" || !!interrupted || busy || isDemo || lan} onBooked={onBookingSuccess} />}
         {/* Flight overview: live state first, planning details on demand. */}
         {stage === "summary" && (
           <div className="efb-summary">
@@ -321,9 +365,9 @@ export function TabletEfbView({
                   </span>
                   <div className="resume-actions">
                     <button type="button" className="btn btn-primary" onClick={onResumeInterrupted}>
-                      Resume flight
+                      {interrupted.pending_finish_payload?"Retry upload":"Resume flight"}
                     </button>
-                    <button type="button" className="btn btn-secondary" onClick={onDiscardInterrupted}>
+                    <button type="button" className="btn btn-secondary" disabled={busy || !!interrupted.pending_finish_payload} onClick={onDiscardInterrupted}>
                       Discard
                     </button>
                   </div>
@@ -336,12 +380,12 @@ export function TabletEfbView({
                 <Plane size={28} style={{ margin: "0 auto", color: "var(--pilot-primary)" }} />
                 <h2 style={{ margin: "4px 0" }}>No active flight booked</h2>
                 <p className="muted" style={{ margin: 0 }}>
-                  Book any route, tour leg, or charter on JGO Dispatch and generate your SimBrief OFP — OpenSim ACARS checks automatically every 30s.
+                  {lan?"Choose a flight on the connected PC.":bookingApi?"Explore schedules, free routes, missions and journeys.":"Choose a flight on your airline website, then refresh dispatch."}
                 </p>
                 {!lan && <div className="row" style={{ marginTop: 8 }}>
-                  <button type="button" className="btn btn-primary" onClick={onOpenSiteDispatch}>
-                    Open JGO Dispatch <ExternalLink size={14} />
-                  </button>
+                  {bookingApi?<button type="button" className="btn btn-primary" onClick={() => setStage("booking")}>
+                    Book a flight <Plane size={14} />
+                  </button>:!isDemo&&siteDispatchUrl&&<button type="button" className="btn btn-primary" onClick={onOpenSiteDispatch}>Open airline schedule</button>}
                   <button type="button" className="btn btn-secondary" disabled={busy} onClick={onRefreshDispatch}>
                     <RefreshCw size={14} /> Refresh
                   </button>
@@ -376,6 +420,7 @@ export function TabletEfbView({
                 >
                   <FileText size={14} /> Full OFP
                 </button>
+                {!lan && !isDemo && view==="idle" && dispatch?.aircraft && <PlanningButton flight={dispatch.flight_id} tail={dispatch.aircraft.id} disabled={busy||!!interrupted}/>}
                 {!lan && view === "idle" && (
                   <button type="button" className="efb-pill-btn" disabled={busy} onClick={onRefreshDispatch}>
                     <RefreshCw size={13} /> Refresh Dispatch
@@ -398,19 +443,10 @@ export function TabletEfbView({
                   <>
                     <button
                       type="button"
-                      className="btn btn-primary"
+                      className="btn deck-cancel"
                       style={{ height: 36, minHeight: 36 }}
-                      disabled={busy}
-                      onClick={() => submissionState === "failed" ? onFinishFlight() : setConfirmAction("file")}
-                    >
-                      {submissionState === "submitting" ? "Sending report…" : submissionState === "failed" ? "Retry report upload" : "Finish & file report"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger"
-                      style={{ height: 36, minHeight: 36 }}
-                      disabled={busy}
-                      onClick={() => setConfirmAction("cancel")}
+                      disabled={busy || submissionState !== "idle"}
+                      onClick={() => submissionState==="idle"&&setConfirmAction("cancel")}
                     >
                       Cancel
                     </button>
@@ -419,15 +455,12 @@ export function TabletEfbView({
               </div>}
             </div>
 
-            {view === "active" && confirmAction && (
-              <section className="efb-confirm-action" aria-label={confirmAction === "file" ? "Confirm flight report" : "Confirm cancellation"}>
-                <div>
-                  <strong>{confirmAction === "file" ? "File this flight report?" : "Cancel this tracked flight?"}</strong>
-                  <p>{confirmAction === "file" ? oooi.in_utc ? "Send the recorded flight and telemetry to your airline." : "In-block time has not been recorded. Review shutdown before filing, or confirm to file now." : "This ends the current tracking session. It does not file a completed flight report."}</p>
-                </div>
+            {view === "active" && confirmAction === "cancel" && (
+              <section className="efb-confirm-action" aria-label="Confirm cancellation">
+                <div><strong>Cancel this tracked flight?</strong><p>This ends tracking without filing a flight report.</p></div>
                 <div className="efb-confirm-buttons">
-                  <button type="button" className={`btn ${confirmAction === "file" ? "btn-primary" : "btn-danger"}`} disabled={busy} onClick={() => { const action = confirmAction; setConfirmAction(null); if (action === "file") onFinishFlight(); else onCancelFlight(); }}>{confirmAction === "file" ? "Confirm & send" : "Confirm cancellation"}</button>
-                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setConfirmAction(null)}>Keep flying</button>
+                  <button type="button" className="btn btn-danger" disabled={busy} onClick={() => {setConfirmAction(null); onCancelFlight();}}>Confirm cancellation</button>
+                  <button type="button" className="btn btn-secondary" onClick={() => setConfirmAction(null)}>Keep flying</button>
                 </div>
               </section>
             )}
@@ -563,12 +596,23 @@ export function TabletEfbView({
             </div>
 
             <section className="efb-live-readings tabular" aria-label="Live simulator readings">
+              {view==="active"?<PhaseReadings landing={landingMetrics} data={performance} phase={phase} sim={sim} dispatch={dispatch} open={()=>setStage("performance")}/>:<>
               <div><span>Altitude</span><strong>{hasReadings ? Math.round(sim.altitude_msl_ft).toLocaleString() : "—"}<small> ft</small></strong></div>
               <div><span>Groundspeed</span><strong>{hasReadings ? Math.round(sim.gs_kt) : "—"}<small> kt</small></strong></div>
               <div><span>Vertical speed</span><strong>{hasReadings ? Math.round(sim.vs_fpm).toLocaleString() : "—"}<small> ft/min</small></strong></div>
+              </>}
               <div className="efb-next-task"><span>{focus.task}</span><button type="button" className="efb-pill-btn" onClick={() => setStage("checklist")}><ListChecks size={16} /> {activeChecklist.label} checklist · {checkedCount}/{activeChecklist.items.length}</button></div>
             </section>
-
+            <section className="deck-times" aria-label="Recorded milestones">
+              <div><strong>Flight times</strong><small>UTC{onReplayAt&&replaySamples>0?" · Select a time to replay":""}</small></div>
+              {([["Off blocks",oooi.out_utc],["Takeoff",oooi.off_utc],["Landing",oooi.on_utc],["On blocks",oooi.in_utc]] as const).map(([label,stamp])=>{
+                const time=Date.parse(stamp??"");
+                const recorded=Number.isFinite(time);
+                return <button key={label} type="button" className={recorded?"recorded":""} disabled={!recorded||!onReplayAt||!replaySamples} onClick={()=>onReplayAt?.(time)}>
+                  <span>{label}</span><b>{recorded?new Date(time).toISOString().slice(11,19):"—"}</b>
+                </button>
+              })}
+            </section>
             </>}
               </>
             )}
@@ -584,7 +628,7 @@ export function TabletEfbView({
             </aside>
             <div className="efb-brief-main">
               <header className="brief-header"><div><h1>{weatherTab ? compareWeather ? "Briefing" : activeBriefIcao ?? "Airport briefing" : briefFilter==="ofp" ? "Flight plan" : briefFilter==="load" ? "Loadsheet" : "Communications"}</h1><p>{weatherTab && !compareWeather ? selectedBriefAirport?.name ?? "Select an airport" : dispatch ? `${dispatch.callsign} · ${dispatch.departure.icao} → ${dispatch.arrival.icao}` : "No flight selected"}</p></div>{weatherTab && !compareWeather && <span className="brief-header-role">{selectedBriefAirport?.role ?? "Airport"}{observationActive?.stale ? " · older report" : ""}</span>}</header>
-              <div className="brief-toolbar"><nav className="brief-navigation" aria-label="Briefing sections">{([["summary","Weather",CloudSun],["ofp","Flight plan",FileText],["load","Loadsheet",Fuel],["hoppie",`Comms${hoppieMessages.length ? ` · ${hoppieMessages.length}`:""}`,Radio]] as const).map(([id,label,Icon])=><button type="button" key={id} className={id==="summary" ? weatherTab?"active":"" : briefFilter===id?"active":""} aria-current={(id==="summary"?weatherTab:briefFilter===id)?"page":undefined} onClick={()=>{setBriefFilter(id);if(id==="summary")setCompareWeather(true)}}><Icon size={17}/>{label}</button>)}</nav>{weatherTab && <div className="seg-toggle" role="group" aria-label="Weather presentation"><button type="button" aria-pressed={wxMode==="decode"} className={wxMode==="decode"?"active":""} onClick={()=>setWxMode("decode")}>Decoded</button><button type="button" aria-pressed={wxMode==="raw"} className={wxMode==="raw"?"active":""} onClick={()=>setWxMode("raw")}>Raw</button></div>}</div>
+              <div className="brief-toolbar"><nav className="brief-navigation" aria-label="Briefing sections">{([["summary","Weather",CloudSun],["ofp","Flight plan",FileText],["load","Loadsheet",Fuel]] as const).map(([id,label,Icon])=><button type="button" key={id} className={id==="summary" ? weatherTab?"active":"" : briefFilter===id?"active":""} aria-current={(id==="summary"?weatherTab:briefFilter===id)?"page":undefined} onClick={()=>{setBriefFilter(id);if(id==="summary")setCompareWeather(true)}}><Icon size={17}/>{label}</button>)}</nav>{weatherTab && <div className="seg-toggle" role="group" aria-label="Weather presentation"><button type="button" aria-pressed={wxMode==="decode"} className={wxMode==="decode"?"active":""} onClick={()=>setWxMode("decode")}>Decoded</button><button type="button" aria-pressed={wxMode==="raw"} className={wxMode==="raw"?"active":""} onClick={()=>setWxMode("raw")}>Raw</button></div>}</div>
               {weatherNotice && <p role="status">{weatherNotice}</p>}
               {copyNotice && <p className="brief-copy-notice" role="status">{copyNotice}</p>}
               {weatherTab && compareWeather && <>
@@ -698,113 +742,6 @@ export function TabletEfbView({
                 <section className="brief-route-section"><div className="brief-section-heading"><h2>ATC route</h2><button type="button" className="efb-pill-btn" disabled={!dispatch.simbrief.route} onClick={()=>void copyBriefText(dispatch.simbrief.route??"","Route")}><Copy size={14}/>Copy route</button></div><p className="brief-route-text">{dispatch.simbrief.route || "No route string in this flight plan."}</p><div className="brief-plan-facts"><span>Departure <strong>{dispatch.departure.icao}{dispatch.simbrief.departure_rwy ? ` · RWY ${dispatch.simbrief.departure_rwy}`:""}</strong></span><span>Arrival <strong>{dispatch.arrival.icao}{dispatch.simbrief.arrival_rwy ? ` · RWY ${dispatch.simbrief.arrival_rwy}`:""}</strong></span><span>Planned cruise <strong>{dispatch.simbrief.cruise_fl?`FL${dispatch.simbrief.cruise_fl}`:"Not recorded"}</strong></span></div></section>
                 <section className="brief-document"><div className="brief-section-heading"><h2>Operational flight plan</h2>{dispatch.simbrief.ofp_text && <button type="button" className="efb-pill-btn" onClick={()=>void copyBriefText(dispatch.simbrief.ofp_text??"","OFP")}><Copy size={14}/>Copy document</button>}</div>{dispatch.simbrief.ofp_text ? <><label className="brief-search"><Search size={16}/><input aria-label="Find text in flight plan" placeholder="Find text in this document" value={ofpSearch} onChange={e=>setOfpSearch(e.target.value)}/>{ofpSearch && <button type="button" aria-label="Clear flight plan search" onClick={()=>setOfpSearch("")}><X size={15}/></button>}</label>{ofpSearch.trim() && <p className="brief-observation">Matching lines only · clear search to restore the complete document</p>}<pre className="brief-ofp">{ofpSearch.trim()?dispatch.simbrief.ofp_text.split("\n").filter(line=>line.toLowerCase().includes(ofpSearch.trim().toLowerCase())).join("\n")||"No matching lines.":dispatch.simbrief.ofp_text}</pre></> : <div className="brief-empty"><FileText size={30}/><strong>Document not received</strong><p>This app has not received the complete saved OFP yet. Refresh to check the airline. During tracking, only missing data for this same flight and aircraft can be loaded.</p><button type="button" className="efb-pill-btn" disabled={busy} onClick={onRefreshDispatch}><RefreshCw size={14}/>Refresh flight plan</button></div>}</section>
               </>}
-              {briefFilter === "hoppie" && (
-                <div className="efb-card">
-                  <div className="efb-card-head">
-                    <span>Hoppie AOC · CPDLC · D-ATIS</span>
-                    <span>{lan ? "Read only" : hoppieLogon.trim() ? "Logon configured" : "Not configured"}</span>
-                  </div>
-                  <DatisPanel key={workspaceKey} reports={atisReports} departure={dispatch?.departure.icao} arrival={dispatch?.arrival.icao}
-                    readOnly={!!lan || isDemo} request={onRequestDatis}/>
-                  {lan ? <>
-                    {hoppieMessages.length===0 && <p>No messages received.</p>}
-                    {hoppieMessages.slice(0,15).map((h,i)=><div className="metar-line" key={i}><strong>{h.from} · {h.type}</strong> {h.packet}</div>)}
-                  </> : !hoppieLogon.trim() ? (
-                    <div className="muted">
-                      Enter your Hoppie logon code in Preferences (gear icon) to enable Cockpit Loadsheet, Arrival Gate Telex, D-ATIS, and CPDLC replies.
-                    </div>
-                  ) : (
-                    <>
-                      <div className="efb-quick-pills">
-                        <button
-                          type="button"
-                          className="efb-pill-btn"
-                          onClick={async () => {
-                            await onPollHoppie();
-                            setHoppieNotice("Inbox polled.");
-                          }}
-                        >
-                          Poll Inbox
-                        </button>
-                        {dispatch && (
-                          <button
-                            type="button"
-                            className="efb-pill-btn"
-                            onClick={async () => {
-                              await onSendLoadsheetTelex();
-                              setHoppieNotice("Final Loadsheet sent to cockpit MCDU.");
-                            }}
-                          >
-                            Send Loadsheet to Cockpit
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="row">
-                        <input
-                          style={{ maxWidth: 110, height: 36, borderRadius: 9, border: "1px solid var(--pilot-border)", padding: "0 10px", background: "var(--pilot-surface-subtle)", color: "var(--pilot-ink)" }}
-                          value={telexTo}
-                          onChange={(e) => setTelexTo(e.target.value.toUpperCase())}
-                          aria-label="Telex recipient"
-                          placeholder="TO (JGOOPS)"
-                        />
-                        <input
-                          style={{ height: 36, borderRadius: 9, border: "1px solid var(--pilot-border)", padding: "0 10px", background: "var(--pilot-surface-subtle)", color: "var(--pilot-ink)" }}
-                          value={telexBody}
-                          onChange={(e) => setTelexBody(e.target.value)}
-                          aria-label="Telex message"
-                          placeholder="Send company or pilot telex…"
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          style={{ height: 36, minHeight: 36, flex: "0 0 auto" }}
-                          disabled={!telexBody.trim()}
-                          onClick={async () => {
-                            await onSendTelex(telexTo, telexBody);
-                            setTelexBody("");
-                            setHoppieNotice(`Telex sent to ${telexTo}.`);
-                          }}
-                        >
-                          Send
-                        </button>
-                      </div>
-
-                      {hoppieNotice && <div className="muted">{hoppieNotice}</div>}
-
-                      {hoppieMessages.length === 0 ? (
-                        <div className="muted">No Hoppie messages received yet.</div>
-                      ) : (
-                        hoppieMessages.slice(0, 15).map((h, i) => (
-                          <div key={`hb-${i}`} className="metar-line stack" style={{ gap: 6 }}>
-                            <div>
-                              <strong>{h.from} ({h.type.toUpperCase()}):</strong> {h.packet}
-                            </div>
-                            {h.type.toLowerCase() === "cpdlc" && (
-                              <div className="efb-quick-pills">
-                                {(["WILCO", "ROGER", "STANDBY", "UNABLE"] as const).map((reply) => (
-                                  <button
-                                    key={reply}
-                                    type="button"
-                                    className="efb-pill-btn"
-                                    style={{ padding: "4px 10px", fontSize: 11 }}
-                                    onClick={async () => {
-                                      await onSendCpdlcReply(h.from, reply, h.packet);
-                                      setHoppieNotice(`Sent ${reply} to ${h.from}.`);
-                                    }}
-                                  >
-                                    {reply}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        ))
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -881,21 +818,26 @@ export function TabletEfbView({
               </button>
             </div>
             <div className="stack" style={{ gap: 8 }}>
-              {checklistRows.map(({item,manualKey,reading,autoOk,hasManual,done}) => {
+              <div className="guide-actions">
+                {selectedChecklist && <button className="efb-pill-btn" type="button" onClick={()=>{setSelectedChecklist(null);setShowCompleted(false)}}>Follow flight phase{phaseGroup?" · "+phaseGroup.label:""}</button>}
+                {checkedCount===checklistRows.length && !showCompleted && <strong role="status">All items checked</strong>}
+                {conflicts.length>0 && <span role="status">{conflicts.length} manual {conflicts.length===1?"check conflicts":"checks conflict"} with live readings</span>}
+              </div>
+              {checklistRows.map(({item,manualKey,reading,autoOk,hasManual,done,conflict}) => {
                 if (done && !showCompleted) return null;
                 return (
+                  <div key={item.id} className="guide-check">
                   <button
-                    key={item.id}
                     type="button"
                     className={`cl-row ${done ? "done" : ""}`}
                     aria-pressed={done}
-                    onClick={() => savedManual.set(manualKey,!done)}
+                    onClick={() => conflict ? savedManual.clear(manualKey) : savedManual.set(manualKey,!done)}
                   >
                     <span className="cl-box">{done && <Check size={14} strokeWidth={3} />}</span>
                     <span style={{ flex: 1, textAlign: "left" }}>
                       <strong style={{ display: "block", fontSize: 13 }}>{item.label}</strong>
                       <span className="muted" style={{ fontSize: 11 }}>
-                        {hasManual
+                        {conflict ? "Live reading disagrees · tap to clear manual check" : hasManual
                           ? "Manual override (tap to toggle)"
                           : autoOk
                             ? isDemo ? "Demo aircraft reading" : "Auto-verified from live aircraft telemetry"
@@ -907,6 +849,8 @@ export function TabletEfbView({
                       <span className="muted tabular" style={{ fontWeight: 700 }}>{item.expected}</span>
                     </span>
                   </button>
+                  {hasManual && item.condition && <button className="efb-pill-btn" type="button" aria-label={"Restore automatic check for "+item.label} onClick={()=>savedManual.clear(manualKey)}>Restore auto</button>}
+                  </div>
                 );
               })}
               {checkedCount > 0 && <button className="efb-pill-btn" type="button" aria-expanded={showCompleted} onClick={()=>setShowCompleted(v=>!v)}>{showCompleted ? "Hide completed" : "Show completed"} ({checkedCount})</button>}
@@ -982,14 +926,46 @@ export function TabletEfbView({
         )}
       </div>
 
+      {(view==="active"&&!lan||dispatch&&(!lan||suggestion.target==="briefing"||suggestion.target==="approach"))&&
+        <footer className="deck-actions" aria-label="Flight actions">
+          <div className="deck-phase">
+            <strong key={phase}>{view==="active"?phase.replaceAll("_"," "):"Preflight"}</strong>
+            <span>{view==="active"?(sim.connected?(sim.is_paused?"Simulator paused":sim.metric_availability?.gs_kt!==false&&Number.isFinite(sim.gs_kt)?Math.round(sim.gs_kt)+" kt GS":""):"Simulator offline"):dispatch?.aircraft?.registration}</span>
+          </div>
+        {dispatch&&(!lan || !suggestion.target.startsWith("ground"))&&<button type="button" className="phase-suggestion" onClick={()=>{if(suggestion.target==="approach")onOpenApproach();else if(suggestion.target==="briefing"){setCompareWeather(false);setSelectedAirport(dispatch.arrival.icao);setBriefFilter("summary");setStage("briefing");}else{setGroundAirport(suggestion.target==="ground-departure"?"departure":"arrival");setStage("map");}}}><Navigation size={17}/><span>{suggestion.label}</span></button>}
+        {!lan&&view==="active"&&phase==="shutdown"&&<button type="button" onClick={onOpenReplay}><History size={17}/>Debrief</button>}
+        {!lan && view === "active" && (
+          <button type="button" className="efb-report-submit" disabled={busy || submissionState === "submitting"}
+            aria-haspopup="dialog" onClick={() => setConfirmAction("file")}>
+            <Send size={20} aria-hidden="true"/>
+            <span>{submissionState === "submitting" ? "Sending…" : submissionState === "failed" ? "Retry upload" : "Submit flight"}</span>
+          </button>
+        )}
+        </footer>}
+      </div>
       {/* Stable, labelled navigation across every flight stage. */}
-      <nav className="efb-dock" aria-label="EFB Navigation">
-        {dispatch&&(!lan || !suggestion.target.startsWith("ground"))&&<button type="button" className="efb-dock-btn phase-suggestion" onClick={()=>{if(suggestion.target==="approach")onOpenApproach();else if(suggestion.target==="briefing"){setCompareWeather(false);setSelectedAirport(dispatch.arrival.icao);setBriefFilter("summary");setStage("briefing");}else{setGroundAirport(suggestion.target==="ground-departure"?"departure":"arrival");setStage("map");}}}><Navigation size={17}/><span>{suggestion.label}</span></button>}
+      <dialog ref={reportDialog} className="efb-report-dialog" aria-labelledby="report-title" aria-describedby="report-description" onClose={() => setConfirmAction(null)}>
+        <h2 id="report-title">Submit flight report?</h2>
+        <p id="report-description">{oooi.in_utc ? "Send this flight and its recorded telemetry to your airline." : "In-block time has not been recorded. You can keep flying or finish and send the report now."}</p>
+        <div className="efb-confirm-buttons">
+          <button type="button" autoFocus className="btn btn-secondary" onClick={() => setConfirmAction(null)}>Keep flying</button>
+          <button type="button" className="btn btn-primary" disabled={busy || view !== "active"} onClick={() => {setConfirmAction(null); onFinishFlight();}}>Confirm &amp; send</button>
+        </div>
+      </dialog>
+      <nav className="efb-dock" aria-label="EFB Navigation" ref={rail}>
+        <button type="button" className="efb-dock-btn deck-fold" aria-expanded={!folded} aria-label={folded?"Expand navigation":"Collapse navigation"}
+          title={folded?"Expand navigation":"Collapse navigation"} onClick={()=>setFolded(!folded)}>
+          {folded?<PanelLeftOpen size={19}/>:<PanelLeftClose size={19}/>}<span>Collapse</span>
+        </button>
         {(
           [
             ["summary", "Flight", Plane],
+            ["booking", "Book", TicketsPlane],
             ["briefing", "Briefing", BookOpen],
             ["map", "Map", MapIcon],
+            ["performance","Perf",ChartNoAxesCombined],
+            ["cabin","Cabin",UsersRound],
+            ["comms",radio?.unread.length?"Comms · "+radio.unread.length:"Comms",Radio],
 
             ["checklist", "Checklist", ListChecks],
             ["log", "Log", History],
@@ -997,8 +973,10 @@ export function TabletEfbView({
         ).map(([id, label, Icon]) => (
           <button
             key={id}
+            aria-label={label}
+            title={label}
             type="button"
-            className={`efb-dock-btn ${stage === id ? "active" : ""}`}
+            className={`efb-dock-btn ${id==="comms"&&radio?.unread.length?"has-unread":""} ${stage === id ? "active" : ""}`}
             aria-current={stage === id ? "page" : undefined}
             onClick={() => {
               setStage(id);
@@ -1009,7 +987,7 @@ export function TabletEfbView({
             <span>{label}</span>
           </button>
         ))}
-        {!lan && <button type="button" className={`efb-dock-btn ${healthOpen?"active":""}`} aria-label="System connections" aria-expanded={healthOpen} onClick={()=>setHealthOpen(v=>!v)}><Activity size={17}/><span>System</span></button>}
+        {!lan && <button type="button" className={`efb-dock-btn ${healthOpen?"active":""}`} aria-label="System connections" title="System connections" aria-expanded={healthOpen} onClick={()=>setHealthOpen(v=>!v)}><Activity size={17}/><span>System</span></button>}
       </nav>
     </div>
   );
