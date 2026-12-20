@@ -1,6 +1,6 @@
 import {useState} from "react";
 import type {CabinRecord} from "../engine/flightEngine";
-import type {FlightPhase} from "../types/acars";
+import type {FlightPhase,CabinLayout} from "../types/acars";
 import "../styles/cabin.css";
 
 const groups=["Economy","Premium economy","Business","First"];
@@ -27,20 +27,33 @@ function impression(c:CabinRecord,group:string,rate:number|null){
   return [perspective,...phrases.filter(Boolean).slice(0,2),arrival].filter((v,i,a)=>v&&a.indexOf(v)===i).join(" ");
 }
 
-export function Cabin({record:c,pax,phase,tail,scope,rate,live,active,sign,demo}:{
- record?:CabinRecord;pax:number|null;phase:FlightPhase;tail?:string;scope:string;rate:number|null;
+export function Cabin({layout,record:c,pax,phase,tail,scope,rate,live,active,sign,demo}:{
+ layout?:CabinLayout|null;record?:CabinRecord;pax:number|null;phase:FlightPhase;tail?:string;scope:string;rate:number|null;
  live:boolean;active:boolean;sign:boolean|null;demo:boolean;
 }){
  const key="opensim_cabin_v1:"+scope+":"+tail;
- const [classes,setClasses]=useState<string[]>(()=>{try{const saved=JSON.parse(localStorage.getItem(key)??"[]");return groups.filter(g=>Array.isArray(saved)&&saved.includes(g))}catch{return []}});
+ const [manual,setClasses]=useState<string[]>(()=>{try{const saved=JSON.parse(localStorage.getItem(key)??"[]");return groups.filter(g=>Array.isArray(saved)&&saved.includes(g))}catch{return []}});
  const [temporary,setTemporary]=useState(false);
+ const fitted=layout?.source==="subfleet"&&Array.isArray(layout.classes)
+    ?layout.classes.filter(row=>typeof row?.name==="string"&&row.name.trim()&&Number.isSafeInteger(row.seats)&&row.seats>0):[];
+ const cargoOnly=layout?.source==="subfleet"&&layout.cargo_only===true&&!fitted.length;
+ const classes=fitted.length?fitted.map(row=>row.name):manual;
  const arrival=["taxi_in","shutdown"].includes(phase);
  const count=arrival?c?.exited:c?.boarded;
  const service=Math.min(100,Math.floor((c?.service??0)/12000));
+ const rideStatus=active&&live&&!arrival ? c?.rideState==="bumpy"?" · Detected now":
+   c?.rideState==="monitoring"?" · Monitoring for sustained calm":
+   c?.rideState==="unknown"?" · Reading unavailable":"" : "";
  const status=service===100?"Complete":!active&&c||arrival||phase==="landing"?"Closed":!live?"Waiting for data":phase==="cruise"&&sign===false&&c?.serving?"In progress":service?"Paused":"Standby";
  return <main className="cabin-page">
   <header><div><h2>Cabin {demo?"· Demo":""}</h2><span>{tail} · {active?live?"Tracking":"Tracking interrupted":c?"Recorded flight":"Start tracking to record cabin activity"}</span></div>
     <b>Seatbelt sign · {sign===null?"Unknown":sign?"On":"Off"}</b></header>
+  {cargoOnly?<section><h3>Freighter · {tail}</h3><p>The airline lists cargo capacity only for this aircraft.</p>{!!pax&&<p>Passenger count conflicts with the configured layout. Check dispatch.</p>}</section>:<>
+  {fitted.length>0&&<section aria-label="Airline cabin layout">
+    <strong>{tail} · {fitted.reduce((total,row)=>total+row.seats,0)} configured seats</strong>
+    <div className="cabin-classes">{fitted.map(row=><span key={row.name}>{row.name} <b>{row.seats}</b></span>)}</div>
+    <small>Airline subfleet · seat capacity</small>
+  </section>}
   {pax===0?<section>No passengers on the dispatch loadsheet.</section>:<>
   <div className="cabin-strip">
    <div><span>Planned passengers</span><strong>{pax??"Unknown"}</strong></div>
@@ -49,12 +62,12 @@ export function Cabin({record:c,pax,phase,tail,scope,rate,live,active,sign,demo}
   </div>
   <div className="cabin-grid">
     <Exposure label="Sign off" value={c?.off??0} known={c?.signKnown??0} total={c?.air??0} source="Simulator"/>
-    <Exposure label="Bumpy air" value={c?.rough??0} known={c?.rideKnown??0} total={c?.air??0} source="G-force estimate"/>
+    <Exposure label="Bumpy air" value={c?.rough??0} known={c?.rideKnown??0} total={c?.air??0} source={"G-force estimate"+rideStatus}/>
     <section><span>Service · simulated</span><strong>{service}%</strong><progress value={service} max={100} aria-label="Simulated service"/><small>{status} · 20 smooth cruise minutes with sign off</small></section>
   </div>
   <div className="cabin-body">
     <section><h3>Passenger impressions</h3><span>Simulated from recorded conditions · no effect on flight score</span>
-      {tail&&<details><summary>Cabin layout · {classes.length?classes.join(", "):"Confirm classes"}</summary>
+      {!fitted.length&&tail&&<details><summary>Manual layout · {classes.length?classes.join(", "):"Confirm classes"}</summary>
        <p>Choose only the classes fitted to {tail}. {temporary?"Saved for this view only.":"Stored on this device."}</p>
        {groups.map(g=><label key={g}><input type="checkbox" checked={classes.includes(g)} onChange={()=>{const next=classes.includes(g)?classes.filter(v=>v!==g):[...classes,g];setClasses(next);try{localStorage.setItem(key,JSON.stringify(next))}catch{setTemporary(true)}}}/>{g}</label>)}</details>}
       {(classes.length?classes:["Whole cabin"]).map(group=><article key={group}><b>{group}</b><p>{c?impression(c,group,rate):"Waiting for flight data."}</p></article>)}
@@ -62,6 +75,6 @@ export function Cabin({record:c,pax,phase,tail,scope,rate,live,active,sign,demo}
     <section><h3>Cabin events</h3><span>UTC · visual cues and recorded changes</span>
      {c?.events.length?[...c.events].reverse().map(({at,text},i)=><p key={at+"-"+i}><time>{new Date(at).toISOString().slice(11,19)}</time>{text}</p>):<p>No events yet.</p>}
     </section>
-  </div></>}
+  </div></>}</>}
  </main>
 }

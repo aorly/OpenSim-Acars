@@ -35,6 +35,9 @@ export interface CabinRecord {
   signKnown: number;
   rough: number;
   rideKnown: number;
+  rideEpisode?: boolean;
+  rideState?: "bumpy"|"monitoring"|"calm"|"unknown";
+  calmMs?: number;
   service: number;
   boarded: number | null;
   exited: number | null;
@@ -43,15 +46,21 @@ export interface CabinRecord {
 export function emptyCabin(): CabinRecord {
   return { air:0, serving:false, off:0, signKnown:0, rough:0, rideKnown:0, service:0, boarded:null, exited:null, events:[] };
 }
-export function cabinReading(s:SimSnapshot, turbulence:boolean|null, phase:FlightPhase, now:number) {
+export function cabinReading(s:SimSnapshot, turbulence:boolean|null, phase:FlightPhase, now:number, quiet=turbulence===false) {
   const valid=s.connected && !s.is_paused && !s.is_slew;
   const sign=valid && s.metric_availability?.seatbelts_on!==false && typeof s.seatbelts_on==="boolean" ? s.seatbelts_on : null;
   const airborne=valid && s.on_ground===false && s.metric_availability?.on_ground!==false;
-  return {now, phase, valid, airborne, sign, turbulence:airborne?turbulence:null};
+  return {now, phase, valid, airborne, sign, quiet:quiet&&turbulence===false, turbulence:airborne?turbulence:null};
 }
 type Reading=ReturnType<typeof cabinReading>;
 export function advanceCabin(c:CabinRecord, prev:Reading|null, r:Reading, s:SimSnapshot) {
   c.serving=false;
+  const elapsed=prev?r.now-prev.now:0;
+  const continuous=!!prev?.valid&&prev.airborne&&r.airborne&&elapsed>0&&elapsed<=3000;
+  // Delay cabin announcements only. Never count the settling period as rough air or score it.
+  if(!continuous || !prev?.quiet || !r.quiet)c.calmMs=0;
+  if(r.turbulence===null)c.rideState="unknown";
+  if(r.valid&&s.on_ground===true&&s.metric_availability?.on_ground!==false)c.rideEpisode=false;
   if(!r.valid)return;
   const note=(text:string)=>{c.events.push({at:r.now,text});if(c.events.length>60)c.events.shift()};
   const counters=[["boarded","BOARDING"],["exited","DEBOARDING"]] as const;
@@ -63,7 +72,21 @@ export function advanceCabin(c:CabinRecord, prev:Reading|null, r:Reading, s:SimS
       c[key]=value;
     }
   }
-  const elapsed=prev?r.now-prev.now:0;
+  if(r.turbulence===true){
+    if(!c.rideEpisode)note("Bumpy air detected");
+    c.rideEpisode=true;
+    c.rideState="bumpy";
+  }else if(r.turbulence===false){
+    if(c.rideEpisode && continuous && prev?.quiet && r.quiet){
+      c.calmMs=(c.calmMs??0)+elapsed;
+      if(c.calmMs>=30000){
+        note("Ride settled · 30 seconds of calmer air");
+        c.rideEpisode=false;
+        c.calmMs=0;
+      }
+    }
+    c.rideState=c.rideEpisode?"monitoring":"calm";
+  }
   if(!prev?.valid || elapsed<=0 || elapsed>3000)return;
   if(prev.phase!==r.phase){
     const announcement:Partial<Record<FlightPhase,string>>={pushback:"Pushback · prepare for departure",takeoff:"Cabin crew, seats for takeoff",climb:"Airborne",cruise:"Cruise altitude",descent:"Prepare the cabin for arrival",go_around:"Another approach ahead",landing:"Touchdown",shutdown:"Arrival at stand"};
@@ -74,9 +97,7 @@ export function advanceCabin(c:CabinRecord, prev:Reading|null, r:Reading, s:SimS
   c.air+=elapsed;
   if(prev.sign!==null && r.sign!==null){c.signKnown+=elapsed;if(!prev.sign)c.off+=elapsed}
   if(prev.turbulence!==null && r.turbulence!==null){c.rideKnown+=elapsed;if(prev.turbulence)c.rough+=elapsed}
-  if(r.turbulence===true && prev.turbulence!==true)note("Bumpy air detected");
-  if(prev.turbulence===true && r.turbulence===false)note("Ride smoothing out");
-  if(prev.phase==="cruise"&&r.phase==="cruise"&&prev.sign===false&&r.sign===false&&prev.turbulence===false&&r.turbulence===false){
+  if(!c.rideEpisode&&prev.phase==="cruise"&&r.phase==="cruise"&&prev.sign===false&&r.sign===false&&prev.turbulence===false&&r.turbulence===false){
     c.serving=true;
     if(!c.service)note("Simulated service started");
     if(c.service<1200000 && c.service+elapsed>=1200000)note("Simulated service completed");
@@ -131,7 +152,7 @@ export class FlightEngine {
   private minApproachAglFt = Infinity;
   private climbedAfterLanding = false;
   markDisconnected() {
-    this.cabinPrev=null;this.cabin.serving=false;this.turbWindow=[];
+    this.cabinPrev=null;this.cabin.serving=false;this.cabin.calmMs=0;this.cabin.rideState="unknown";this.turbWindow=[];
     this.prevSnapshot = null;
     this.ruleViolationSince.clear();
   }
@@ -140,7 +161,7 @@ export class FlightEngine {
   private depStartMs: number | null = null;
   private appStartMs: number | null = null;
   private touchdownMs: number | null = null;
-  private turbWindow: Array<{ t: number; g: number }> = [];
+  private turbWindow: Array<{ t: number; g: number; low:number; high:number }> = [];
   public turbulenceActive = false;
   private ruleViolationSince = new Map<string, number>();
   private ruleLastTriggered = new Map<string, number>();
@@ -482,10 +503,16 @@ export class FlightEngine {
 
     // Airborne turbulence detection (5-second rolling G-force spread, ignoring steep turns)
     let recordedTurbulence: boolean | null = null;
+    let quiet=false;
+    const lastG=this.turbWindow.at(-1)?.t;
+    if(lastG!=null&&(nowMs<=lastG||nowMs-lastG>3000))this.turbWindow=[];
     this.turbulenceActive = false;
-    if (!snap.on_ground && !snap.is_paused && !snap.is_slew && Number.isFinite(snap.g_force) && Math.abs(snap.bank_deg) < 18 &&
+    if (snap.connected && snap.on_ground===false && snap.metric_availability?.on_ground!==false && !snap.is_paused && !snap.is_slew && Number.isFinite(snap.g_force) && Math.abs(snap.bank_deg) < 18 &&
         snap.metric_availability?.g_force !== false && snap.metric_availability?.bank_deg !== false) {
-      this.turbWindow.push({ t: nowMs, g: snap.g_force });
+      const [lo,hi]=snap.ride_g_range??[snap.g_force,snap.g_force];
+      const low=Number.isFinite(lo)?Math.min(lo,snap.g_force):snap.g_force;
+      const high=Number.isFinite(hi)?Math.max(hi,snap.g_force):snap.g_force;
+      this.turbWindow.push({ t: nowMs, g: snap.g_force,low,high });
       const cutoff = nowMs - 5000;
       while (this.turbWindow.length > 0 && this.turbWindow[0].t < cutoff) {
         this.turbWindow.shift();
@@ -500,13 +527,36 @@ export class FlightEngine {
         const spread = maxG - minG;
         const maxDev = Math.max(Math.abs(maxG - 1.0), Math.abs(minG - 1.0));
         recordedTurbulence = this.turbulenceActive = spread >= 0.35 || maxDev >= 0.22;
+        // Cabin motion uses repeated oscillations and within-poll peaks. Keep the existing
+        // sampled thresholds above for airline rules so this estimate cannot create penalties.
+        let turns=0, bursts=0, direction=0, extreme=this.turbWindow[0].g;
+        let floor=minG,ceiling=maxG;
+        for(const pt of this.turbWindow){
+          floor=Math.min(floor,pt.low);
+          ceiling=Math.max(ceiling,pt.high);
+          if(pt.high-pt.low>=0.055)bursts++;
+          if(direction>=0 && pt.g<=extreme-0.045){
+            if(direction)turns++;
+            direction=-1;extreme=pt.g;
+          }else if(direction<=0 && pt.g>=extreme+0.045){
+            if(direction)turns++;
+            direction=1;extreme=pt.g;
+          }else if(direction!==0){
+            extreme=direction>0?Math.max(extreme,pt.g):Math.min(extreme,pt.g);
+          }
+        }
+        const motion=ceiling-floor;
+        const repeated=turns>=3 || bursts>=3;
+        recordedTurbulence=this.turbulenceActive || motion>=0.35 || ceiling>=1.22 || floor<=0.78 ||
+          (repeated && motion>=0.07);
+        quiet=!recordedTurbulence && motion<0.12 && maxDev<0.10 && turns<2 && bursts<2;
       }
     } else {
       this.turbulenceActive = false;
       this.turbWindow = [];
     }
 
-    const reading=cabinReading(snap,recordedTurbulence,this.phase,nowMs);
+    const reading=cabinReading(snap,recordedTurbulence,this.phase,nowMs,quiet);
     advanceCabin(this.cabin,this.cabinPrev,reading,snap);
     this.cabinPrev=reading;
     this.recordingQuality={...this.recordingQuality,profile_id:snap.aircraft_profile_id??null,lvar_status:snap.lvar_status??"unavailable",

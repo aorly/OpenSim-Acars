@@ -22,3 +22,7 @@
 .cabin-page label{display:inline-flex;align-items:center;gap:6px;padding:9px 12px 3px 0}
 .cabin-page input[type=checkbox]{width:17px;height:17px;margin:0}
 @media(max-width:750px){.cabin-body,.cabin-grid{grid-template-columns:1fr}.cabin-strip>div{padding:10px 4px}.cabin-page strong{font-size:19px}}
+
+.cabin-page .cabin-classes{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.cabin-page .cabin-classes span{display:inline-flex;align-items:center;gap:12px;padding:7px 12px;border-radius:10px;background:var(--pilot-surface-subtle)}
+.cabin-page .cabin-classes b{color:var(--pilot-ink);font-variant-numeric:tabular-nums}

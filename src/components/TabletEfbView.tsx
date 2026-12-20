@@ -379,7 +379,7 @@ export function TabletEfbView({
             company={[formatLoadsheetTelex(dispatch),formatArrivalGateTelex(dispatch,detectedStand||"NOT CONFIRMED",null),...(oooi.in_utc?[formatDebriefTelex(dispatch,oooi,landingMetrics?.touchdown_vs_fpm??null,landingMetrics?.touchdown_g_force??null,liveScore)]:[])]}/>
           :<section className="radio-page"><h2>Communications · read only</h2><DatisPanel reports={atisReports} readOnly request={onRequestDatis}/>{hoppieMessages.map((m,i)=><article key={i}>{m.from}<pre>{m.packet}</pre></article>)}</section>)}
         {stage==="cabin" && <Cabin key={String(ownPilotId)+apiBaseUrl+dispatch?.aircraft?.registration} scope={String(ownPilotId)+"@"+apiBaseUrl}
-          record={cabinRecord} pax={ls?.pax_count??null} phase={phase} tail={dispatch?.aircraft?.registration}
+          layout={dispatch?.aircraft?.cabin_layout} record={cabinRecord} pax={ls?.pax_count??null} phase={phase} tail={dispatch?.aircraft?.registration}
           rate={landingMetrics?.touchdown_vs_fpm??null} live={view==="active"&&sim.connected&&!sim.is_paused&&!sim.is_slew} active={view==="active"}
           sign={sim.connected&&sim.metric_availability?.seatbelts_on!==false?sim.seatbelts_on??null:null} demo={isDemo}/>}
         {stage==="performance" && arriving&&dispatch&&<button type="button" className="arrival-brief" onClick={()=>{setCompareWeather(false);setSelectedAirport(dispatch.arrival.icao);setBriefFilter("summary");setStage("briefing")}}>

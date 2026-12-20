@@ -24,7 +24,9 @@ test('ground, paused, slew, disconnected and long gaps do not count',()=>{
 test('service pauses for bumps and sign, completion announced once',()=>{
  const {tick,c}=fixture();tick(0);tick(1000,{},true);tick(2000,{},true);tick(3000,{seatbelts_on:true});tick(4000);
  assert.equal(c.rough,2000);assert.equal(c.service,0);
- for(let i=5;i<1210;i++)tick(i*1000);
+ for(let i=5;i<1230;i++)tick(i*1000);
+ assert.ok(c.service<1200000);
+ for(let i=1230;i<1240;i++)tick(i*1000);
  assert.equal(c.events.filter(e=>e.text.includes("completed")).length,1);
 });
 test('GSX totals need ready bridge and correct phase',()=>{
@@ -46,4 +48,41 @@ test("a restarted boarding counter replaces a stale high reading",()=>{
  const s=n=>({on_ground:true,lvar_status:"ready",lvars:{FSDT_GSX_NUMPASSENGERS_BOARDING_TOTAL:n}});
  tick(0,s(119),false,"boarding");tick(250,s(3),false,"boarding");
  assert.equal(c.boarded,3);
+});
+
+test("short lulls stay in one episode without inflating rough air or resuming service",()=>{
+ const {tick,c}=fixture();
+ for(let i=0;i<=44;i++)tick(i*1000,{},[1,2,8,9,14].includes(i));
+ assert.equal(c.rideState,"monitoring");
+ assert.equal(c.service,0);
+ assert.equal(c.rough,5000);
+ assert.deepEqual(c.events.map(e=>e.text),["Bumpy air detected"]);
+ tick(45000);
+ assert.equal(c.rideState,"calm");
+ assert.equal(c.events.filter(e=>e.text.startsWith("Ride settled")).length,1);
+ tick(46000,{},true);
+ assert.equal(c.events.filter(e=>e.text==="Bumpy air detected").length,2);
+});
+test("a gap, missing sensor or pause cannot clear bumpy air",()=>{
+ for(const mode of ["missing","pause","gap"]){
+   const {tick,c}=fixture();
+   for(let i=0;i<=25;i++)tick(i*1000,{},i===1);
+   if(mode!=="gap")tick(26000,{is_paused:mode==="pause"},null);
+   for(let i=30;i<=50;i++)tick(i*1000);
+   assert.equal(c.rideState,"monitoring");
+   assert.equal(c.events.length,1);
+   for(let i=51;i<=60;i++)tick(i*1000);
+   assert.equal(c.rideState,"calm");
+ }
+});
+test("weaker movement interrupts the settling timer without counting a new bump",()=>{
+ const c=emptyCabin(),s={connected:true,on_ground:false};
+ let prev=null;
+ for(let i=0;i<=53;i++){
+  const r=cabinReading(s,i===1,"climb",i*1000,i!==24);
+  advanceCabin(c,prev,r,s);prev=r;
+ }
+ assert.equal(c.rough,1000);
+ assert.equal(c.calmMs,28000);
+ assert.equal(c.events.length,1);
 });

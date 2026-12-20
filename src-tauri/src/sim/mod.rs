@@ -35,6 +35,9 @@ pub struct SimSnapshot {
     pub bank_deg: f64,
     pub g_force: f64,
     pub peak_g_force: f64,
+    // Observed airborne extrema since the previous poll, without a synthetic 1g floor.
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub ride_g_range: Option<[f64;2]>,
     pub fuel_kg: f64,
     pub on_ground: bool,
     pub parking_brake: bool,
@@ -117,6 +120,7 @@ impl Default for SimSnapshot {
             bank_deg: 0.0,
             g_force: 1.0,
             peak_g_force: 1.0,
+            ride_g_range: None,
             fuel_kg: 4200.0,
             on_ground: true,
             parking_brake: true,

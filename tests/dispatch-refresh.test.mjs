@@ -7,3 +7,12 @@ test('active recording rejects other bid, route, aircraft and replacement OFPs',
 test('same saved OFP fills only missing fields; transient empty responses retain a usable plan',()=>{const partial={...full,simbrief:{...full.simbrief,ofp_text:null,route:'KEEP'}};const merged=refreshFlightDispatch(partial,full,true);assert.equal(merged.simbrief.route,'KEEP');assert.equal(merged.simbrief.ofp_text,full.simbrief.ofp_text);assert.equal(refreshFlightDispatch(full,current,false).simbrief,full.simbrief);assert.equal(refreshFlightDispatch(null,full,false),full);});
 
 test('changing aircraft while idle never carries over the previous tail briefing',()=>{const newTail={...current,aircraft:{id:99}};assert.equal(refreshFlightDispatch(full,newTail,false),newTail);assert.equal(refreshFlightDispatch(full,newTail,false).simbrief.ofp_id,null);});
+
+test("active cabin layout backfills once for the exact aircraft even without SimBrief",()=>{
+ const cabin_layout={source:"subfleet",cargo_only:false,classes:[{name:"Economy",seats:135}]};
+ const incoming={...current,aircraft:{id:20,cabin_layout}};
+ assert.equal(refreshFlightDispatch(current,{...incoming,aircraft:{id:21,cabin_layout}},true),current);
+ const updated=refreshFlightDispatch(current,incoming,true);
+ assert.equal(updated.aircraft.cabin_layout,cabin_layout);
+ assert.equal(refreshFlightDispatch(updated,current,true).aircraft.cabin_layout,cabin_layout);
+});

@@ -146,3 +146,28 @@ test("unobserved systems and derived values cannot trigger penalties",()=>{
  e.tick({...raw,altitude_agl_ft:850,metric_availability:{vs_fpm:false}},time);
  assert.equal(e.landingMetrics.stabilized_1000ft,null);
 });
+
+test("repeated light motion registers for cabin and trace without a scoring flag",()=>{
+ const e=engine(),s=normalizeAircraftSnapshot(raw);
+ for(let i=0;i<60;i++)e.tick({...s,g_force:i%2?1.04:.96},time+i*250);
+ assert.ok(e.cabin.rough>10000);
+ assert.equal(e.cabin.events.filter(v=>v.text==="Bumpy air detected").length,1);
+ assert.equal(e.approachTrace.samples.at(-1)[TRACE_COLUMNS.indexOf("turbulence_active")],1);
+ assert.equal(e.turbulenceActive,false);
+});
+test("MSFS frame jolts are visible even when each final frame reads 1g",()=>{
+ const e=engine(),s=normalizeAircraftSnapshot(raw);
+ for(let i=0;i<48;i++)e.tick({...s,g_force:1,ride_g_range:[.94,1.06]},time+i*250);
+ assert.ok(e.cabin.rough>9000);
+ assert.equal(e.turbulenceActive,false);
+ for(let i=48;i<120;i++)e.tick({...s,g_force:1},time+i*250);
+ assert.equal(e.cabin.rideState,"monitoring");
+ for(let i=120;i<200;i++)e.tick({...s,g_force:1},time+i*250);
+ assert.equal(e.cabin.rideState,"calm");
+});
+test("minor G noise, steady load and a single gentle pitch change stay quiet",()=>{
+ const e=engine(),s=normalizeAircraftSnapshot(raw);
+ for(let i=0;i<60;i++)e.tick({...s,g_force:1+(i%2?.01:-.01)+Math.min(.12,i*.004)},time+i*250);
+ assert.equal(e.cabin.rough,0);
+ assert.equal(e.cabin.rideEpisode,undefined);
+});

@@ -518,9 +518,10 @@ mod win_ffi {
             &mut self,
             lvars: &mut HashMap<String, f64>,
             aircraft_title: &mut String,
-        ) -> Option<(AcarsSimData, f64)> {
+        ) -> Option<(AcarsSimData, f64, Option<[f64;2]>)> {
             let mut latest: Option<AcarsSimData> = None;
             let mut peak_g: f64 = 1.0;
+            let mut range:Option<[f64;2]>=None;
             unsafe {
                 if let Some(bridge)=&mut self.bridge {bridge.tick(&mut self.mobiflight_values);}
                 let mut ptr: *mut SimConnectRecv = std::ptr::null_mut();
@@ -549,6 +550,12 @@ mod win_ffi {
                             if d.g_force.is_finite() && d.g_force > peak_g {
                                 peak_g = d.g_force;
                             }
+                            if d.on_ground==0.0 && d.is_slew==0.0 && d.is_paused==0.0 &&
+                                d.bank_deg.abs()<18.0 && d.g_force.is_finite() && d.g_force>0.0 {
+                                let bounds=range.get_or_insert([d.g_force,d.g_force]);
+                                bounds[0]=bounds[0].min(d.g_force);
+                                bounds[1]=bounds[1].max(d.g_force);
+                            } else { range=None; }
                             latest = Some(d);
                         } else if (*pkt).dw_request_id == TITLE_REQ_ID && size as usize>=std::mem::size_of::<SimConnectRecvTitleData>() {
                             let tpkt = ptr as *const SimConnectRecvTitleData;
@@ -574,7 +581,7 @@ mod win_ffi {
                 lvars.clone_from(&self.mobiflight_values);
             }
             if let Some(reader)=&self.read_only {reader.merge(lvars);}
-            latest.map(|d| (d, peak_g))
+            latest.map(|d| (d, peak_g, range))
         }
     }
 
@@ -619,6 +626,7 @@ impl SimProvider for SimConnectProvider {
     }
 
     fn read_snapshot(&mut self) -> SimSnapshot {
+        self.last.ride_g_range=None;
         #[cfg(target_os = "windows")]
         {
             if self.session.is_none() {
@@ -638,7 +646,7 @@ impl SimProvider for SimConnectProvider {
             }
             if let Some(ref mut sess) = self.session {
                 let mut next_title = self.last.aircraft_title.clone();
-                if let Some((d, peak_g)) = sess.poll_latest(&mut self.last.lvars, &mut next_title) {
+                if let Some((d, peak_g, ride_g_range)) = sess.poll_latest(&mut self.last.lvars, &mut next_title) {
                     self.last_data=Some(std::time::Instant::now());
                     // Do not combine cached switches from unrelated aircraft.
                     let title=next_title.to_ascii_lowercase();
@@ -671,6 +679,7 @@ impl SimProvider for SimConnectProvider {
                         pitch_deg: -d.pitch_deg,
                         bank_deg: -d.bank_deg,
                         g_force: if d.g_force > 0.0 { d.g_force } else { 1.0 },
+                        ride_g_range,
                         peak_g_force: if peak_g > 0.0 { peak_g } else { 1.0 },
                         fuel_kg: d.fuel_kg,
                         on_ground: d.on_ground > 0.5,

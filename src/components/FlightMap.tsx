@@ -612,7 +612,7 @@ export function FlightMap({
       {mapNotice&&<div className="map-load-notice" role="status"><span>{mapNotice}</span><button type="button" className="map-pill-btn" onClick={()=>setRetryMap(v=>v+1)}>Retry map</button></div>}
       {surfaceIcao?<AirportGroundOverlay span={sim.wingspan_m} contacts={sim.ground_contacts} onFit={()=>setFollowPlane(false)} position={positionKnown && sim.on_ground?[sim.lon,sim.lat]:null} key={workspaceKey+":"+surfaceIcao} inbound={surfaceIcao===dispatch.arrival.icao} workspaceKey={planned?workspaceKey:undefined} taxiView={planned?taxiView:null} provided={otherIcao?(otherLayout?.icao===otherIcao?otherLayout:null):ground?.[surfaceIcao]} map={weatherMap} icao={surfaceIcao} apiBase={apiBaseUrl} apiKey={apiKey} dark={mapDark}/>:false}
 
-      <RouteLayers workspaceKey={workspaceKey} basemap={pmtilesUrl?"PMTiles archive":"OpenFreeMap · OpenStreetMap"} desktop={desktopNav} live={sim.connected&&sim.simulator.toLowerCase().includes("msfs")} icao={surfaceIcao??undefined} map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
+      <RouteLayers workspaceKey={workspaceKey} basemap={pmtilesUrl?"PMTiles archive":"OpenFreeMap · OpenStreetMap"} desktop={desktopNav} live={sim.connected&&sim.simulator.toLowerCase().includes("msfs")} map={weatherMap} dispatch={dispatch} airports={airacAirports} dark={mapDark}/>
       <div className="map-controls-left">{!recorded&&<button type="button" className={`map-pill-btn ${showWeather?'active':''}`} aria-expanded={showWeather} onClick={()=>setShowWeather(v=>!v)}>Weather layers</button>}
         <button
           type="button"

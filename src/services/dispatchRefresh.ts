@@ -11,6 +11,9 @@ export function refreshFlightDispatch(current:ActiveDispatch|null,incoming:Activ
     return incoming;
   }
   if(!current || !incoming || current.flight_id!==incoming.flight_id || current.bid_id!==incoming.bid_id || current.aircraft?.id!==incoming.aircraft?.id || !sameAirport(current.departure.icao,incoming.departure.icao) || !sameAirport(current.arrival.icao,incoming.arrival.icao))return current;
+  // Backfill older checkpoints only for this exact bid and tail, including flights without an OFP.
+  if(current.aircraft?.id && !current.aircraft.cabin_layout && incoming.aircraft?.cabin_layout)
+    current={...current,aircraft:{...current.aircraft,cabin_layout:incoming.aircraft.cabin_layout}};
   if(current.simbrief.ofp_id && current.simbrief.ofp_id!==incoming.simbrief.ofp_id)return current;
   if(!incoming.simbrief.ofp_id)return current;
   const simbrief=current.simbrief.ofp_id?{...current.simbrief}:{...incoming.simbrief};

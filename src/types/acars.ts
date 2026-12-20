@@ -170,6 +170,11 @@ export interface RouteWaypoint {
   oat_c?: number | null;
 }
 
+export interface CabinLayout {
+  source:"subfleet";
+  cargo_only:boolean;
+  classes:{name:string;seats:number}[];
+}
 export interface ActiveDispatch {
   bid_id: number;
   flight_id: string;
@@ -177,6 +182,7 @@ export interface ActiveDispatch {
   flight_number: string;
   callsign: string;
   aircraft: {
+    cabin_layout?: CabinLayout|null;
     id: number;
     icao: string;
     registration: string;
@@ -240,6 +246,7 @@ export interface SimSnapshot {
   bank_deg: number;
   g_force: number;
   peak_g_force?: number;
+  ride_g_range?: [number,number];
   fuel_kg: number;
   on_ground: boolean;
   parking_brake: boolean;
