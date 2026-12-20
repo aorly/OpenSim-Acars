@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.4-beta.3
+
+- Use the airline's configured cabin classes and capacities for passenger impressions. Manual selection remains available when the airline supplies no layout.
+- Improve detection of sustained aircraft shaking and avoid repeated smooth-air messages during brief lulls.
+- Remove installed scenery building scans to reduce memory pressure during ground operations. Taxi routing remains available.
+
 ## 0.3.4-beta.2
 
 - Preview the route while booking and review positioning costs and next steps before confirming. Change a newly booked scheduled aircraft before planning on supporting airlines.
