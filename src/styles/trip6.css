@@ -15,3 +15,7 @@
 .trip-stations p button{font-size:12px}
 .booking-workspace .trip-match{color:var(--pilot-ink);font-weight:700;font-size:11px}
 .booking-workspace .trip-quote{display:grid;gap:6px;padding:12px;background:var(--well);border-radius:12px}
+
+.efb-stage[data-page="performance"]:has(.arrival-brief){display:flex;flex-direction:column}
+.efb-stage .arrival-brief{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:var(--pilot-surface-subtle);color:var(--pilot-ink);border:0;border-radius:12px;text-align:left;font-size:12px}
+.efb-stage .arrival-brief+.perf-page{min-height:0;flex:1;overflow:auto}

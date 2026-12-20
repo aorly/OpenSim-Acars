@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.4-beta.2
+
+- Preview the route while booking and review positioning costs and next steps before confirming. Change a newly booked scheduled aircraft before planning on supporting airlines.
+- Edit SimBrief dispatch fields in ACARS and open the completed briefing automatically. The system browser handles SimBrief authorization.
+- Use automatic ground and en-route map selection, arrival weather, fuel comparisons and advisory deviations from the planned route and cruise profile.
+- Resume interrupted uploads by recording section on compatible airlines. Keep the local report until the receipt is checked. Support exports include upload progress and attempt counts.
+- Requires the updated OpenSimAcars airline module for quick planning, scheduled aircraft changes and resumable uploads. Older modules retain the full planner and single-request filing.
+
+
 ## 0.3.0 — 8 December 2026
 
 - Unified tablet workspace on Windows and in the LAN browser. Pair a tablet using the QR code in settings. Compact and mini modes have been retired.

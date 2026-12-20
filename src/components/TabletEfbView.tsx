@@ -5,6 +5,7 @@ import {UsersRound} from "lucide-react";
 import {Comms} from "./Comms";
 import type {RadioLink} from "./useRadio";
 import {formatArrivalGateTelex,formatLoadsheetTelex,formatDebriefTelex} from "../services/hoppieService";
+import {nearAirport as nearPlannedAirport} from "../services/workspaceGuidance";
 import {PerformancePage,PhaseReadings,usePerformance} from "./PerformancePage";
 import {ChartNoAxesCombined} from "lucide-react";
 import "../styles/performance.css";
@@ -197,6 +198,7 @@ export function TabletEfbView({
   const [healthOpen,setHealthOpen]=useState(false);
   const [mapHealth,setMapHealth]=useState<MapContact>({state:"unopened",success:null});
   const [mapRevision,setMapRevision]=useState(0);
+  const [automatic,setAutomatic]=useState(true);
   const [groundAirport,setGroundAirport]=useState<"departure"|"arrival"|null>(null);
   const performance=usePerformance(dispatch,sim,phase,view==="active",oooi,departureMetrics);
   const suggestion=phaseWorkspace(phase,view==="active");
@@ -229,6 +231,25 @@ export function TabletEfbView({
   const refreshBriefWeather=async()=>{if(weatherLoading)return;setWeatherLoading(true);setWeatherNotice(null);try{await onRefreshMetars();}catch{setWeatherNotice("Weather could not be refreshed. Existing reports remain available.");}finally{setWeatherLoading(false);}};
   const copyBriefText=async(text:string,label:string)=>{try{await navigator.clipboard.writeText(text);setCopyNotice(`${label} copied.`);}catch{setCopyNotice("Copy failed. Select and copy the text manually.");}};
   const [mapPanel, setMapPanel] = useState<MapPanel>(null);
+  const arriving=view==="active"&&["descent","approach","landing"].includes(phase);
+  const arrivalIcao=dispatch?.arrival.icao;
+  const wxRefresh=useRef(refreshBriefWeather);
+  wxRefresh.current=refreshBriefWeather;
+  useEffect(()=>{
+    if(!arriving||!arrivalIcao||lan||isDemo)return;
+    void wxRefresh.current();
+    const timer=setInterval(()=>void wxRefresh.current(),900000);
+    return ()=>clearInterval(timer);
+  },[arriving,arrivalIcao,lan,isDemo]);
+  useEffect(()=>{
+    const open=(event:Event)=>{
+      const {flight,tail}=(event as CustomEvent).detail;
+      if(view==="idle"&&!lan&&!isDemo&&flight&&tail){setBriefFilter("ofp");setStage("briefing")}
+    };
+    window.addEventListener("opensim:planned",open);
+    return ()=>window.removeEventListener("opensim:planned",open);
+  },[view,lan,isDemo]);
+  useEffect(()=>{setAutomatic(true);setGroundAirport(null)},[workspaceKey]);
   const [taxiView,setTaxiView]=useState<TaxiMapRoute|null>(null);
   useEffect(()=>{
     setTaxiView(null);
@@ -247,6 +268,18 @@ export function TabletEfbView({
       window.removeEventListener('opensim:taxi-change',reset);
     };
   },[workspaceKey]);
+  useEffect(()=>{
+    if(!automatic||!dispatch||!sim.connected||sim.is_slew||sim.is_paused||sim.metric_availability?.on_ground===false)return;
+    if(sim.on_ground===false){
+      if(view==="active"&&["climb","cruise","descent","approach","go_around"].includes(phase)){
+        setGroundAirport(null);setTaxiView(null);
+      }
+      return;
+    }
+    if(!sim.on_ground||sim.metric_availability?.lat===false||sim.metric_availability?.lon===false)return;
+    const side=["landing","taxi_in","shutdown"].includes(phase)?"arrival":"departure";
+    if(nearPlannedAirport(sim.lat,sim.lon,dispatch[side]))setGroundAirport(side);
+  },[automatic,dispatch,phase,sim,view]);
   const selection=useChecklistSelection(workspaceKey);
   const selectedChecklist=selection.value.phase;
   const setSelectedChecklist=(phase:string|null)=>selection.save({phase});
@@ -349,6 +382,10 @@ export function TabletEfbView({
           record={cabinRecord} pax={ls?.pax_count??null} phase={phase} tail={dispatch?.aircraft?.registration}
           rate={landingMetrics?.touchdown_vs_fpm??null} live={view==="active"&&sim.connected&&!sim.is_paused&&!sim.is_slew} active={view==="active"}
           sign={sim.connected&&sim.metric_availability?.seatbelts_on!==false?sim.seatbelts_on??null:null} demo={isDemo}/>}
+        {stage==="performance" && arriving&&dispatch&&<button type="button" className="arrival-brief" onClick={()=>{setCompareWeather(false);setSelectedAirport(dispatch.arrival.icao);setBriefFilter("summary");setStage("briefing")}}>
+          <strong>{arrivalIcao} · {dispatch.simbrief.star||"Arrival"} · {dispatch.simbrief.arrival_rwy?"RWY "+dispatch.simbrief.arrival_rwy:"Runway unassigned"}</strong>
+          <span>{metars.find(m=>m.icao===arrivalIcao)?.raw||"Review arrival weather"} ↗</span>
+        </button>}
         {stage==="performance" && <PerformancePage data={performance} dispatch={dispatch} sim={sim} demo={isDemo} phase={phase} active={view==="active"} onMap={()=>setStage("map")}/>}
         {stage === "booking" && <BookingWorkspace key={String(ownPilotId)+'@'+apiBaseUrl} account={String(ownPilotId)+"@"+apiBaseUrl} airports={airacAirports} dark={theme==="dark"} api={bookingApi} blocked={view !== "idle" || !!interrupted || busy || isDemo || lan} onBooked={onBookingSuccess} />}
         {/* Flight overview: live state first, planning details on demand. */}
@@ -748,9 +785,9 @@ export function TabletEfbView({
 
 
         {stage === "map" && <div className="efb-map-workspace">
-          <div className="map-workspace-toolbar"><select aria-label="Map area" value={groundAirport??"route"} onChange={e=>{setTaxiView(null);setGroundAirport(e.target.value==="route"?null:e.target.value as "departure"|"arrival");}}><option value="route">Flight route</option><option value="departure" disabled={dispatch?.departure.lat==null||dispatch.departure.lon==null}>Departure ground</option><option value="arrival" disabled={dispatch?.arrival.lat==null||dispatch.arrival.lon==null}>Arrival ground</option></select><button type="button" className="efb-pill-btn" disabled={!dispatch} onClick={onOpenApproach}><Navigation size={15}/>Approach</button><nav className="map-inspector-tabs" aria-label="Map information">{([["ofp","Route",FileText],["waypoints","Waypoints",Compass],["airfields","Airports",Plane],["radios","Radios",Radio]] as const).map(([id,label,Icon])=><button type="button" key={id} aria-pressed={mapPanel===id} aria-controls="map-inspector" className={mapPanel===id?"active":""} onClick={()=>setMapPanel(current=>current===id?null:id)}><Icon size={17}/>{label}</button>)}</nav><button type="button" className={`efb-pill-btn ${profileVisible?"active":""}`} aria-expanded={profileVisible} aria-controls="map-vertical-profile" onClick={()=>{const next=!profileVisible;setProfileVisible(next);try{localStorage.setItem("opensim-efb-profile",next?"shown":"hidden");}catch{}}}>{profileVisible?<ChevronDown size={16}/>:<ChevronUp size={16}/>}Vertical profile</button></div>
+          <div className="map-workspace-toolbar"><select aria-label="Map area" value={automatic?"auto":groundAirport??"route"} onChange={e=>{setTaxiView(null);setAutomatic(e.target.value==="auto");if(e.target.value==="auto")return;setGroundAirport(e.target.value==="route"?null:e.target.value as "departure"|"arrival");}}><option value="auto">Auto · {groundAirport?dispatch?.[groundAirport].icao:"Route"}</option><option value="route">Flight route</option><option value="departure" disabled={dispatch?.departure.lat==null||dispatch.departure.lon==null}>Departure ground</option><option value="arrival" disabled={dispatch?.arrival.lat==null||dispatch.arrival.lon==null}>Arrival ground</option></select><button type="button" className="efb-pill-btn" disabled={!dispatch} onClick={onOpenApproach}><Navigation size={15}/>Approach</button><nav className="map-inspector-tabs" aria-label="Map information">{([["ofp","Route",FileText],["waypoints","Waypoints",Compass],["airfields","Airports",Plane],["radios","Radios",Radio]] as const).map(([id,label,Icon])=><button type="button" key={id} aria-pressed={mapPanel===id} aria-controls="map-inspector" className={mapPanel===id?"active":""} onClick={()=>setMapPanel(current=>current===id?null:id)}><Icon size={17}/>{label}</button>)}</nav><button type="button" className={`efb-pill-btn ${profileVisible?"active":""}`} aria-expanded={profileVisible} aria-controls="map-vertical-profile" onClick={()=>{const next=!profileVisible;setProfileVisible(next);try{localStorage.setItem("opensim-efb-profile",next?"shown":"hidden");}catch{}}}>{profileVisible?<ChevronDown size={16}/>:<ChevronUp size={16}/>}Vertical profile</button></div>
           <div className={`map-workspace-body ${mapPanel?"has-inspector":""}`}>
-            <div className="efb-map-canvas"><div className="map-flight-canvas">{dispatch?<FlightMap key={mapRevision} workspaceKey={workspaceKey} taxiView={taxiView} ground={ground} groundAirport={groundAirport} onGroundChange={setGroundAirport} onHealth={value=>setMapHealth(current=>({...value,success:value.success??current.success}))} ownPilotId={ownPilotId} ownPirepId={ownPirepId} theme={theme} dispatch={dispatch} sim={sim} trackCoords={trackCoords} airacAirports={airacAirports} pmtilesUrl={pmtilesUrl} cartoKey={cartoKey} apiBaseUrl={apiBaseUrl} apiKey={apiKey} efbMode/>:!lan&&!isDemo?<SimulatorMap sim={sim} track={trackCoords} demo={isDemo}/>:<div className="brief-empty"><MapIcon size={32}/><h2>No route selected</h2><p>Choose a flight to see its route and airport context.</p></div>}
+            <div className="efb-map-canvas"><div className="map-flight-canvas">{dispatch?<FlightMap key={mapRevision} workspaceKey={workspaceKey} taxiView={taxiView} ground={ground} groundAirport={groundAirport} onGroundChange={area=>{setAutomatic(false);setGroundAirport(area)}} onHealth={value=>setMapHealth(current=>({...value,success:value.success??current.success}))} ownPilotId={ownPilotId} ownPirepId={ownPirepId} theme={theme} dispatch={dispatch} sim={sim} trackCoords={trackCoords} airacAirports={airacAirports} pmtilesUrl={pmtilesUrl} cartoKey={cartoKey} apiBaseUrl={apiBaseUrl} apiKey={apiKey} efbMode/>:!lan&&!isDemo?<SimulatorMap sim={sim} track={trackCoords} demo={isDemo}/>:<div className="brief-empty"><MapIcon size={32}/><h2>No route selected</h2><p>Choose a flight to see its route and airport context.</p></div>}
               {dispatch && <div className="efb-map-hud tabular"><span>ALT {hasReadings?`${Math.round(sim.altitude_msl_ft).toLocaleString()} ft`:"—"}</span><span>GS {hasReadings?`${Math.round(sim.gs_kt)} kt`:"—"}</span><span>HDG {hasReadings?`${String(Math.round(sim.heading_true)).padStart(3,"0")}°`:"—"}</span>{hasReadings && sim.wind_speed_kt!=null && <span>Wind {sim.wind_dir_deg!=null?`${Math.round(sim.wind_dir_deg)}° / `:""}{Math.round(sim.wind_speed_kt)} kt</span>}</div>}
             </div>{dispatch && profileVisible && <div id="map-vertical-profile"><VerticalProfile isDemo={isDemo} dispatch={dispatch} sim={sim}/></div>}</div>
             {!mapPanel && dispatch && !groundAirport && <aside className="route-stats">
@@ -932,7 +969,7 @@ export function TabletEfbView({
             <strong key={phase}>{view==="active"?phase.replaceAll("_"," "):"Preflight"}</strong>
             <span>{view==="active"?(sim.connected?(sim.is_paused?"Simulator paused":sim.metric_availability?.gs_kt!==false&&Number.isFinite(sim.gs_kt)?Math.round(sim.gs_kt)+" kt GS":""):"Simulator offline"):dispatch?.aircraft?.registration}</span>
           </div>
-        {dispatch&&(!lan || !suggestion.target.startsWith("ground"))&&<button type="button" className="phase-suggestion" onClick={()=>{if(suggestion.target==="approach")onOpenApproach();else if(suggestion.target==="briefing"){setCompareWeather(false);setSelectedAirport(dispatch.arrival.icao);setBriefFilter("summary");setStage("briefing");}else{setGroundAirport(suggestion.target==="ground-departure"?"departure":"arrival");setStage("map");}}}><Navigation size={17}/><span>{suggestion.label}</span></button>}
+        {dispatch&&(!lan || !suggestion.target.startsWith("ground"))&&<button type="button" className="phase-suggestion" onClick={()=>{if(suggestion.target==="approach")onOpenApproach();else if(suggestion.target==="briefing"){setCompareWeather(false);setSelectedAirport(dispatch.arrival.icao);setBriefFilter("summary");setStage("briefing");}else{setAutomatic(false);setGroundAirport(suggestion.target==="ground-departure"?"departure":"arrival");setStage("map");}}}><Navigation size={17}/><span>{suggestion.label}</span></button>}
         {!lan&&view==="active"&&phase==="shutdown"&&<button type="button" onClick={onOpenReplay}><History size={17}/>Debrief</button>}
         {!lan && view === "active" && (
           <button type="button" className="efb-report-submit" disabled={busy || submissionState === "submitting"}

@@ -48,6 +48,7 @@ import {ConnectionSettings} from "./components/ConnectionSettings";
 import {defaultPreferences,loadPreferences,savePreferences,loadConnection,saveConnection,normalizeApiUrl,type AirlineConnection} from "./services/preferences";
 import { SettingsWorkspace } from "./components/SettingsWorkspace";
 import { AircraftCompatibilityPanel } from "./components/AircraftCompatibilityPanel";
+import {PlanningProvider} from "./components/QuickPlanning";
 import { TabletEfbView } from "./components/TabletEfbView";
 import { loadCachedAiracPack, syncAiracPackIfNeeded, type AiracAirport } from "./engine/airacCache";
 import { AircraftActionMonitor, matchAircraftProfile, normalizeAircraftSnapshot } from "./engine/aircraftProfiles";
@@ -170,6 +171,7 @@ export function App() {
   const [dispatch, setDispatch] = useState<ActiveDispatch | null>(null);
   const [siteDispatchUrl, setSiteDispatchUrl] = useState(brand.defaultSiteUrl);
   const [interrupted, setInterrupted] = useState<PersistedFlightSession | null>(null);
+  const [uploadStep,setUploadStep]=useState("");
   const [recoverySession,setRecoverySession]=useState<PersistedFlightSession|null>(null);
   const [completedSession,setCompletedSession]=useState<PersistedFlightSession|null>(null);
   const [showRecovery,setShowRecovery]=useState(false);
@@ -717,7 +719,7 @@ export function App() {
     setDispatch(revision.incoming);setRevision(null);setShowRevision(false);setBriefingNotice('Revised briefing accepted.');
   }
 
-  async function refreshDispatch(throwOnFailure = false) {
+  async function refreshDispatch(throwOnFailure = false,planned?:{flight:string;tail:number}) {
     if (!adapter) return;
     const identity=authIdentityRef.current;
     setBusy(true);
@@ -727,7 +729,12 @@ export function App() {
       const disp = await adapter.getActiveDispatch();
       if(identity!==authIdentityRef.current)return;
       setSiteContact({success:Date.now(),failed:false});
-      receiveDispatch(disp.dispatch);
+      if(planned){
+        const next=disp.dispatch;
+        if(viewRef.current!=="idle"||!next||next.flight_id!==planned.flight||next.aircraft?.id!==planned.tail||!next.simbrief.ofp_id)
+          throw Error("Dispatch changed. Refresh your flight.");
+        setRevision(null);setShowRevision(false);setDispatch(next);
+      }else receiveDispatch(disp.dispatch);
       if(view==='active')setBriefingNotice('Checked the saved briefing. Tracking is unchanged; only missing data for the same flight, bid and aircraft can be filled.');
     } catch (err) {
       if(identity!==authIdentityRef.current)return;
@@ -903,7 +910,7 @@ export function App() {
     const {result,receipts:nextReceipts}=await submitSavedRecording({session,account:accountScope(apiBaseUrl,bootstrap.pilot.id,isDemoMode),storage:localStorage,
       save:async saved=>{await saveFlightSnapshot(saved);setRecoverySession(saved);if(interrupted)setInterrupted(saved);},
       allowRetry:adapter instanceof JgoApiAdapter && adapter.supportsSafeRetry,
-      send:(id,payload)=>adapter.finishFlight(id,payload),clear:async()=>{
+      send:(id,payload)=>adapter instanceof JgoApiAdapter?adapter.finishFlight(id,payload,setUploadStep):adapter.finishFlight(id,payload),clear:async()=>{
         if(!isDemoMode&&session.recording){
           try{
             await archiveRecording(workspaceAccount,session);
@@ -1021,7 +1028,7 @@ export function App() {
   }
 
   const coachingInput={departure:engineRef.current?.departureMetrics??null,landing:engineRef.current?.landingMetrics??null,rules:ruleEvents,approachSamples:appSamples};
-  function getSupportReport(){return supportPackage({version:brand.appVersion,provider:simProvider,sim,profileId:actionMonitorRef.current?.profile.meta.id??sim.aircraft_profile_id??'unknown',authenticated:!!bootstrap,connectionConfigured:!!apiBaseUrl,phase,pendingSubmission:!!(pendingFinishRef.current||interrupted?.pending_finish_payload),interrupted:!!interrupted,departureSamples:depSamples,approachSamples:appSamples,events:diagnosticEventsRef.current,rules:ruleEvents,error,demo:isDemoMode});}
+  function getSupportReport(){return supportPackage({version:brand.appVersion,provider:simProvider,sim,profileId:actionMonitorRef.current?.profile.meta.id??sim.aircraft_profile_id??'unknown',authenticated:!!bootstrap,connectionConfigured:!!apiBaseUrl,phase,pendingSubmission:!!(pendingFinishRef.current||interrupted?.pending_finish_payload),interrupted:!!interrupted,uploadStep,attempts:queuedSession?.submission?.attempts,departureSamples:depSamples,approachSamples:appSamples,events:diagnosticEventsRef.current,rules:ruleEvents,error,demo:isDemoMode});}
   useEffect(()=>{setReceipts([]);if(bootstrap)try{setReceipts(submissionReceipts(localStorage,workspaceAccount));}catch(err){setError(err instanceof Error?err.message:"Saved receipts could not be loaded.");}},[workspaceAccount,Boolean(bootstrap)]);
   const preflight = dispatch ? evaluatePreflightChecks(dispatch, sim, detectedStand, isDemoMode) : null;
 
@@ -1151,7 +1158,7 @@ export function App() {
       <SoftwareUpdateBanner updater={softwareUpdater} blocked={updateInstallBlocked({active:view==="active",starting:busy,interrupted:Boolean(interrupted),submissionPending:submissionState!=="idle"||Boolean(pendingFinishRef.current)})}/>
 
       <div className="app-content">
-      {bootstrap&&showRecovery&&archiveReplay?.account===workspaceAccount?<LocalReplay summary review={{account:workspaceAccount,id:archiveReplay.entry.pirep_id,departure:archiveReplay.entry.departure_metrics,landing:archiveReplay.entry.landing_metrics,...(debriefLink(apiBaseUrl,archiveReplay.entry.pirep_id,"")?{website:()=>void openExternalUrl(debriefLink(apiBaseUrl,archiveReplay.entry.pirep_id,""))}:{})}} key={archiveReplay.entry.pirep_id} recording={archiveReplay.entry.recording??null} dispatch={archiveReplay.entry.dispatch} rules={archiveReplay.entry.rule_events} actions={archiveReplay.entry.monitor?.events??[]} theme={theme} demo={false} onClose={()=>setArchiveReplay(null)}/>:bootstrap&&showRecovery?<FlightRecovery diagnostics={<SupportExport getReport={getSupportReport}/>} archive={archive} warning={archiveWarning} onReplay={replayArchived} retryAt={retryAt} paused={retryPaused} togglePause={()=>setRetryPaused(v=>!v)} demo={isDemoMode} session={interrupted??recoverySession} receipts={receipts} tracking={view==='active'} busy={busy} error={error} onResume={()=>void handleResumeInterrupted()} onRetry={()=>void retryRecoveryUpload()} onOpenReceipt={receipt=>void openExternalUrl(reportLink(receipt.result))} onClose={()=>setShowRecovery(false)}/>:bootstrap&&showRevision&&revision?<BriefingRevision base={revision.base} incoming={revision.incoming} blocked={busy||!canAcceptRevision(dispatch,revision.base,revision.incoming,view==='active')} onAccept={acceptBriefingRevision} onKeep={keepSelectedBriefing}/>:bootstrap&&showReplay&&dispatch?<LocalReplay initialTime={replayAt} summary={replayAt==null&&(view==="finished"||phase==="shutdown")} review={{account:isDemoMode?undefined:workspaceAccount,id:completedSession?.pirep_id,departure:engineRef.current?.departureMetrics??completedSession?.departure_metrics,landing:engineRef.current?.landingMetrics??completedSession?.landing_metrics,website:view==="finished"&&finishResult&&!isDemoMode&&reportLink(finishResult)?()=>void openExternalUrl(reportLink(finishResult)):undefined}} recording={engineRef.current?.checkpointRecording()??completedSession?.recording??interrupted?.recording??null} dispatch={dispatch} rules={ruleEvents} actions={actionEvents} theme={theme} demo={isDemoMode} onClose={()=>setShowReplay(false)}/>:showApproach && dispatch ? <ApproachWorkspace phase={view==="active"?phase:undefined} key={workspaceFlight} dispatch={dispatch} sim={sim} reports={metars} demo={isDemoMode} onClose={()=>setShowApproach(false)}/> : showPacks ? <FlightPackPanel account={bootstrap?workspaceAccount:null} scope={workspaceFlight} dispatch={dispatch} metars={metars} airac={bootstrap?.airac.cycle??""} demo={isDemoMode} onClose={()=>setShowPacks(false)}/> : !bootstrap ? (
+      {bootstrap&&showRecovery&&archiveReplay?.account===workspaceAccount?<LocalReplay summary review={{account:workspaceAccount,id:archiveReplay.entry.pirep_id,departure:archiveReplay.entry.departure_metrics,landing:archiveReplay.entry.landing_metrics,...(debriefLink(apiBaseUrl,archiveReplay.entry.pirep_id,"")?{website:()=>void openExternalUrl(debriefLink(apiBaseUrl,archiveReplay.entry.pirep_id,""))}:{})}} key={archiveReplay.entry.pirep_id} recording={archiveReplay.entry.recording??null} dispatch={archiveReplay.entry.dispatch} rules={archiveReplay.entry.rule_events} actions={archiveReplay.entry.monitor?.events??[]} theme={theme} demo={false} onClose={()=>setArchiveReplay(null)}/>:bootstrap&&showRecovery?<FlightRecovery uploadStep={uploadStep} diagnostics={<SupportExport getReport={getSupportReport}/>} archive={archive} warning={archiveWarning} onReplay={replayArchived} retryAt={retryAt} paused={retryPaused} togglePause={()=>setRetryPaused(v=>!v)} demo={isDemoMode} session={interrupted??recoverySession} receipts={receipts} tracking={view==='active'} busy={busy} error={error} onResume={()=>void handleResumeInterrupted()} onRetry={()=>void retryRecoveryUpload()} onOpenReceipt={receipt=>void openExternalUrl(reportLink(receipt.result))} onClose={()=>setShowRecovery(false)}/>:bootstrap&&showRevision&&revision?<BriefingRevision base={revision.base} incoming={revision.incoming} blocked={busy||!canAcceptRevision(dispatch,revision.base,revision.incoming,view==='active')} onAccept={acceptBriefingRevision} onKeep={keepSelectedBriefing}/>:bootstrap&&showReplay&&dispatch?<LocalReplay initialTime={replayAt} summary={replayAt==null&&(view==="finished"||phase==="shutdown")} review={{account:isDemoMode?undefined:workspaceAccount,id:completedSession?.pirep_id,departure:engineRef.current?.departureMetrics??completedSession?.departure_metrics,landing:engineRef.current?.landingMetrics??completedSession?.landing_metrics,website:view==="finished"&&finishResult&&!isDemoMode&&reportLink(finishResult)?()=>void openExternalUrl(reportLink(finishResult)):undefined}} recording={engineRef.current?.checkpointRecording()??completedSession?.recording??interrupted?.recording??null} dispatch={dispatch} rules={ruleEvents} actions={actionEvents} theme={theme} demo={isDemoMode} onClose={()=>setShowReplay(false)}/>:showApproach && dispatch ? <ApproachWorkspace phase={view==="active"?phase:undefined} key={workspaceFlight} dispatch={dispatch} sim={sim} reports={metars} demo={isDemoMode} onClose={()=>setShowApproach(false)}/> : showPacks ? <FlightPackPanel account={bootstrap?workspaceAccount:null} scope={workspaceFlight} dispatch={dispatch} metars={metars} airac={bootstrap?.airac.cycle??""} demo={isDemoMode} onClose={()=>setShowPacks(false)}/> : !bootstrap ? (
         <form className="connection-screen efb-connect-screen" onSubmit={(event) => {
           event.preventDefault();
           if (!busy && apiKey.trim()) {try{const url=normalizeApiUrl(apiBaseUrl);void connect(new JgoApiAdapter(url,apiKey.trim()),false,{apiBaseUrl:url,apiKey:apiKey.trim(),rememberKey});}catch(error){setError(error instanceof Error?error.message:"Invalid airline URL.");}}
@@ -1203,6 +1210,7 @@ export function App() {
           </div>
         </form>
       ) : !showSettings && view !== "finished" ? (
+        <PlanningProvider api={adapter instanceof JgoApiAdapter && adapter.supportsSafeRetry ? adapter : null} refresh={(flight,tail)=>refreshDispatch(true,{flight,tail})}>
         <TabletEfbView ground={ground}
           siteContact={siteContact}
           lastSimSample={lastSimSample}
@@ -1269,6 +1277,7 @@ export function App() {
             setAtisHistory(old=>({scope:atisScope,reports:[report,...(old.scope===atisScope?old.reports:[]).filter(r=>r.icao!==icao)].slice(0,2)}));
           }}
         />
+        </PlanningProvider>
       ) : (
         <>
           {view === "active" && !sim.connected && !isDemoMode && (

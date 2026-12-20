@@ -16,7 +16,7 @@ export function diagnosticEvent(kind: string, value: string, at = new Date().toI
 interface SupportInput {
   version: string; provider: 'msfs' | 'xplane'; sim: SimSnapshot; profileId: string;
   authenticated: boolean; connectionConfigured: boolean; phase: FlightPhase;
-  pendingSubmission: boolean; interrupted: boolean; departureSamples: number; approachSamples: number;
+  uploadStep?:string; attempts?:number; pendingSubmission: boolean; interrupted: boolean; departureSamples: number; approachSamples: number;
   events: DiagnosticEvent[]; rules: RuleEvent[]; error: string | null; demo: boolean;
 }
 export function supportPackage(input: SupportInput) {
@@ -32,7 +32,7 @@ export function supportPackage(input: SupportInput) {
       bridge: ['opensim_read_only','mobiflight','none'].includes(sim.lvar_diagnostics?.source ?? '') ? sim.lvar_diagnostics!.source : 'unknown',
       configured_lvars: count(sim.lvar_diagnostics?.configured_count), received_lvars: count(Object.keys(sim.lvars ?? {}).length),
       availability: Object.fromEntries(metrics.map(key => [key, typeof sim.metric_availability?.[key] === 'boolean' ? sim.metric_availability[key] : null]))},
-    recording: {phase: phases.has(input.phase) ? input.phase : 'unknown', schema: 2, departure_samples: count(input.departureSamples), approach_samples: count(input.approachSamples), pending_submission: !!input.pendingSubmission, interrupted_flight: !!input.interrupted},
+    recording: {phase: phases.has(input.phase) ? input.phase : 'unknown', schema: 2, upload_attempts:count(input.attempts), upload_step:/^(Uploading |Retry needed · )(departure|whole flight|approach landing|lvar events)$|^Verifying airline receipt$/.test(input.uploadStep??"")?input.uploadStep:null, departure_samples: count(input.departureSamples), approach_samples: count(input.approachSamples), pending_submission: !!input.pendingSubmission, interrupted_flight: !!input.interrupted},
     recent_events: input.events.slice(-100).map(e => diagnosticEvent(e.kind, e.value, e.at)).filter(Boolean),
     recent_rule_events: input.rules.slice(-50).map(r => ({at: Number.isFinite(Date.parse(r.triggered_at)) ? new Date(r.triggered_at).toISOString() : null, phase: phases.has(r.phase) ? r.phase : 'unknown', severity: ['info','warning','penalty','reject'].includes(r.severity) ? r.severity : 'unknown', points: typeof r.points === 'number' && Number.isFinite(r.points) ? Math.max(-10000, Math.min(10000, r.points)) : null})),
     exclusions: ['credentials','URLs','pilot identity','locations','dispatch/OFP','cockpit messages','raw errors','rule contexts','local file paths','raw flight journals'],

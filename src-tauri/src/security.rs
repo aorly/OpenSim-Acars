@@ -110,8 +110,8 @@ fn permitted(req: &NativeHttpRequest, base: Option<&str>) -> Result<Url, String>
         let id=|s:&str|!s.is_empty() && s.len()<=128 && s.bytes().all(|c|c.is_ascii_alphanumeric() || matches!(c,b'-'|b'_'));
         let module=path.strip_prefix(&format!("{base}/")).map(|p|p.split('/').collect::<Vec<_>>()).unwrap_or_default();
         let standard=path.strip_prefix(&format!("{core}/")).map(|p|p.split('/').collect::<Vec<_>>()).unwrap_or_default();
-        matches!((method,module.as_slice()),("GET",["bootstrap"]|["rules"]|["dispatch","active"]|["airac","clearance"]|["stand"]|["booking","options"]|["booking","preview"]|["booking","airports"])|("POST",["pilot","scenery"]|["flights","start"]|["booking","reserve"]|["booking","join"]|["booking","quote"]|["booking","confirm"])) ||
-        matches!((method,module.as_slice()),("POST",["flights",p,"position"|"finish"|"cancel"]) if id(p)) ||
+        matches!((method,module.as_slice()),("GET",["bootstrap"]|["rules"]|["dispatch","active"]|["airac","clearance"]|["stand"]|["booking","options"]|["booking","preview"]|["booking","airports"])|("POST",["pilot","scenery"]|["flights","start"]|["booking","reserve"]|["booking","join"]|["booking","quote"]|["booking","confirm"]|["booking","plan"]|["booking","plan-status"]|["booking","change-tail"])) ||
+        matches!((method,module.as_slice()),("POST",["flights",p,"position"|"finish"|"cancel"|"recordings"]) if id(p)) ||
         matches!((method,standard.as_slice()),("GET",["user"]|["user","bids"]|["acars"])|("POST",["pireps","prefile"])) ||
         matches!((method,standard.as_slice()),("POST",["pireps",p,"file"]|["pireps",p,"acars","position"])|("PUT",["pireps",p,"cancel"]) if id(p))
     });
@@ -273,7 +273,7 @@ mod tests {
             assert!(permitted(&req(&format!("https://airline.test/api/v1/acars/booking/{path}?q=EDDK&page=1"), "GET"), base).is_ok());
             assert!(permitted(&req(&format!("https://airline.test/api/v1/acars/booking/{path}"), "POST"), base).is_err());
         }
-        for path in ["reserve", "join", "quote", "confirm"] {
+        for path in ["reserve", "join", "quote", "confirm", "plan", "plan-status", "change-tail"] {
             assert!(permitted(&req(&format!("https://airline.test/api/v1/acars/booking/{path}"), "POST"), base).is_ok());
             assert!(permitted(&req(&format!("https://airline.test/api/v1/acars/booking/{path}"), "GET"), base).is_err());
         }

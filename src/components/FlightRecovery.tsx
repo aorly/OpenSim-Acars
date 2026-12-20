@@ -11,7 +11,7 @@ export function FlightRecovery({
   archive,
   onReplay,
   warning,
-  retryAt,
+  uploadStep, retryAt,
   paused,
   togglePause,
   session,
@@ -29,6 +29,7 @@ export function FlightRecovery({
   archive: string[];
   onReplay: (id: string) => void;
   warning: string;
+  uploadStep?:string;
   retryAt: number | null;
   paused: boolean;
   togglePause: () => void;
@@ -113,6 +114,7 @@ export function FlightRecovery({
           </dl>
           {pending && (
             <>
+              {uploadStep&&!confirmed&&<p role="status">{uploadStep} · Retry skips matching sections retained by the airline.</p>}
               <dl aria-label="Upload contents">
                 {segments.map((name, i) => (
                   <div key={name}>

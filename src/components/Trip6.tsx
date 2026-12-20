@@ -1,22 +1,13 @@
+import {invoke} from "@tauri-apps/api/core";
 import {useEffect,useMemo,useRef,useState} from "react";
 import * as maplibregl from "maplibre-gl";
 import {buildAviationStyle} from "./mapStyle";
 import type {BookingApi,BookingOptions} from "../services/acarsApi";
 import {mapLegs,tripStats,validPhoto,type Leg,type Location,type Preview} from "../services/trip6";
-import {invoke} from "@tauri-apps/api/core";
+export {PlanningButton} from "./QuickPlanning";
 import "../styles/trip6.css";
 
 const duration=(m?:number|null)=>m?Math.floor(m/60)+"h "+(m%60).toString().padStart(2,"0")+"m":"Time unknown";
-export function PlanningButton({flight,tail,disabled}:{flight:string;tail:number;disabled:boolean}){
- const [status,setStatus]=useState("");
- const [busy,setBusy]=useState(false);
- return <div className="trip-plan"><button type="button" className="efb-pill-btn" disabled={!flight||!tail||disabled||busy} onClick={async()=>{
- setBusy(true);
- try{await invoke("open_planning",{flight,tail});setStatus("Finish in the airline window. Refresh dispatch to load the saved plan.");}
- catch{setStatus("Could not open planning. Close any existing planning window or use airline dispatch.");}
- finally{setBusy(false);}
- }}>Plan with SimBrief ↗</button>{status&&<small role="status">{status}</small>}</div>
-}
 function LegMap({legs,airports,dark}:{legs:Leg[];airports:Location[];dark:boolean}){
  const holder=useRef<HTMLDivElement>(null),[failed,fail]=useState(false);
  const paths=mapLegs(legs,airports);
@@ -51,7 +42,7 @@ function LegMap({legs,airports,dark}:{legs:Leg[];airports:Location[];dark:boolea
 type Props={api:BookingApi;origin:string;target:string;airports:Location[];item?:BookingOptions["items"][number];allowance:number;dark:boolean;plan:Leg[];setPlan:(legs:Leg[])=>void;next:(from:string)=>void};
 export function TripPreview({api,origin,target,airports,item,allowance,dark,plan,setPlan,next}:Props){
  const current:Leg={departure:origin,arrival:target,minutes:item?.minutes};
- const [itinerary,setItinerary]=useState(false),[map,setMap]=useState(false);
+ const [itinerary,setItinerary]=useState(false),[map,setMap]=useState(true);
  const [broken,setBroken]=useState("");
  const legs=itinerary&&plan.length?plan:item?.legs?.length?item.legs:[current];
  const codes=[...new Set(legs.flatMap(l=>[l.departure,l.arrival]))].slice(0,60).join(",");

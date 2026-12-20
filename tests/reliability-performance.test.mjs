@@ -70,3 +70,13 @@ test("slew and unavailable simulator channels never produce a live prediction",(
  assert.equal(compute({is_slew:true,altitude_agl_ft:450},"approach").approach,false);
  assert.equal(sampleHistory(history,{...snap,on_ground:true},now+10000,70),history);
 });
+
+test("profile alerts need measured flight data and real navlog fixes",()=>{
+ const flight={...dispatch,simbrief:{waypoints:[{ident:"A",lat:0,lon:1,altitude_ft:32000},{ident:"B",lat:0,lon:3,altitude_ft:34000}]}};
+ const run=(s={})=>calculate(flight,{...snap,lon:2,...s},"cruise",true,null,routePoints(flight),history,now);
+ assert.equal(run().altitudeError,-3000);
+ assert.equal(run({lat:0.25}).altitudeError,null);
+ assert.match(run({lat:0.25}).deviations.join(),/route/);
+ assert.equal(run({metric_availability:{altitude_msl_ft:false}}).altitudeError,null);
+ assert.deepEqual(run({is_paused:true}).deviations,[]);
+});

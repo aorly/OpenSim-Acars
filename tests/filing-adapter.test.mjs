@@ -46,3 +46,82 @@ test("demo flights cannot reuse a previous filing receipt", async () => {
   const api = new DemoApiAdapter();
   assert.notEqual((await api.startFlight()).pirep_id, (await api.startFlight()).pirep_id);
 });
+
+test("quick planning stays on the configured airline, with credentials confined to API requests", async t => {
+  const root = "https://airline.test/portal/api/v1/acars";
+  const api = new JgoApiAdapter(root, "fixture-secret");
+  const ticket = "d".repeat(64);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push([url, JSON.parse(init.body)]);
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers["X-API-Key"], "fixture-secret");
+    return Response.json(url.endsWith("/plan") ? {ticket} : {state:"saved"});
+  });
+  assert.equal((await api.planStart("flight1", 50)).ticket, ticket);
+  assert.equal(api.planningUrl(ticket), root + "/planning#" + ticket);
+  assert.throws(() => api.planningUrl("https://elsewhere.test/"));
+  assert.throws(() => new JgoApiAdapter("http://airline.test/api","mock").planningUrl(ticket));
+  assert.equal((await api.planStatus(ticket)).state, "saved");
+  assert.deepEqual(calls, [
+    [root + "/booking/plan", {flight_id:"flight1",aircraft_id:50}],
+    [root + "/booking/plan-status",{ticket}]
+  ]);
+});
+
+test("Native editor keeps draft and edits on the authenticated airline endpoint",async t=>{
+  const api=new JgoApiAdapter("https://airline.test/api","fixture-secret");
+  const ticket="a".repeat(64);
+  const edits={route:"DCT",altn:"LPPT",origrwy:"09L",destrwy:null,fl:340,addedfuel:20};
+  t.mock.method(globalThis,"fetch",async(url,init)=>{
+    assert.ok(url.endsWith("/booking/plan"));
+    assert.equal(init.headers["X-API-Key"],"fixture-secret");
+    const body=JSON.parse(init.body);
+    if(body.editor){
+      assert.deepEqual(body,{flight_id:"flight1",aircraft_id:50,editor:true});
+      return Response.json({ticket,draft:{orig:"LPPR"}});
+    }
+    assert.deepEqual(body,{ticket,...edits});
+    return Response.json({prepared:true});
+  });
+  assert.equal((await api.planDraft("flight1",50)).draft.orig,"LPPR");
+  assert.ok((await api.planApply(ticket,edits)).prepared);
+});
+
+test("resume only missing telemetry sections and wait for the filing receipt",async t=>{
+  const api=new JgoApiAdapter("https://airline.test/api/v1/acars","fixture");
+  const parts={},uploads=[],steps=[];
+  const payload={phase_traces:{recording_schema:2,whole_flight:{samples:[[10]]},departure:{samples:[[1]]}}};
+  let offline=true;
+  t.mock.method(globalThis,"fetch",async(url,init)=>{
+    const body=JSON.parse(init.body);
+    if(url.endsWith("/recordings")){
+      if(!body.name)return Response.json({parts});
+      uploads.push(body.name);
+      if(offline&&body.name==="whole_flight")return Response.json({}, {status:503});
+      parts[body.name]=body.digest;
+      return Response.json({digest:body.digest});
+    }
+    assert.ok(url.endsWith("/finish"));
+    assert.deepEqual(body.staged_parts,parts);
+    assert.deepEqual(body.phase_traces,{recording_schema:2});
+    return Response.json({trace_stored:true,recording_counts:{whole_flight:1,departure:1}});
+  });
+  const send=()=>api.finishFlight("demo",payload,x=>steps.push(x));
+  await assert.rejects(send(),/503/);
+  assert.equal(steps.at(-1),"Retry needed · whole flight");
+  offline=false;
+  assert.ok((await send()).trace_stored);
+  assert.deepEqual(uploads,["departure","whole_flight","whole_flight"]);
+  assert.ok(payload.phase_traces.departure);
+});
+test("older modules receive the intact recording when staging is unavailable",async t=>{
+  const api=new JgoApiAdapter("https://airline.test/api/v1/acars","fixture");
+  const payload={phase_traces:{whole_flight:{samples:[[10]]}}};
+  t.mock.method(globalThis,"fetch",async(url,init)=>{
+    if(url.endsWith("/recordings"))return Response.json({}, {status:404});
+    assert.deepEqual(JSON.parse(init.body),payload);
+    return Response.json({trace_stored:true});
+  });
+  assert.ok((await api.finishFlight("demo",payload)).trace_stored);
+});

@@ -188,7 +188,7 @@ export function FlightMap({
     const bounds = new maplibregl.LngLatBounds();
     unwrapCoordinates(recorded?trackCoords:route.map(p=>[p.lon,p.lat])).forEach(p=>bounds.extend(p));
     if (bounds.isEmpty()) return;
-    onGroundChange?.(null);
+    if(groundAirport)onGroundChange?.(null);
     setFollowPlane(false);
     map.resize();
     map.fitBounds(bounds, { padding: 48, maxZoom: 7, duration: 400 });

@@ -1,0 +1,14 @@
+dialog.flight-editor{margin:auto;padding:22px;width:min(620px,94vw);max-height:92vh;overflow:auto;background:var(--pilot-surface);color:var(--pilot-ink);border:0;border-radius:20px;box-shadow:0 24px 80px #04051c55;text-align:left;font-size:14px}
+.flight-editor::backdrop{background:#03061999}
+dialog.flight-editor :is(header,footer){display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+dialog.flight-editor h2{margin:4px 0;font-size:24px;color:inherit}
+dialog.flight-editor p{margin:8px 0 16px;color:var(--pilot-ink-muted)}
+dialog.flight-editor fieldset{margin:0;padding:0;border:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:14px}
+dialog.flight-editor label{display:grid;gap:6px;min-width:0;font-size:12px;color:var(--pilot-ink);font-weight:600}
+dialog.flight-editor .route-input{grid-column:1/-1}
+dialog.flight-editor :is(input,textarea,button){border:0;border-radius:10px;color:var(--pilot-ink);background:var(--pilot-surface-subtle);font-size:14px;min-height:40px;padding:10px 12px;width:100%;min-width:0;text-transform:uppercase;box-sizing:border-box}
+dialog.flight-editor button{width:auto;text-transform:none;font-weight:600}
+dialog.flight-editor input:read-only{color:var(--pilot-ink-muted)}
+dialog.flight-editor footer{margin-top:16px}
+dialog.flight-editor button[type=submit]{color:var(--pilot-primary-ink);background:var(--pilot-primary)}
+dialog.flight-editor [role=alert]{color:inherit;font-weight:bold;margin:14px 0 0}

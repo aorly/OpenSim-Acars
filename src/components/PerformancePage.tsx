@@ -137,7 +137,7 @@ export function PhaseReadings({ data: d, sim, phase, dispatch, open,landing }: P
       ))}
       <button type="button" className="perf-link" onClick={open}>
         <Activity size={16} />
-        {d.flags[0] ?? "Performance"}
+        {d.flags[0] ?? d.deviations[0] ?? "Performance"}
       </button>
     </>
   );
@@ -170,7 +170,9 @@ export function PerformancePage({
   const rows = [
     ["Fuel on board", kg(d.fuel), "Block " + kg(d.plannedBlock)],
     ["Since block off", kg(d.used), "Planned trip " + kg(d.plannedTrip)],
-    ["Recent burn", unit(d.burn, "kg/h"), plannedRate!=null ? "Trip avg plan " + unit(plannedRate,"kg/h") : "Last 1–3 minutes"],
+    ["Track offset",unit(d.crossTrack,"NM"),"Recorded navlog route"],
+    ["Cruise deviation",d.altitudeError===null?"—":(d.altitudeError>0?"+":"")+unit(d.altitudeError,"ft"),"Estimated between planned fixes"],
+    ["Recent burn", unit(d.burn, "kg/h"), plannedRate!=null ? "Plan avg " + unit(plannedRate,"kg/h") + (d.burn==null?"":" · Δ "+(d.burn>plannedRate?"+":"")+unit(d.burn-plannedRate,"kg/h")) : "Last 1–3 minutes"],
     [
       "Est. landing fuel",
       kg(d.predicted),
@@ -204,6 +206,7 @@ export function PerformancePage({
           <MapIcon size={16} /> Route map
         </button>
       </header>
+      {d.deviations.length>0&&<strong role="status">{d.deviations.join(" · ")}</strong>}
       <div className="perf-strip">
         <div>
           <span>

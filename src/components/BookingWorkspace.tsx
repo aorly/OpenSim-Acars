@@ -107,7 +107,7 @@ export function BookingWorkspace({
   const key="opensim_session_plan_v1:"+account;
   const [plan,updatePlan]=useState<Leg[]>(()=>{try{const rows=JSON.parse(sessionStorage.getItem(key)??"[]");return Array.isArray(rows)&&rows.every(l=>l&&typeof l.departure==="string"&&typeof l.arrival==="string")?rows.slice(0,12):[]}catch{return []}});
   const setPlan=(legs:Leg[])=>{updatePlan(legs);try{sessionStorage.setItem(key,JSON.stringify(legs))}catch{/* In-memory plan only. */}};
-  const [confirmed,booked]=useState<{flight:string;tail:number}|null>(null);
+  const [confirmed,booked]=useState<{flight:string;tail:number;bid:number;choices:BookingOptions["aircraft"]}|null>(null);
   const [mode, setMode] = useState<BookingMode>("schedule");
   const [activeView, setActiveView] = useState<BookingMode | "travel">("schedule");
   const [departure, setDeparture] = useState("");
@@ -328,7 +328,7 @@ export function BookingWorkspace({
           : {}),
       });
       requestKey.current = null;
-      booked({flight:receipt.flight_id,tail:selectedAircraftId});
+      booked({flight:receipt.flight_id,tail:selectedAircraftId,bid:receipt.bid_id,choices:receipt.changeable&&mode==="schedule"?allowedAircraft.filter(t=>!t.reason):[]});
       setNotice("Booking confirmed. Refreshing dispatch…");
       setRefreshVersion((value) => value + 1);
       try {
@@ -624,7 +624,18 @@ export function BookingWorkspace({
           {error}
         </p>
       )}
-      {confirmed&&!blocked&&<div className="booking-notice"><PlanningButton flight={confirmed.flight} tail={confirmed.tail} disabled={pending||loading}/></div>}
+      {confirmed&&!blocked&&<div className="booking-notice">{confirmed.choices.length>1&&<details><summary>Change scheduled aircraft · {confirmed.choices.find(t=>t.id===confirmed.tail)?.registration}</summary>
+        <p>Available before briefing for 30 minutes. Your route and booking stay in place.</p>
+        {confirmed.choices.filter(t=>t.id!==confirmed.tail).map(t=><button type="button" key={t.id} disabled={!canAct} onClick={()=>void act(async()=>{
+          if(!api)return;
+          const changed=await api.changeTail(confirmed.bid,confirmed.tail,t.id);
+          if(changed.bid_id!==confirmed.bid||changed.aircraft_id!==t.id)throw Error("Refresh booking to verify your aircraft.");
+          booked({...confirmed,tail:t.id});
+          setRefreshVersion(x=>x+1);
+          await onBooked();
+          setNotice("Aircraft changed to "+t.registration);
+        })}>Switch to {t.registration} · {t.type} · {t.station}</button>)}
+      </details>}<PlanningButton flight={confirmed.flight} tail={confirmed.tail} disabled={pending||loading}/></div>}
       {notice && (
         <p className="booking-notice" role="status">
           {notice}
@@ -1027,6 +1038,7 @@ export function BookingWorkspace({
                    {origin===options.station&&options.capabilities.transfer&&<><strong>Other stations</strong>{options.aircraft.filter(t=>t.station&&t.station!==origin&&!t.transfer_reason).map(t=><p key={t.id}><span>{t.station} · {t.registration} · {t.type}</span><button type="button" disabled={!canAct} onClick={()=>quick(t)}>Quote transfer</button></p>)}</>}
                   </details>}
                   {direct&&direct.scope===quoteScope&&<div className="trip-quote"><strong>{direct.label} · {direct.quote.origin} → {direct.quote.destination}</strong><span>{direct.quote.price} · {direct.quote.points} points · expires {new Date(direct.quote.expires_at).toLocaleTimeString()}</span>
+                   <small>{direct.quote.kind==="transfer"?"Move aircraft to departure, then recheck availability.":"Move pilot, then review departures from "+direct.quote.destination+"."}</small>
                    <button type="button" disabled={!canAct} onClick={()=>{const q=direct.quote;if(!api||!options?.capabilities[q.kind]||!(Date.parse(q.expires_at)>Date.now())){setDirect(null);setError("Quote expired or unavailable. Get a fresh quote.");return;}void act(async()=>{await api.bookingConfirm({kind:q.kind,quote_id:q.quote_id});requestKey.current=null;setDirect(null);setRefreshVersion(x=>x+1);setNotice("Positioning confirmed.");try{await onBooked()}catch{setNotice("Positioning confirmed. Refresh dispatch before continuing.")}})}}>Confirm {direct.quote.kind} at this price</button>
                    <button type="button" disabled={pending} onClick={()=>setDirect(null)}>Dismiss quote</button></div>}
                   {free && target && target === origin && (
@@ -1058,6 +1070,7 @@ export function BookingWorkspace({
                       ))}
                     </ol>
                   )}
+
                   {remote && options && !direct && <section className="trip-quote" aria-label="Positioning options">
                     <strong>{remote.registration} is at {remote.station} · Departing {origin}</strong>
                     {remote.transfer_reason && options.capabilities.transfer && <span>{remote.transfer_reason}</span>}

@@ -31,11 +31,26 @@ export interface BookingReserveRequest {
   flight_type?: "C" | "H" | "K" | "P"; route?: string;
 }
 export interface BookingQuote { quote_id: string; kind: "jumpseat" | "transfer"; origin: string; destination: string; price: string; points: number; expires_at: string }
+export type DispatchDraft = {
+  orig:string; dest:string; reg:string; route?:string; altn:string; fl?:number; units:string;
+  pax:number; cargo:string; deph:string; depm:string; editable:boolean; capacity:number; hold:number;
+  runways?:{orig?:string[];dest?:string[]};
+};
+export type DispatchEdits = {
+  route:string; altn:string; origrwy:string|null; destrwy:string|null; fl:number|null;
+  addedfuel:number|null; load?:{passengers:number;cargo:number};
+};
 export interface BookingApi {
+  planDraft(flight:string,tail:number):Promise<{ticket:string;draft:DispatchDraft}>;
+  planApply(ticket:string,edits:DispatchEdits):Promise<{prepared:boolean}>;
+  planStart(flight:string,tail:number):Promise<{ticket:string}|{saved:true}>;
+  planningUrl(ticket:string):string;
+  planStatus(ticket:string):Promise<{state:"new"|"launched"|"ready"|"saved"}>;
   bookingPreview?(airports:string,photo:string):Promise<import("./trip6").Preview>;
   bookingOptions(params: { mode: BookingMode; departure: string; minutes: number; allowance: number; q: string; aircraft: string; include_unavailable: boolean; page: number }): Promise<BookingOptions>;
   bookingAirports(q: string): Promise<{ results: { id: string; text: string }[] }>;
-  bookingReserve(request: BookingReserveRequest): Promise<{ flight_id: string; bid_id: number }>;
+  bookingReserve(request: BookingReserveRequest): Promise<{ flight_id: string; bid_id: number; changeable?:boolean }>;
+  changeTail(bid_id:number,current:number,aircraft_id:number):Promise<{bid_id:number;aircraft_id:number}>;
   bookingJoin(id: string): Promise<{ joined: true }>;
   bookingQuote(request: { kind: "jumpseat" | "transfer"; destination: string; aircraft_id?: number }): Promise<BookingQuote>;
   bookingConfirm(request: { kind: "jumpseat" | "transfer"; quote_id: string }): Promise<{ confirmed: true }>;
@@ -180,6 +195,27 @@ export class JgoApiAdapter implements BackendAdapter {
   async bookingAirports(q: string) { return (await this.rawRequest<Awaited<ReturnType<BookingApi["bookingAirports"]>>>(`${this.acarsBase}/booking/airports?q=${encodeURIComponent(q)}`)).data; }
   private async bookingPost<T>(path: string, body: unknown): Promise<T> {
     return (await this.rawRequest<T>(`${this.acarsBase}/booking/${path}`, { method: "POST", body: JSON.stringify(body) })).data;
+  }
+  planDraft(flight:string,tail:number) {
+    return this.bookingPost<{ticket:string;draft:DispatchDraft}>("plan",{flight_id:flight,aircraft_id:tail,editor:true});
+  }
+  planApply(ticket:string,edits:DispatchEdits) {
+    return this.bookingPost<{prepared:boolean}>("plan",{ticket,...edits});
+  }
+  planStart(flight:string,tail:number) {
+    return this.bookingPost<{ticket:string}|{saved:true}>("plan",{flight_id:flight,aircraft_id:tail});
+  }
+  planningUrl(ticket:string) {
+    const url=new URL(this.acarsBase+"/planning");
+    if(url.protocol!=="https:"||url.username||url.password||url.search||url.hash||!/^[a-f0-9]{64}$/.test(ticket))throw Error("Invalid planning URL");
+    url.hash=ticket;
+    return url.href;
+  }
+  planStatus(ticket:string) {
+    return this.bookingPost<{state:"new"|"launched"|"ready"|"saved"}>("plan-status",{ticket});
+  }
+  changeTail(bid_id:number,current:number,aircraft_id:number){
+    return this.bookingPost<{bid_id:number;aircraft_id:number}>("change-tail",{bid_id,current,aircraft_id});
   }
   async bookingReserve(request: BookingReserveRequest) { return this.bookingPost<Awaited<ReturnType<BookingApi["bookingReserve"]>>>("reserve", request); }
   async bookingJoin(id: string) { return this.bookingPost<{ joined: true }>("join", { id }); }
@@ -415,7 +451,7 @@ export class JgoApiAdapter implements BackendAdapter {
     });
   }
 
-  async finishFlight(pirepId: string, payload: Record<string, unknown>): Promise<FlightFinishResponse> {
+  async finishFlight(pirepId: string, payload: Record<string, unknown>, progress?:(value:string)=>void): Promise<FlightFinishResponse> {
     if (this.useLegacyPhpVms) {
       const summary = (payload.summary as Record<string, number>) ?? {};
       const landing = (payload.landing_metrics as Record<string, number>) ?? {};
@@ -441,10 +477,43 @@ export class JgoApiAdapter implements BackendAdapter {
       };
     }
 
+    const traces=payload.phase_traces as Record<string,unknown>|undefined;
+    let staged=false;
+    if(traces && crypto.subtle){
+      const url=this.acarsBase+"/flights/"+encodeURIComponent(pirepId)+"/recordings";
+      type Manifest={parts?:Record<string,string>;filed?:boolean;digest?:string};
+      const post=async(body:unknown)=>(await this.rawRequest<Manifest>(url,{method:"POST",body:JSON.stringify(body)})).data;
+      let manifest:Manifest|undefined;
+      try{manifest=await post({})}
+      catch(e){if(![404,405].includes((e as {status:number}).status))throw e}
+      if(manifest?.parts){
+        const header={...traces},parts:Record<string,string>={};
+        for(const name of ["departure","whole_flight","approach_landing","lvar_events"]){
+          if(traces[name]==null)continue;
+          const data=JSON.stringify(traces[name]);
+          const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(data));
+          const digest=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,"0")).join("");
+          const label=name.replaceAll("_"," ");
+          if(manifest.parts[name]!==digest){
+            progress?.("Uploading "+label);
+            try{
+              const saved=await post({name,data,digest});
+              if(saved.digest!==digest)throw Error("Missing recording acknowledgement.");
+            }catch(error){progress?.("Retry needed · "+label);throw error}
+          }
+          parts[name]=digest;
+          delete header[name];
+        }
+        staged=Object.keys(parts).length>0;
+        if(staged)payload={...payload,phase_traces:header,staged_parts:parts};
+      }
+    }
+    progress?.("Verifying airline receipt");
     const { data } = await this.rawRequest<FlightFinishResponse>(
       `${this.acarsBase}/flights/${encodeURIComponent(pirepId)}/finish`,
       { method: "POST", body: JSON.stringify(payload) },
     );
+    if(staged&&!data.recording_counts)throw Error("Missing recording counts. Local copy retained.");
     return data;
   }
 

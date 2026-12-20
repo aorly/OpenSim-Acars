@@ -83,6 +83,18 @@ export function calculate(
   const predicted = hours != null && fuel != null && burn != null ? fuel - burn * hours : null;
   const zfw = kg(sheet?.est_zfw);
   const weight = predicted != null && predicted >= 0 && zfw != null ? zfw + predicted : null;
+  // Compare only the recorded navlog corridor. Airport-to-airport fallbacks have no vertical plan.
+  const crossTrack=flying&&points.length>2&&projection?projection.crossTrackNm:null;
+  const next=along==null?-1:points.findIndex(p=>p.distNm>=along);
+  const a=points[next-1],b=points[next];
+  const plannedAltitude=flying&&phase==="cruise"&&along!=null&&next>1&&next<points.length-1
+    &&a?.altFt!=null&&b?.altFt!=null&&a.altFt>0&&b.altFt>0&&b.distNm>a.distNm
+    ?a.altFt+(b.altFt-a.altFt)*(along-a.distNm)/(b.distNm-a.distNm):null;
+  const altitudeError=plannedAltitude!==null&&known("altitude_msl_ft")&&Number.isFinite(sim.altitude_msl_ft)
+    ? Math.round(sim.altitude_msl_ft-plannedAltitude):null;
+  const deviations:string[]=[];
+  if(crossTrack!==null&&crossTrack>5)deviations.push(crossTrack.toFixed(1)+" NM from planned route");
+  if(altitudeError!==null&&Math.abs(altitudeError)>=1000)deviations.push(Math.abs(altitudeError).toLocaleString()+" ft "+(altitudeError>0?"above":"below")+" estimated profile");
   const plannedArrival = kg(sheet?.fuel_landing);
   const target = points.find((p) => ["TOD","T/D","T/OD"].includes((p.ident ?? "").toUpperCase()));
   const destination = dispatch?.arrival.elevation_ft;
@@ -105,7 +117,7 @@ export function calculate(
     used,
     predicted,
     weight,
-    plannedArrival,
+    plannedArrival,crossTrack,altitudeError,deviations,
     descent,
     plannedDescent: !!target,
     approach,
