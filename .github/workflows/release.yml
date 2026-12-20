@@ -6,12 +6,18 @@ on:
       - "v*"
   workflow_dispatch:
 
+concurrency:
+  group: acars-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-windows:
     if: startsWith(github.ref, 'refs/tags/v')
     environment: release
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      artifact: ${{ steps.backup.outputs.artifact-id }}
     runs-on: windows-latest
 
     steps:
@@ -52,30 +58,47 @@ jobs:
       - name: Test native recording recovery and telemetry protocol
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
 
-      - name: Build Tauri Windows bundle (.exe / .msi)
-        uses: tauri-apps/tauri-action@fce9c6108b31ea247710505d3aaaa893ee6768d4
+      - name: Exercise draft recovery and publication offline
+        run: pwsh -NoProfile -File tests/test-windows-release.ps1
+
+      - name: Sign Windows installers
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (!$env:TAURI_SIGNING_PRIVATE_KEY) { throw "Release signing key unavailable" }
+          if ($env:GITHUB_REF_NAME.Contains('-')) { npm run build:signed -- --bundles nsis }
+          else { npm run build:signed }
+
+      - name: Prepare signed installers, updater manifest and companion
+        run: ./scripts/windows-release.ps1 stage
+
+      - name: Preserve signed files before publishing
+        id: backup
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "OpenSim ACARS ${{ github.ref_name }}"
-          args: ${{ contains(github.ref_name, '-') && '--bundles nsis' || '' }}
-          releaseBody: |
-            In **Settings → App & support → App updates**, choose **Beta** to receive signed preview builds automatically. Stable is the default on each PC. The setting is shared by pilots using the same Windows account. Changing channel checks immediately. ACARS also checks on startup and every six hours.
+          name: windows-${{ github.ref_name }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acars-release/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
-            Switching to **Stable** clears a queued preview and waits for a newer stable version. It keeps the installed app and saved settings. Updates install at a safe restart after flights are submitted. Finish all flights before installing manually.
-
-            This beta includes the flight workspace, booking, communications, cabin and replay previews. Use a test pilot for airline actions. If you install manually, choose Beta in Settings for future previews.
-          releaseDraft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          uploadUpdaterJson: true
-          updaterJsonPreferNsis: true
-
-      - name: Attach MSFS telemetry companion
+  publish:
+    needs: build-windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.build-windows.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/acars-release
+      - name: Resume draft by ID, verify every asset and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          Compress-Archive -Path msfs-bridge/package/opensim-acars-telemetry -DestinationPath OpenSim-ACARS-MSFS-Companion.zip
-          gh release upload "${{ github.ref_name }}" OpenSim-ACARS-MSFS-Companion.zip --repo "${{ github.repository }}"
+        run: ./scripts/windows-release.ps1 publish
