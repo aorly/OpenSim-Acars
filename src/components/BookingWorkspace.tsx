@@ -254,7 +254,9 @@ export function BookingWorkspace({
     options?.aircraft.filter(
       (entry) => !eligibilityItem || eligibilityItem.aircraft_ids.includes(entry.id),
     ) ?? [];
-  const matchingAircraft = (mode === "free" ? allowedAircraft : (options?.aircraft ?? [])).filter((entry) => {
+  // Show remote aircraft even when a move must be quoted before booking.
+  // Only the server eligibility list may enable a reservation.
+  const matchingAircraft = (options?.aircraft ?? []).filter((entry) => {
     const needle = aircraftFilter.trim().toLowerCase();
     return (
       !needle ||
@@ -495,7 +497,9 @@ export function BookingWorkspace({
     : item?.arrival;
   const tailId = free ? freeAircraftId : aircraftId;
   const tails = free ? matchingAircraft : item ? allowedAircraft : [];
-  const chosen = tails.find((tail) => tail.id === tailId && !tail.reason);
+  const selectedTail = tails.find((tail) => tail.id === tailId);
+  const chosen = selectedTail && allowedAircraft.some(t=>t.id===selectedTail.id && !t.reason) ? selectedTail : undefined;
+  const remote = free && selectedTail?.station && selectedTail.station!==origin ? selectedTail : null;
   useEffect(() => {
     if (!quote) return;
     const validFor = Date.parse(quote.expires_at) - Date.now();
@@ -510,13 +514,13 @@ export function BookingWorkspace({
   }, [quote]);
   const best=activeView==="schedule"&&options?suggested(options.items,options.station,minutes,allowance):null;
   const [direct,setDirect]=useState<{quote:BookingQuote;label:string;scope:string}|null>(null);
-  const quoteScope=JSON.stringify([activeView,origin,target,selected,options?.station,refreshVersion]);
+  const quoteScope=JSON.stringify([activeView,origin,target,selected,options?.station,refreshVersion,tailId,aircraftFilter]);
   useEffect(()=>{setDirect(null)},[quoteScope]);
-  function quick(tail?:BookingOptions["aircraft"][number]){
+  function quick(tail?:BookingOptions["aircraft"][number],jumpTo=origin){
     if(!api||!origin)return;
     const kind=tail?"transfer":"jumpseat";
-    const destination=tail?options?.station:origin;
-    if(!destination)return;
+    const destination=tail?options?.station:jumpTo;
+    if(!destination||!options?.capabilities[kind]||tail?.transfer_reason)return;
     setDirect(null);
     void act(async()=>{
       const q=await api.bookingQuote({kind,destination,...(tail?{aircraft_id:tail.id}:{})});
@@ -1023,7 +1027,7 @@ export function BookingWorkspace({
                    {origin===options.station&&options.capabilities.transfer&&<><strong>Other stations</strong>{options.aircraft.filter(t=>t.station&&t.station!==origin&&!t.transfer_reason).map(t=><p key={t.id}><span>{t.station} · {t.registration} · {t.type}</span><button type="button" disabled={!canAct} onClick={()=>quick(t)}>Quote transfer</button></p>)}</>}
                   </details>}
                   {direct&&direct.scope===quoteScope&&<div className="trip-quote"><strong>{direct.label} · {direct.quote.origin} → {direct.quote.destination}</strong><span>{direct.quote.price} · {direct.quote.points} points · expires {new Date(direct.quote.expires_at).toLocaleTimeString()}</span>
-                   <button type="button" disabled={!canAct} onClick={()=>{const q=direct.quote;if(!api||!options?.capabilities[q.kind]||!(Date.parse(q.expires_at)>Date.now())){setDirect(null);setError("Quote expired or unavailable. Get a fresh quote.");return;}void act(async()=>{await api.bookingConfirm({kind:q.kind,quote_id:q.quote_id});setDirect(null);setRefreshVersion(x=>x+1);setNotice("Positioning confirmed.");try{await onBooked()}catch{setNotice("Positioning confirmed. Refresh dispatch before continuing.")}})}}>Confirm {direct.quote.kind} at this price</button>
+                   <button type="button" disabled={!canAct} onClick={()=>{const q=direct.quote;if(!api||!options?.capabilities[q.kind]||!(Date.parse(q.expires_at)>Date.now())){setDirect(null);setError("Quote expired or unavailable. Get a fresh quote.");return;}void act(async()=>{await api.bookingConfirm({kind:q.kind,quote_id:q.quote_id});requestKey.current=null;setDirect(null);setRefreshVersion(x=>x+1);setNotice("Positioning confirmed.");try{await onBooked()}catch{setNotice("Positioning confirmed. Refresh dispatch before continuing.")}})}}>Confirm {direct.quote.kind} at this price</button>
                    <button type="button" disabled={pending} onClick={()=>setDirect(null)}>Dismiss quote</button></div>}
                   {free && target && target === origin && (
                     <p className="bk-problem" role="status">
@@ -1054,6 +1058,14 @@ export function BookingWorkspace({
                       ))}
                     </ol>
                   )}
+                  {remote && options && !direct && <section className="trip-quote" aria-label="Positioning options">
+                    <strong>{remote.registration} is at {remote.station} · Departing {origin}</strong>
+                    {remote.transfer_reason && options.capabilities.transfer && <span>{remote.transfer_reason}</span>}
+                    {options.capabilities.transfer && !remote.transfer_reason &&
+                      <button type="button" disabled={!canAct} onClick={()=>quick(remote)}>Quote transfer to {origin}</button>}
+                    {options.capabilities.jumpseat &&
+                      <button type="button" disabled={!canAct} onClick={()=>quick(undefined,remote.station)}>Quote jumpseat to {remote.station}</button>}
+                  </section>}
                   {free ? (
                     <label>
                       Aircraft
@@ -1075,7 +1087,8 @@ export function BookingWorkspace({
                       <button
                         type="button"
                         key={t.id}
-                        disabled={!!t.reason}
+                        disabled={!!t.reason && !(free && t.station && t.station !== origin &&
+                          (options?.capabilities.jumpseat || (options?.capabilities.transfer && !t.transfer_reason)))}
                         aria-pressed={t.id === tailId}
                         onClick={() => {
                           if (free) setFreeAircraftId(t.id);
@@ -1111,7 +1124,7 @@ export function BookingWorkspace({
                         !options?.station ||
                         !/^[A-Z0-9]{4}$/.test(airportCode(arrival)) ||
                         airportCode(arrival) === options.station ||
-                        !freeAircraftId ||
+                        !!direct || !freeAircraftId ||
                         !allowedAircraft.some((entry) => entry.id === freeAircraftId && !entry.reason)
                       }
                       onClick={() => void reserve()}
@@ -1120,7 +1133,7 @@ export function BookingWorkspace({
                         ? "Reserving…"
                         : chosen
                           ? "Reserve free route · " + chosen.registration
-                          : "Select an aircraft"}{" "}
+                          : remote ? "Check positioning options" : "Select an aircraft"}{" "}
                       <ArrowRight size={17} aria-hidden="true" />
                     </button>
                   ) : (
